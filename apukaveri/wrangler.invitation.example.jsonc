@@ -1,0 +1,25 @@
+{
+  "name": "apukaveri-closed-pilot",
+  "main": "server/cloud.mjs",
+  "compatibility_date": "2026-05-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./server-build",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "html_handling": "none"
+  },
+  "vars": {
+    "MODE": "invitation-pilot",
+    "PILOT_HOST": "apukaveri-closed-pilot.velardream.workers.dev"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "apukaveri-closed-pilot",
+      "database_id": "cfab71af-ce8b-4434-ad61-19406bfe96a5",
+      "migrations_dir": "server/migrations"
+    }
+  ]
+}

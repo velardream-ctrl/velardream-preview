@@ -115,9 +115,10 @@ export default {
       const user = pilot
         ? await sql("SELECT id,owner,pilot_role FROM accounts WHERE email=? AND pilot_role=?", pilot.email, pilot.role).first()
         : await sql(
-          "SELECT a.id,a.owner FROM accounts a JOIN tokens t ON a.id=t.user WHERE t.hash=? AND purpose='session' AND expires>? AND a.pilot_role IS NULL",
+          "SELECT a.id,a.owner,a.pilot_role FROM accounts a JOIN tokens t ON a.id=t.user WHERE t.hash=? AND purpose='session' AND expires>? AND (a.pilot_role IS NOT NULL)=?",
           session,
           now,
+          Number(Boolean(env.invitationPilot)),
         ).first();
       if (path === "/api/pilot-role" && !post) return json({ role: pilot?.role ?? null });
       if (pilot && path === "/api/register" && post) {
@@ -215,7 +216,7 @@ export default {
           return json({ ok: true }, 201);
         }
         if (
-          !a?.verified ||
+          !a?.verified || Boolean(a.pilot_role) !== Boolean(env.invitationPilot) ||
           (await password(b.password, a.password.split(".")[0])) !== a.password
         )
           return json({}, 401);

@@ -257,3 +257,37 @@ test("closed pilot protects routes and supports orders in both owner roles", asy
   assert.equal((await buyerRequest("rating", { id: created.id, stars: 5 })).status, 201);
 
 });
+
+test("invitation pilot uses separate accounts and enforces roles without Access", async () => {
+  const host = "pilot.example.invalid";
+  const env = {
+    MODE: "invitation-pilot", PILOT_HOST: host, DB: database(),
+    ASSETS: { fetch: async request => new Response(new URL(request.url).pathname) },
+  };
+  const invitePassword = "test credential only";
+  for (const role of ["customer", "helper"]) {
+    const email = "demo-" + role + "@example.invalid";
+    await env.DB.prepare("INSERT INTO accounts(email,password,verified,pilot_role) VALUES(?,?,1,?)")
+      .bind(email, await password(invitePassword, crypto.randomUUID()), role).run();
+    await env.DB.prepare("INSERT INTO profiles(user) SELECT id FROM accounts WHERE email=?").bind(email).run();
+  }
+  const send = (path, body, cookie) => cloud.fetch(new Request("https://" + host + path, {
+    headers: { Origin: "https://" + host, "Content-Type": "application/json", ...(cookie ? { Cookie: cookie } : {}) },
+    ...(body ? { method: "POST", body: JSON.stringify(body) } : {}),
+  }), env);
+  assert.equal(await (await send("/")).text(), "/sandbox.html");
+  assert.equal((await cloud.fetch(new Request("https://other.example.invalid/"), env)).status, 403);
+  assert.equal((await send("/api/me")).status, 401);
+  assert.equal((await send("/api/register", {})).status, 404);
+  for (const role of ["customer", "helper"]) {
+    const login = await send("/api/login", { email: "demo-" + role + "@example.invalid", password: invitePassword });
+    assert.equal(login.status, 200);
+    assert.match(login.headers.get("Set-Cookie"), /HttpOnly; SameSite=Strict; Path=\/; Secure/);
+    const cookie = login.headers.get("Set-Cookie").split(";")[0];
+    assert.equal((await (await send("/api/me", null, cookie)).json()).pilot_role, role);
+    assert.equal((await send(role === "customer" ? "/api/claim" : "/api/orders", {}, cookie)).status, 403);
+    assert.equal((await send("/admin", null, cookie)).status, 403);
+    assert.equal((await send("/api/logout", {}, cookie)).status, 200);
+    assert.equal((await send("/api/me", null, cookie)).status, 401);
+  }
+});

@@ -4,7 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { password } from "./worker.mjs";
 
-const accounts = [
+const invitations = process.argv.includes("--invitations");
+const accounts = invitations ? [
+  { email: "demo-customer@example.invalid", owner: 0, role: "customer" },
+  { email: "demo-helper@example.invalid", owner: 0, role: "helper", category: 3, city: "Kitee" },
+] : [
   { email: "demo-owner@example.invalid", owner: 1 },
   { email: "demo-customer@example.invalid", owner: 0 },
   { email: "demo-helper@example.invalid", owner: 0, category: 3, city: "Kitee" },
@@ -22,8 +26,8 @@ for (const [index, account] of accounts.entries()) {
   account.password = randomBytes(24).toString("base64url");
   const hash = await password(account.password, randomUUID());
   statements.push(
-    "INSERT INTO accounts(email,password,verified,owner) VALUES('" +
-      account.email + "','" + hash + "',1," + account.owner + ");",
+    "INSERT INTO accounts(email,password,verified,owner,pilot_role) VALUES('" +
+      account.email + "','" + hash + "',1," + account.owner + "," + (account.role ? "'" + account.role + "'" : "NULL") + ");",
     "INSERT INTO profiles(user,alias) SELECT id,'Demo " + (index + 1) +
       "' FROM accounts WHERE email='" + account.email + "';",
   );

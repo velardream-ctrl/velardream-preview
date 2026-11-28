@@ -6,6 +6,9 @@ export default {
     const url = new URL(request.url);
     const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
     const pilot = env.MODE === "closed-pilot";
+    const invitationPilot = env.MODE === "invitation-pilot";
+    if (invitationPilot && (url.protocol !== "https:" || url.host !== env.PILOT_HOST))
+      return new Response("Access required", { status: 403, headers: { "Cache-Control": "no-store" } });
     const identity = pilot && await pilotIdentity(request, env);
     const accessRequired = pilot && env.PILOT_ROLE_EMAILS !== undefined;
     let role;
@@ -18,16 +21,17 @@ export default {
         // An invalid role mapping leaves the private pilot closed.
       }
     }
-    if (pilot ? !identity || (accessRequired && !role) : !local || env.MODE !== "synthetic") {
+    if (pilot ? !identity || (accessRequired && !role) : !invitationPilot && (!local || env.MODE !== "synthetic")) {
       return new Response("Access required", { status: 403, headers: { "Cache-Control": "no-store" } });
     }
 
     const serverEnv = {
       MODE: "synthetic",
       DB: env.DB,
-      requireTestPayment: pilot,
+      requireTestPayment: pilot || invitationPilot,
+      invitationPilot,
       pilotAccount: role ? { email: identity, role } : undefined,
-      deliver: !pilot ? (email, purpose, code) =>
+      deliver: !pilot && !invitationPilot ? (email, purpose, code) =>
         console.log("TEST MAIL", email, purpose, code) : undefined,
     };
     if (pilot && (["/api/recover", "/api/verify", "/api/reset"].includes(url.pathname) ||
@@ -37,6 +41,8 @@ export default {
         headers: { "Cache-Control": "no-store" },
       });
     }
+    if (invitationPilot && ["/api/register", "/api/recover", "/api/verify", "/api/reset"].includes(url.pathname))
+      return Response.json({}, { status: 404, headers: { "Cache-Control": "no-store" } });
     if (url.pathname.startsWith("/api/")) {
       return worker.fetch(request, serverEnv);
     }
@@ -56,13 +62,13 @@ export default {
 
     // Workers Assets can resolve encoded paths and extensionless HTML aliases.
     // Allow only known public URLs before forwarding to the binding.
-    if (pilot && !pilotPaths.has(url.pathname)) return new Response(null, { status: 404 });
+    if ((pilot || invitationPilot) && !pilotPaths.has(url.pathname)) return new Response(null, { status: 404 });
     if (!publicPaths.has(url.pathname)) return new Response(null, { status: 404 });
     const asset = url.pathname === "/"
-      ? new Request(new URL(pilot ? "/sandbox.html" : "/index.html", url), request)
+      ? new Request(new URL(pilot || invitationPilot ? "/sandbox.html" : "/index.html", url), request)
       : request;
     const response = await env.ASSETS.fetch(asset);
-    if (!pilot) return response;
+    if (!pilot && !invitationPilot) return response;
     const headers = new Headers(response.headers);
     headers.set("Cache-Control", "private, no-store");
     return new Response(response.body, { status: response.status, headers });
