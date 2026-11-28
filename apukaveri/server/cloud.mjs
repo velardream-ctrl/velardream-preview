@@ -60,6 +60,10 @@ export default {
       return new Response(page.body, { status: page.status, headers: responseHeaders });
     }
 
+    if (invitationPilot && url.pathname === "/account.html") {
+      return Response.redirect(new URL("/", url), 302);
+    }
+
     // Workers Assets can resolve encoded paths and extensionless HTML aliases.
     // Allow only known public URLs before forwarding to the binding.
     if ((pilot || invitationPilot) && !pilotPaths.has(url.pathname)) return new Response(null, { status: 404 });
