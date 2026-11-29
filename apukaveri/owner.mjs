@@ -247,7 +247,7 @@ const adminReviewWords={
  fi:{stage:"Ylläpidon päätös",history:"Neuvotteluhistoria",attempt:"Kierros",pending:"Odottaa vastausta",accepted:"Hyväksytty",rejected:"Hylätty",legacy:"Riita siirrettiin aiempien sääntöjen mukaan; ehdotuksia ei tallennettu.",payment:"Alkuperäinen testimaksu",available:"Jaettavissa",unavailable:"Automaattinen palautus ei ole mahdollinen. Varat on jaettu, niitä ei ole tai tilaus on suljettu. Selvitä tilanne ennen riidan sulkemista.",choose:"Valitse päätös",noMoney:"Riita suljetaan ilman palautusta tai maksua.",update:"Päivitä sovellus",version:"Sovellusversio",updated:"Tarkistetaan versio",latest:"Uusin versio on käytössä",install:"Asennetaanko uusi versio?",draft:"Tallenna keskeneräiset lomakkeet ja päätökset ensin.",offline:"Version tarkistus epäonnistui. Tarkista yhteys.",read:"Osapuolten keskustelu",review:"Virallinen päätös",open:"Odottaa ylläpidon päätöstä",resolved:"Riita ratkaistu",confirmNoMoney:"Suljetaanko riita ilman maksutoimia? Maksua ei palauteta.",refresh:"Päivitä tiedot"},
  en:{stage:"Administration decision",history:"Negotiation history",attempt:"Attempt",pending:"Waiting for reply",accepted:"Accepted",rejected:"Declined",legacy:"Dispute escalated under earlier rules; no offers were recorded.",payment:"Original test payment",available:"Available for settlement",unavailable:"Automatic refund is unavailable: funds were distributed, are absent, or the order is closed. Review the circumstances before closing.",choose:"Select a decision",noMoney:"The dispute closes without refund or payout.",update:"Update application",version:"Application version",updated:"Checking version",latest:"Latest version is installed",install:"Install the new version?",draft:"Save unfinished forms and dispute decisions first.",offline:"Could not check version. Check your connection.",read:"Participants’ conversation",review:"Official decision",open:"Waiting for administration decision",resolved:"Dispute resolved",confirmNoMoney:"Close without financial action? No money will be refunded.",refresh:"Refresh data"}
 };
-function hasAdminDraft(){return dirtyAdminFields.size>0||[...supportDrafts.values()].some(d=>d.reply.trim()||d.reason.trim()||d.amount.trim()||(d.choice&&d.choice!=="")); }
+function hasAdminDraft(){return !!userReason.trim()||dirtyAdminFields.size>0||[...supportDrafts.values()].some(d=>d.reply.trim()||d.reason.trim()||d.amount.trim()||(d.choice&&d.choice!=="")); }
 function adminInstalledVersion(){return document.querySelector('meta[name="apukaveri-release"]')?.content||"dev";}
 async function checkAdminRelease(button){
  const w=adminReviewWords[lang];if(hasAdminDraft()){supportNotice(w.draft);return;}
@@ -384,9 +384,9 @@ async function refreshSupport(force=false){
  }
  }finally{supportBusy=false;if(supportRefreshQueued){supportRefreshQueued=false;queueMicrotask(()=>refreshSupport(true).catch(()=>{}));}}
 }
-window.addEventListener("focus",()=>{refreshSupport().catch(()=>{});syncAdminPush().catch(()=>{});});
-setInterval(()=>{if(!document.hidden)refreshSupport().catch(()=>{})},5000);
-if("serviceWorker" in navigator)navigator.serviceWorker.addEventListener("message",event=>{if(event.data?.type==="apukaveri-changed")refreshSupport().catch(()=>{});if(event.data?.type==="apukaveri-admin-open")goAdmin("disputes")});
+window.addEventListener("focus",()=>{if(isOwner()){refreshSupport().catch(()=>{});syncAdminPush().catch(()=>{});}});
+setInterval(()=>{if(!document.hidden&&isOwner())refreshSupport().catch(()=>{})},5000);
+if("serviceWorker" in navigator)navigator.serviceWorker.addEventListener("message",event=>{if(isOwner()&&event.data?.type==="apukaveri-changed")refreshSupport().catch(()=>{});if(event.data?.type==="apukaveri-admin-open")goAdmin("disputes")});
 const adminNavWords={"ru":["Обзор","Пользователи","Заказы","Споры и поддержка","Финансы","Услуги и категории","Статистика","Журнал событий","Настройки","Ещё","Администратор","Требуют внимания","Активные заказы","Срок истёк","Ожидает исполнителя","Согласован","Выполнен","Отменён","Спор решён","Просмотр аккаунтов. Проверка личности и блокировки — следующий этап.","Обновить данные","Сначала сохраните изменения.","Имя","Роль","Заказчик","Исполнитель","Обе роли"],"fi":["Yleiskatsaus","Käyttäjät","Tilaukset","Riidat ja tuki","Talous","Palvelut ja luokat","Tilastot","Tapahtumaloki","Asetukset","Lisää","Ylläpito","Vaatii huomiota","Aktiiviset tilaukset","Aika päättyi","Odottaa auttajaa","Sovittu","Valmis","Peruttu","Riita ratkaistu","Tilien katselu. Henkilöllisyyden tarkistus ja estot myöhemmin.","Päivitä tiedot","Tallenna muutokset ensin.","Nimi","Rooli","Tilaaja","Auttaja","Molemmat"],"en":["Overview","Users","Orders","Disputes and support","Finance","Services and categories","Analytics","Event log","Settings","More","Administrator","Needs attention","Active orders","Expired","Waiting for helper","Agreed","Completed","Cancelled","Dispute resolved","View accounts. Identity checks and blocking will follow.","Refresh data","Save changes first.","Name","Role","Customer","Helper","Both roles"]};
 const adminPages=["overview","users","orders","disputes","finance","services","analytics","logs","settings"],adminGlyph=["⌂","♙","▣","⚖","€","▤","▥","≡","⚙","☰"];
 let adminPage=adminPages.includes(location.hash.slice(1))?location.hash.slice(1):"overview",adminMore=false;
@@ -448,8 +448,70 @@ document.addEventListener("keydown",event=>{if(event.key==="Escape"){const open=
 window.addEventListener("storage",()=>renderCompactSettings());
 
 let lastAdminUsers=null,dirtyAdminFields=new Map(),lastSupportCount=0;
+
+const managementCopy={
+ ru:{subtitle:"Управление аккаунтами и правами доступа",search:"Поиск по имени, городу или ID",all:"Все",active:"Активные",blocked:"Заблокированные",deleted:"Архив",team:"Команда",owner:"Владелец",admin:"Администратор",moderator:"Модератор",none:"Пользователь",activeState:"Активен",blockedState:"Заблокирован",deletedState:"Удалён из приложения",block:"Заблокировать",unblock:"Разблокировать",delete:"Удалить аккаунт",assignAdmin:"Назначить администратором",assignModerator:"Назначить модератором",removeRole:"Снять полномочия",manage:"Управление",close:"Закрыть",reason:"Причина действия",apply:"Подтвердить",cancel:"Отмена",choose:"Выберите действие",orders:"Заказы",open:"Незавершённые",saved:"Изменения сохранены",obligations:"Удаление недоступно, пока имеются незавершённые заказы, остаток средств или задолженность. Сначала урегулируйте их.",archiveHint:"Вход будет закрыт. История заказов и финансовые записи останутся в архиве. Отменить удаление через админку нельзя.",blockHint:"Доступ и активные сессии будут отключены, анкета скрыта. Заказы и деньги не удаляются.",roleHint:"Сотрудник войдёт в админку со своим email и паролем. Финансовые решения остаются у владельца.",roleRemovedHint:"Доступ к админке будет отозван.",empty:"Пользователи не найдены",staffHint:"Доступ к финансам, настройкам платформы и назначению сотрудников предоставляется только владельцу.",confirm:"Подтвердить действие?",invalid:"Укажите причину (3–500 символов).",error:"Не удалось выполнить действие. Проверьте права и актуальность данных."},
+ fi:{subtitle:"Tilien ja käyttöoikeuksien hallinta",search:"Hae nimellä, kaupungilla tai ID:llä",all:"Kaikki",active:"Aktiiviset",blocked:"Estetyt",deleted:"Arkisto",team:"Tiimi",owner:"Omistaja",admin:"Ylläpitäjä",moderator:"Moderaattori",none:"Käyttäjä",activeState:"Aktiivinen",blockedState:"Estetty",deletedState:"Poistettu sovelluksesta",block:"Estä",unblock:"Poista esto",delete:"Poista tili",assignAdmin:"Nimeä ylläpitäjäksi",assignModerator:"Nimeä moderaattoriksi",removeRole:"Poista käyttöoikeudet",manage:"Hallinta",close:"Sulje",reason:"Toimenpiteen peruste",apply:"Vahvista",cancel:"Peruuta",choose:"Valitse toimenpide",orders:"Tilaukset",open:"Keskeneräiset",saved:"Muutokset tallennettu",obligations:"Poisto ei ole mahdollista, jos tilauksia, saldoa tai velkaa on avoinna. Selvitä ne ensin.",archiveHint:"Kirjautuminen estetään. Tilaus- ja maksuhistoria säilytetään. Poistoa ei voi perua hallintapaneelista.",blockHint:"Istunnot suljetaan ja profiili piilotetaan. Tilauksia ja varoja ei poisteta.",roleHint:"Työntekijä kirjautuu omalla sähköpostilla ja salasanalla. Talouspäätökset kuuluvat omistajalle.",roleRemovedHint:"Hallintapaneelin käyttöoikeus poistetaan.",empty:"Käyttäjiä ei löytynyt",staffHint:"Talous, alustan asetukset ja henkilöstön nimeäminen kuuluvat omistajalle.",confirm:"Vahvistetaanko toimenpide?",invalid:"Anna peruste (3–500 merkkiä).",error:"Toimenpide epäonnistui. Tarkista käyttöoikeudet ja tiedot."},
+ en:{subtitle:"Manage accounts and access permissions",search:"Search by name, city or ID",all:"All",active:"Active",blocked:"Blocked",deleted:"Archive",team:"Team",owner:"Owner",admin:"Administrator",moderator:"Moderator",none:"User",activeState:"Active",blockedState:"Blocked",deletedState:"Removed from application",block:"Block account",unblock:"Unblock account",delete:"Delete account",assignAdmin:"Assign administrator",assignModerator:"Assign moderator",removeRole:"Remove staff access",manage:"Manage",close:"Close",reason:"Reason for action",apply:"Confirm",cancel:"Cancel",choose:"Select action",orders:"Orders",open:"Unfinished",saved:"Changes saved",obligations:"Deletion is unavailable while orders, funds or debts remain outstanding. Resolve them first.",archiveHint:"Sign-in will be disabled. Order and financial history is retained. Deletion cannot be undone in the admin panel.",blockHint:"Access and active sessions will be revoked and the profile hidden. Orders and money are retained.",roleHint:"Staff use their own email and password. Financial decisions remain with the owner.",roleRemovedHint:"Administration access will be revoked.",empty:"No users found",staffHint:"Finances, platform settings and staff appointments are restricted to the owner.",confirm:"Confirm this action?",invalid:"Enter a reason (3–500 characters).",error:"Action failed. Check permissions and current data."}
+};
+const managementIcons={overview:'<rect x="3" y="3" width="7" height="7" rx="1.4"/><rect x="14" y="3" width="7" height="7" rx="1.4"/><rect x="3" y="14" width="7" height="7" rx="1.4"/><rect x="14" y="14" width="7" height="7" rx="1.4"/>',users:'<path d="M16 21v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2m18 0v-2a4 4 0 0 0-3-4m-3-12a4 4 0 0 1 0 8"/><circle cx="9.5" cy="7" r="4"/>',orders:'<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 3h6v4H9zM9 12h6m-6 4h6"/>',disputes:'<path d="M12 3v17m-7 1h14M4 7h16M7 7 3 15h8L7 7Zm10 0-4 8h8l-4-8Z"/>',finance:'<rect x="3" y="5" width="18" height="15" rx="3"/><path d="M3 9h18m-5 5h2"/>',services:'<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 9h18M9 9v12"/>',analytics:'<path d="M4 20V4m0 16h16M9 15v-4m5 4V7m5 8v-6"/>',logs:'<path d="M7 5h14M7 12h14M7 19h14M3 5h.01M3 12h.01M3 19h.01"/>',settings:'<circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/>',more:'<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>',shield:'<path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z"/><path d="m9 12 2 2 4-4"/>',user:'<circle cx="12" cy="8" r="4"/><path d="M4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2"/>'};
+function adminIcon(key){const span=document.createElement("span");span.className="admin-nav-icon";span.setAttribute("aria-hidden","true");span.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">'+(managementIcons[key]||managementIcons.user)+'</svg>';return span;}
+let adminAccess={role:"owner"},userSearch="",userFilter="all",openedUser=null,userAction="",userReason="";
+const isOwner=()=>adminAccess.role==="owner";
+const canManage=u=>u.account_state!=="deleted"&&u.id!==adminAccess.id&&(isOwner()||u.staff_role==="none");
+function userManagement(container,users){
+ const w=managementCopy[lang],nav=adminNavWords[lang],node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n;};
+ const subtitle=node("p",w.subtitle,"admin-subtitle"),counts=node("div",null,"user-counts"),tools=node("div",null,"user-toolbar"),list=node("div",null,"user-list");
+ for(const [label,count,cls] of [[w.active,users.filter(u=>u.account_state==="active").length,"active"],[w.blocked,users.filter(u=>u.account_state==="blocked").length,"blocked"],[w.team,users.filter(u=>u.staff_role!=="none").length,"staff"]]){
+  const c=node("div",null,"user-count "+cls);c.append(node("span",label),node("strong",String(count)));counts.append(c);
+ }
+ const search=node("input");search.type="search";search.placeholder=w.search;search.setAttribute("aria-label",w.search);search.value=userSearch;search.oninput=()=>{userSearch=search.value;draw();};
+ const tabs=node("div",null,"user-filters");
+ for(const k of ["all","active","blocked","team","deleted"]){const b=node("button",w[k]);b.type="button";b.dataset.userFilter=k;b.onclick=()=>{userFilter=k;draw();};tabs.append(b);}
+ tools.append(search,tabs);container.append(subtitle,counts,tools,list);
+ function draw(){
+  for(const b of tabs.children)b.setAttribute("aria-pressed",String(b.dataset.userFilter===userFilter));
+  list.replaceChildren();
+  const q=userSearch.trim().toLowerCase();
+  const filtered=users.filter(u=>(userFilter==="all"||userFilter==="team"&&u.staff_role!=="none"||u.account_state===userFilter)&&[u.alias,u.city,u.id,"#"+u.id].some(v=>String(v??"").toLowerCase().includes(q)));
+  if(!filtered.length){list.append(node("p",w.empty,"user-empty"));return;}
+  for(const u of filtered){
+   const card=node("article",null,"user-card"),top=node("div",null,"user-card-top"),avatar=node("div",null,"user-avatar");avatar.append(adminIcon(u.staff_role==="none"?"user":"shield"));
+   const names=node("div",null,"user-names");names.append(node("strong",u.alias||"#"+u.id),node("small","#"+u.id+" · "+(u.city||"—")+" · "+nav[u.pilot_role==="customer"?24:u.pilot_role==="helper"?25:26]));
+   const status=node("span",w[u.account_state+"State"],"user-state "+u.account_state);
+   top.append(avatar,names,status);card.append(top);
+   const info=node("div",null,"user-meta");info.append(node("span",w[u.staff_role],"user-role "+u.staff_role),node("span",w.orders+" "+u.orders_count),node("span",w.open+" "+u.active_orders));card.append(info);
+   if(u.moderation_reason)card.append(node("p",w.reason+": "+u.moderation_reason,"user-reason"));
+   if(canManage(u)){
+    const toggle=node("button",openedUser===u.id?w.close:w.manage,"user-manage");toggle.type="button";toggle.setAttribute("aria-expanded",String(openedUser===u.id));toggle.onclick=()=>{if(openedUser!==u.id&&userReason.trim()&&!confirm(w.cancel+"?"))return;openedUser=openedUser===u.id?null:u.id;userAction="";userReason="";draw();};card.append(toggle);
+    if(openedUser===u.id){
+     const form=node("div",null,"user-action-form"),select=node("select");select.setAttribute("aria-label",w.choose);select.add(new Option(w.choose,""));
+     select.add(new Option(u.account_state==="active"?w.block:w.unblock,u.account_state==="active"?"block":"unblock"));
+     if(isOwner()||adminAccess.role==="admin")select.add(new Option(w.delete,"delete"));
+     if(isOwner()&&u.account_state==="active"&&u.verified&&u.pilot_role){if(u.staff_role!=="admin")select.add(new Option(w.assignAdmin,"admin"));if(u.staff_role!=="moderator")select.add(new Option(w.assignModerator,"moderator"));if(u.staff_role!=="none")select.add(new Option(w.removeRole,"none"));}
+     select.value=userAction;const reason=node("textarea");reason.rows=2;reason.maxLength=500;reason.placeholder=w.reason;reason.setAttribute("aria-label",w.reason);reason.value=userReason;
+     const explanation=node("p","","user-action-hint"),apply=node("button",w.apply,"user-confirm"),cancel=node("button",w.cancel,"user-cancel"),actions=node("div",null,"user-action-buttons");
+     const update=()=>{userAction=select.value;userReason=reason.value;explanation.textContent=select.value==="delete"?w.archiveHint:select.value==="block"?w.blockHint:select.value==="none"?w.roleRemovedHint:["admin","moderator"].includes(select.value)?w.roleHint:"";apply.disabled=!select.value||reason.value.trim().length<3;apply.classList.toggle("danger",select.value==="delete"||select.value==="block");};
+     select.onchange=update;reason.oninput=update;update();
+     apply.type=cancel.type="button";cancel.onclick=()=>{openedUser=null;userAction="";userReason="";draw();};
+     apply.onclick=async()=>{if(!select.value||reason.value.trim().length<3)return;const label=select.options[select.selectedIndex]?.text||"";if(!confirm(label+" — #"+u.id+"?\n"+explanation.textContent))return;apply.disabled=true;cancel.disabled=true;select.disabled=reason.disabled=true;try{await api("admin/users/manage",{id:u.id,action:select.value,reason:reason.value.trim()});openedUser=null;userAction="";userReason="";supportNotice(w.saved);const fresh=await api("admin/users");lastAdminUsers=fresh;container.replaceChildren();userManagement(container,fresh);}catch(err){supportNotice(err.message==="409"?w.obligations:w.error);cancel.disabled=select.disabled=reason.disabled=false;update();}};
+     actions.append(cancel,apply);form.append(select,reason,explanation,actions);card.append(form);
+    }
+   }
+   list.append(card);
+  }
+ }
+ draw();
+}
+function renderStaff(users){
+ const panel=el("panel"),w=managementCopy[lang],page=document.createElement("div");page.dataset.adminScreen="users";const h=document.createElement("h1");h.textContent=adminNavWords[lang][1];const content=document.createElement("div");userManagement(content,users);page.append(h,content);
+ const settings=document.createElement("div");settings.dataset.adminScreen="settings";const sh=document.createElement("h1");sh.textContent=adminNavWords[lang][8];const note=document.createElement("p");note.textContent=w.staffHint;note.className="admin-subtitle";const box=document.createElement("section");
+ for(const [label,action] of [[adminReviewWords[lang].update,b=>checkAdminRelease(b)],[supportWords[lang].logout,async()=>{await api("admin/logout",{});location.replace("/admin");}]]){const b=document.createElement("button");b.type="button";b.textContent=label;b.onclick=()=>action(b).catch(()=>supportNotice(w.error));box.append(b);}
+ settings.append(sh,note,box);const status=document.createElement("output");status.id="status";panel.replaceChildren(page,settings,status);drawAdminNavigation();goAdmin(adminPage==="settings"?"settings":"users",false);
+}
+
 function goAdmin(key,changeHash=true){
- if(!adminPages.includes(key))key="overview";adminPage=key;adminMore=false;el("adminMore").hidden=true;
+ if(!isOwner()&&!["users","settings"].includes(key))key="users";if(!adminPages.includes(key))key="overview";adminPage=key;adminMore=false;el("adminMore").hidden=true;
  for(const page of document.querySelectorAll("[data-admin-screen]"))page.hidden=page.dataset.adminScreen!==key;
  for(const b of document.querySelectorAll("[data-admin-page]")){if(b.dataset.adminPage===key)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current");if(b.dataset.adminPage==="more")b.setAttribute("aria-expanded","false");}
  if(changeHash&&location.hash!=="#"+key)history.pushState(null,"","#"+key);window.scrollTo(0,0);
@@ -460,9 +522,9 @@ function adminSupportCount(items){
 }
 function drawAdminNavigation(){
  const w=adminNavWords[lang];
- const make=key=>{const i=key==="more"?9:adminPages.indexOf(key),b=document.createElement("button");b.type="button";b.dataset.adminPage=key;const icon=document.createElement("span");icon.className="admin-nav-icon";icon.textContent=adminGlyph[i];const name=document.createElement("span");name.textContent=w[i];b.append(icon,name);if(key==="disputes"){const badge=document.createElement("span");badge.className="admin-nav-badge";badge.textContent=String(lastSupportCount);badge.hidden=!lastSupportCount;b.append(badge);}b.onclick=()=>{if(key==="more"){adminMore=!adminMore;el("adminMore").hidden=!adminMore;b.setAttribute("aria-expanded",String(adminMore));}else goAdmin(key);};return b;};
- for(const [id,keys] of [["adminSidebar",adminPages],["adminBottom",["overview","orders","disputes","finance","more"]],["adminMore",["users","services","analytics","logs","settings"]]])el(id).replaceChildren(...keys.map(make));
- el("adminRole").textContent=w[10];adminTheme.translate(lang);renderCompactSettings();
+ const make=key=>{const i=key==="more"?9:adminPages.indexOf(key),b=document.createElement("button");b.type="button";b.dataset.adminPage=key;const icon=adminIcon(key);const name=document.createElement("span");name.textContent=w[i];b.append(icon,name);if(key==="disputes"){const badge=document.createElement("span");badge.className="admin-nav-badge";badge.textContent=String(lastSupportCount);badge.hidden=!lastSupportCount;b.append(badge);}b.onclick=()=>{if(key==="more"){adminMore=!adminMore;el("adminMore").hidden=!adminMore;b.setAttribute("aria-expanded",String(adminMore));}else goAdmin(key);};return b;};
+ for(const [id,keys] of isOwner()?[["adminSidebar",adminPages],["adminBottom",["overview","orders","disputes","finance","more"]],["adminMore",["users","services","analytics","logs","settings"]]]:[["adminSidebar",["users","settings"]],["adminBottom",["users","settings"]],["adminMore",[]]])el(id).replaceChildren(...keys.map(make));
+ el("adminRole").textContent=managementCopy[lang][adminAccess.role]||w[10];document.body.classList.toggle("staff-mode",!isOwner());adminTheme.translate(lang);renderCompactSettings();
 }
 function adminTable(rows,headers){
  const section=document.createElement("section"),scroll=document.createElement("div");scroll.className="scroll";const table=document.createElement("table"),tr=table.createTHead().insertRow();for(const h of headers){const th=document.createElement("th");th.textContent=h;tr.append(th);}for(const row of rows){const tr=table.insertRow();for(const v of row)tr.insertCell().textContent=v??"—";}if(!rows.length){const p=document.createElement("p");p.textContent=t(18);section.append(p);}else{scroll.append(table);section.append(scroll);}return section;
@@ -473,7 +535,7 @@ function organizeAdmin(r,review){
  const overview=document.createElement("div");overview.className="cards";
  for(const [key,label,value] of [["disputes",w[11],lastSupportCount],["users",w[1],r.users.registered],["orders",w[12],r.orders.filter(x=>x.provider&&!x.cancelled&&!x.completed&&!x.disputed).length],["finance",t(7),money(r.totals.net_accrual??r.totals.accrual??0)]]){const card=document.createElement("button");card.type="button";card.className="admin-kpi";const title=document.createElement("span");title.textContent=label;const amount=document.createElement("strong");amount.textContent=String(value);if(key==="disputes")amount.dataset.openDisputes="1";card.append(title,amount);card.onclick=()=>goAdmin(key);overview.append(card);}sections.overview.append(overview);
  const hint=document.createElement("p");hint.textContent=w[19];sections.users.append(hint);
- if(lastAdminUsers)sections.users.append(adminTable(lastAdminUsers.map(u=>["#"+u.id,u.alias,w[u.pilot_role==="customer"?24:u.pilot_role==="helper"?25:26],u.city,u.orders_count]),["ID",w[22],w[23],t(19),w[2]]));else{const p=document.createElement("p");p.textContent=supportWords[lang].error;sections.users.append(p);}
+ if(lastAdminUsers){hint.remove();const content=document.createElement("div");userManagement(content,lastAdminUsers);sections.users.append(content);}else{const p=document.createElement("p");p.textContent=supportWords[lang].error;sections.users.append(p);}
  keep("filter","orders");
  const status=x=>x.disputed?w[3]:x.dispute_status==="resolved"?w[18]:x.cancelled?w[17]:x.completed?w[16]:x.provider?w[15]:x.start<=Date.now()?w[13]:w[14];
  sections.orders.append(adminTable(r.orders.filter(x=>!x.deleted_at).map(x=>["#"+x.id,cats.find(c=>c.id===x.category)?.[lang],x.city,new Date(x.start).toLocaleString(lang,{timeZone:"Europe/Helsinki"}),status(x)]),[t(32),t(20),t(19),t(38),w[2]]));
@@ -495,6 +557,8 @@ async function render() {
   document.documentElement.lang = lang;
   el("lang").value = lang;
   renderCompactSettings();
+  adminAccess=await api("admin/access");
+  if(!isOwner()){lastAdminUsers=await api("admin/users");renderStaff(lastAdminUsers);return;}
   const [r, c, users] = await Promise.all([
     api("admin/report?" + filters),
     api("categories"),api("admin/users").catch(()=>null),
