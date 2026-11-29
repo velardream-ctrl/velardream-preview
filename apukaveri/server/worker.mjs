@@ -1,3 +1,4 @@
+import { signingKey, validEndpoint, notifyOffers } from "./pilot-push.mjs";
 import { testWallet } from "./test-wallet.mjs";
 import { termsVersion, privacyVersion, registrationCopy } from "../registration-terms.mjs";
 import { validLanguages } from "../profile-languages.mjs";
@@ -306,6 +307,14 @@ export default {
           ).run();
         else return json({}, 400);
         return json({ ok: true });
+      }
+      if (env.invitationPilot && user.pilot_role === "helper") {
+        if (path === "/api/push/key" && !post) return json({key:(await signingKey(sql)).public_key});
+        if (path === "/api/push/subscribe" && post) {
+          if (!validEndpoint(b.endpoint)) return json({},400);
+          await sql("INSERT INTO pilot_push_devices(endpoint,session) VALUES(?,?) ON CONFLICT(endpoint) DO UPDATE SET session=excluded.session",b.endpoint,session).run();
+          return json({ok:true});
+        }
       }
       const wallet = await testWallet(path, post, b, user, sql, json);
       if (wallet) return wallet;
@@ -617,6 +626,7 @@ export default {
           }
         }
         const [result] = await env.DB.batch(ops);
+        if (env.queuePush) env.queuePush(notifyOffers(sql,result.meta.last_row_id,url.origin));
         return json(
           { id: result.meta.last_row_id, labour, reimbursement, percent, fee },
           201,
