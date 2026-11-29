@@ -256,6 +256,7 @@ function disputeControls(item){
   const l=document.createElement("label");l.textContent=label;const t=document.createElement("textarea");t.rows=3;t.maxLength=max;t.value=draft[key];t.addEventListener("input",()=>draft[key]=t.value);l.append(t);root.append(l);return t;
  }
  function button(label,fn){const b=document.createElement("button");b.type="button";b.textContent=label;b.onclick=async e=>{e.stopPropagation();b.disabled=true;try{await fn();}catch{supportNotice(supportWords[lang].error);}finally{b.disabled=false;}};root.append(b);return b;}
+ p({ru:"Сообщение в переписке не завершает спор и не оформляет возврат. Для завершения подтвердите решение ниже.",fi:"Viesti ei ratkaise riitaa eikä palauta maksua. Vahvista päätös alla.",en:"A chat message does not resolve the dispute or issue a refund. Confirm the decision below."}[lang]);
  const reply=input(w.reply,"reply",2000);
  button(w.send,async()=>{if(!reply.value.trim())return reply.focus();await api("admin/disputes/reply",{id:item.id,text:reply.value.trim()});reply.value=draft.reply="";supportNotice({ru:"Сообщение отправлено",fi:"Viesti lähetetty",en:"Message sent"}[lang]);await refreshSupport(true);});
  p(w.notice);
