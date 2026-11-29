@@ -4,14 +4,14 @@ const copy = {
  fi:{title:"Viestit",open:"Avaa keskustelu",move:"Ehdota uutta aikaa",cancel:"Ehdota peruutusta",back:"Kaikki viestit",empty:"Ei sovittuja tilauksia",noMessages:"Aloita keskustelu",placeholder:"Kirjoita viesti…",send:"Lähetä",reason:"Syy tai kommentti",accept:"Hyväksy",reject:"Hylkää",withdraw:"Peru ehdotus",pending:"Odottaa vastausta",accepted:"Sovittu",rejected:"Hylätty",withdrawn:"Peruttu",expired:"Vanhentunut",old:"Nykyinen aika",new:"Ehdotettu aika",moveTitle:"Ehdotus ajan muuttamisesta",cancelTitle:"Peruutusehdotus",notice:"Alkuperäiset ehdot ovat voimassa, kunnes toinen osapuoli hyväksyy.",cancelHint:"Ennen työn alkua yhteinen peruutus vapauttaa katevarauksen tai palauttaa testivarat.",readOnly:"Tilaus on suljettu. Viestit ovat luettavissa.",error:"Toiminto epäonnistui. Tarkista tilauksen tila.",hold:"Kortin katevaraus ei kata uutta aikaa. Valitse aiempi aika tai ota yhteyttä ylläpitoon.",conflict:"Uusi aika on päällekkäinen toisen tilauksen kanssa.",unavailable:"Auttaja ei ole vapaa valittuna aikana.",invalid:"Valitse kelvollinen tuleva aika.",locked:"Tilaus muuttui tai suljettiin. Päivitä keskustelu.",startDate:"Alkamispäivä",startTime:"Alkamisaika",endDate:"Päättymispäivä",endTime:"Päättymisaika",fold:"Myöhempi aika kellonsiirrossa",submit:"Lähetä ehdotus",close:"Sulje",older:"Aiemmat viestit",read:"Luettu",support:"Ota yhteyttä ylläpitoon",supportConfirm:"Lähetetäänkö tukipyyntö? Ylläpito voi lukea tämän tilauksen viestit.",supportSent:"Tukipyyntö lähetetty.",cancelled:"Peruttu",order:"Tilaus",you:"Sinä"},
  en:{title:"Messages",open:"Open chat",move:"Propose another time",cancel:"Propose cancellation",back:"All messages",empty:"No agreed orders yet",noMessages:"Start the conversation",placeholder:"Write a message…",send:"Send",reason:"Reason or comment",accept:"Agree",reject:"Decline",withdraw:"Withdraw proposal",pending:"Waiting for reply",accepted:"Agreed",rejected:"Declined",withdrawn:"Withdrawn",expired:"Expired",old:"Current time",new:"Proposed time",moveTitle:"Time change proposal",cancelTitle:"Cancellation proposal",notice:"Original terms apply until the other party agrees.",cancelHint:"Mutual cancellation before work starts releases the card hold or refunds test funds.",readOnly:"Order closed. Conversation is read-only.",error:"Action failed. Check the order status.",hold:"The card hold does not cover the new time. Choose an earlier time or contact support.",conflict:"The new time overlaps another order.",unavailable:"The helper is unavailable at the selected time.",invalid:"Choose a valid future time.",locked:"The order changed or is closed. Refresh the conversation.",startDate:"Start date",startTime:"Start time",endDate:"End date",endTime:"End time",fold:"Later time during clock change",submit:"Send proposal",close:"Close",older:"Earlier messages",read:"Read",support:"Contact administrator",supportConfirm:"Send a support request? The administrator can read this order conversation.",supportSent:"Support request sent.",cancelled:"Cancelled",order:"Order",you:"You"}
 };
-export function createOrderChat({api,getLocale,getUser,getCategories,resolveHelsinki,helsinkiDate,onChanged,onUnread}){
+export function createOrderChat({api,getLocale,getUser,getCategories,resolveHelsinki,helsinkiDate,onChanged,onUnread,onList,onNotice}){
   let active=null, host=null, thread=null, list=[], snapshot="", busy=false, generation=0, older=[], lastVisible=0, visible=false;
   const lang=()=>getLocale(), t=key=>(copy[lang()]||copy.fi)[key];
   const node=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n;};
   const btn=(text,fn,cls="")=>{const b=node("button",cls,text);b.type="button";b.addEventListener("click",event=>{event.stopPropagation();fn(b);});return b;};
   const fmt=ms=>new Intl.DateTimeFormat(lang(),{timeZone:"Europe/Helsinki",dateStyle:"medium",timeStyle:"short"}).format(ms);
   const category=id=>{const c=getCategories().find(c=>c.id===id);return c?(c.icon||"🤝")+" "+c[lang()]:"";};
-  const showError=err=>{const status=host?.querySelector(".chat-notice");if(status)status.textContent=({hold_too_short:t("hold"),customer_occupied:t("conflict"),helper_unavailable:t("unavailable"),invalid_time:t("invalid"),order_locked:t("locked")})[err.code]||t("error");};
+  const showError=err=>{const message=({hold_too_short:t("hold"),customer_occupied:t("conflict"),helper_unavailable:t("unavailable"),invalid_time:t("invalid"),order_locked:t("locked")})[err.code]||t("error");onNotice?.(message,true);};
   const reset=()=>{generation++;active=null;thread=null;older=[];snapshot="";lastVisible=0;busy=false;};
   function mount(element){
     reset();list=[];host=element;visible=false;
@@ -41,6 +41,7 @@ export function createOrderChat({api,getLocale,getUser,getCategories,resolveHels
       const data=await api("chat/list");
       if(current!==generation||root!==host||!root.isConnected)return;
       const changed=JSON.stringify(list)!==JSON.stringify(data);list=data;
+      onList?.(data);
       const count=list.reduce((sum,x)=>sum+x.unread,0);
       onUnread?.(count);
       const badge=host.querySelector(".chat-center-button .chat-badge");badge.textContent=count;badge.hidden=!count;
@@ -106,7 +107,7 @@ export function createOrderChat({api,getLocale,getUser,getCategories,resolveHels
     const command=shell.querySelector(".chat-commands");command.replaceChildren();
     const pending=!!thread.pending_id;
     if(thread.can_propose&&!pending)command.append(btn(t("move"),()=>showProposalForm("move")),btn(t("cancel"),()=>showProposalForm("cancel"),"secondary-action"));
-    command.append(btn(t("support"),async()=>{if(window.confirm(t("supportConfirm"))){if(await mutate("chat/support",{})&&host)host.querySelector(".chat-notice").textContent=t("supportSent");}},"chat-back"));
+    command.append(btn(t("support"),async()=>{if(window.confirm(t("supportConfirm"))){if(await mutate("chat/support",{})&&host)onNotice?.(t("supportSent"));}},"chat-back"));
     if(!thread.can_propose||pending)shell.querySelector(".chat-proposal-form").replaceChildren();
     const messages=shell.querySelector(".chat-messages"),atBottom=messages.scrollHeight-messages.scrollTop-messages.clientHeight<60;
     messages.replaceChildren();
