@@ -526,10 +526,15 @@ function showServiceChoices(){
   }
   updateServiceCount();
 }
+const personalCopy={
+ ru:{title:"Личные данные",name:"Отображаемое имя",hint:"В тестовом режиме используйте псевдоним и вымышленные данные.",save:"Сохранить профиль",saved:"Профиль сохранён",photo:"Фото профиля",error:"Проверьте имя, город и языки. Имя должно содержать от 2 до 40 символов.",edit:"Редактировать профиль",close:"Закрыть редактирование",services:"Услуги и расписание"},
+ fi:{title:"Henkilötiedot",name:"Näyttönimi",hint:"Käytä testitilassa nimimerkkiä ja kuvitteellisia tietoja.",save:"Tallenna profiili",saved:"Profiili tallennettu",photo:"Profiilikuva",error:"Tarkista nimi, kaupunki ja kielet. Nimen pituus on 2–40 merkkiä.",edit:"Muokkaa profiilia",close:"Sulje muokkaus",services:"Palvelut ja aikataulu"},
+ en:{title:"Personal details",name:"Display name",hint:"Use a nickname and fictional details in this test environment.",save:"Save profile",saved:"Profile saved",photo:"Profile picture",error:"Check your name, city and languages. Use 2–40 characters for your name.",edit:"Edit profile",close:"Close editing",services:"Services and schedule"}
+};
 function showSavedServices(){
   if(!el("cardAlias"))return;
   el("cardAlias").textContent=me.alias||("Demo "+me.id);
-  el("cardDetails").textContent=[el("city").selectedOptions[0]?.textContent,servicesCopy[locale][me.available?"available":"unavailable"]].filter(Boolean).join(" · ");
+  el("cardDetails").textContent=[me.city,me.pilot_role!=="customer"?servicesCopy[locale][me.available?"available":"unavailable"]:null].filter(Boolean).join(" · ");
 }
 const navCopy={fi:["Etusivu","Tilaukset","Viestit","Saldo","Profiili","Päävalikko"],en:["Home","Orders","Chat","Balance","Profile","Main navigation"],ru:["Главная","Заказы","Чат","Баланс","Профиль","Главное меню"]};
 const navIcons={
@@ -652,8 +657,7 @@ function organizeScreens(){
   }else pages.create.append(creation);
   pages.chat.append(chat);
   const walletArticle=document.createElement("article");walletArticle.className="wallet-page";walletDetails.open=true;walletArticle.append(walletDetails);pages.balance.append(walletArticle);
-  pages.profile.append(me.pilot_role==="customer"?customerProfile:profile);
-  if(me.pilot_role==="customer")pages.profile.append(profile); // keep hidden helper fields for existing initialization
+  pages.profile.append(profile);
   if(push)pages.profile.append(push);
   pages.profile.append(makeReleasePanel());
   const logout=el("accountLogout");if(logout)pages.profile.append(logout);
@@ -711,17 +715,22 @@ function render() {
           '<div class="actions">' + button(9) + button(10) + button(11)) +
       "</div></article>";
   else
-    html += '<article id="providerProfile"' + (me.pilot_role === 'customer' ? ' hidden' : '') + '><h2>' +
-      servicesCopy[locale].profile +
-      '</h2><div class="helper-card-header">'+uiIcon("person")+'<div><strong id="cardAlias"></strong><p id="cardDetails"></p></div></div>' +
+    html += '<article id="providerProfile"><h2>'+personalCopy[locale].title+
+      '</h2><div class="helper-card-header"><canvas width="48" height="48" id="avatar" aria-label="'+personalCopy[locale].photo+'"></canvas><div><strong id="cardAlias"></strong><p id="cardDetails"></p></div></div>'+
+      '<button type="button" id="editPersonal" class="profile-edit-button" aria-expanded="false" aria-controls="personalFields">✎ '+personalCopy[locale].edit+'</button>'+
+      '<div id="personalFields" hidden><p class="profile-test-hint">'+personalCopy[locale].hint+'</p>'+
+      '<label>'+personalCopy[locale].name+'<input id="profileAlias" required minlength="2" maxlength="40" autocomplete="off"></label>'+
       '<label><span id="municipalityLabel"></span><select id="municipality" required></select></label>' +
       field(
         13,
         '<select id="city" required></select>',
       ) +
-      '<fieldset class="service-fieldset"><legend>'+servicesCopy[locale].title+'</legend><p class="service-hint">'+servicesCopy[locale].hint+'</p><div id="serviceChoices" class="service-choices"></div><p id="serviceCount" aria-live="polite"></p><button id="saveServices" data-action="16" type="button">'+servicesCopy[locale].save+'</button><p id="serviceNotice" role="status"></p></fieldset>' +
       '<fieldset><legend>' + {fi:"Puhutut kielet",ru:"Языки общения",en:"Spoken languages"}[locale] +
       '</legend><div id="spokenLanguages" class="actions"></div></fieldset>' +
+      '<button type="button" id="savePersonal" class="profile-edit-button">'+personalCopy[locale].save+'</button>'+
+      field(51,'<input id="photo" type="file" accept="image/png,image/jpeg,image/webp">')+button(52)+'</div>'+
+      '<div id="helperSettings"'+(me.pilot_role==="customer"?" hidden":"")+'><hr><h2>'+personalCopy[locale].services+'</h2>'+
+      '<fieldset class="service-fieldset"><legend>'+servicesCopy[locale].title+'</legend><p class="service-hint">'+servicesCopy[locale].hint+'</p><div id="serviceChoices" class="service-choices"></div><p id="serviceCount" aria-live="polite"></p><button id="saveServices" data-action="16" type="button">'+servicesCopy[locale].save+'</button><p id="serviceNotice" role="status"></p></fieldset>' +
       field(15, '<input id="available" type="checkbox">') +
       "<details><summary>" +
       t(53) +
@@ -731,13 +740,7 @@ function render() {
       button(56) +
       '</div><p id="intervals"></p></details>' +
       button(16) +
-      '<hr><canvas width="48" height="48" id="avatar"></canvas>' +
-      field(
-        51,
-        '<input id="photo" type="file" accept="image/png,image/jpeg,image/webp">',
-      ) +
-      button(52) +
-      '</article><article id="customerOrders"><h2>' +
+      '</div></article><article id="customerOrders"><h2>' +
       (me.pilot_role === "helper" ? w[3] : w[2]) +
       '</h2><div id="createOrderFields"'  + (me.pilot_role === 'helper' ? ' hidden' : '') + '><p>' + w[9] + '</p><label><span id="orderMunicipalityLabel">' + orderMunicipality + '</span><select id="orderMunicipality" required></select></label>' +
       field(13, '<select id="orderCity" required></select>') +
@@ -774,11 +777,11 @@ function render() {
       '<p id="sentNotice" role="status" hidden></p><div class="actions">' + button(19) +
       '<span id="unread" role="status" aria-live="polite" aria-atomic="true"></span></div><ul id="orders"></ul></div></article>' +
       '<div id="accountLogout">'+(pilotRole ? '<a href="/cdn-cgi/access/logout">' + t(21) + "</a>" : button(21))+'</div>';
-  if(me && me.pilot_role==="customer") html+='<article id="customerProfile"><h2>'+navCopy[locale][4]+'</h2><div class="helper-card-header">'+uiIcon("person")+'<div><strong id="customerProfileName"></strong><p id="customerProfileCity"></p></div></div></article>';
+  // Both roles use the shared personal profile editor.
   if(me)html+=navMarkup();
   document.body.classList.toggle("has-bottom-nav",!!me);
   el("app").innerHTML = html;
-  if(el("customerProfileName")){el("customerProfileName").textContent=me.alias||("Demo "+me.id);el("customerProfileCity").textContent=me.city||"";}
+  if(me)el("profileAlias").value=me.alias||("Demo "+me.id);
   chatUI.mount(el("chatCenter"));
   if (me) {
     el("orderDate").value = helsinkiDate(Date.now() + 86400000);
@@ -806,7 +809,7 @@ function render() {
         await api("avatar", { pixels: value });
         pixels = value;
         displayThumbnail(el("avatar"), pixels);
-        el("status").textContent = "";
+        noticeToast(personalCopy[locale].saved,{dest:"profile"});
       } catch (err) {
         noticeToast(err.message,{error:true});
       }
@@ -1185,6 +1188,24 @@ el("app").onclick = async (e) => {
   const i = Number(e.target.dataset.action),
     val = (id) => el(id).value;
   try {
+    if(e.target.id==="editPersonal"){
+      const panel=el("personalFields"),opening=panel.hidden;
+      panel.hidden=!opening;e.target.setAttribute("aria-expanded",String(opening));
+      e.target.textContent=(opening?"× ":"✎ ")+personalCopy[locale][opening?"close":"edit"];
+      return;
+    }
+    if(e.target.id==="savePersonal"){
+      const alias=el("profileAlias"),city=el("city"),target=e.target;
+      if(!alias.reportValidity()||!city.reportValidity())return;
+      target.disabled=true;
+      try{
+        await api("profile/personal",{alias:alias.value.trim(),city:city.value,languages:readLanguageChoices(el("spokenLanguages"))});
+        me=await api("me");alias.value=me.alias;showSavedServices();
+        noticeToast(personalCopy[locale].saved,{dest:"profile"});await orders();
+      }catch(error){noticeToast(personalCopy[locale].error,{error:true});}
+      finally{target.disabled=false;}
+      return;
+    }
     if (e.target.id === "enablePush") {
       const button = e.target;
       if (!("serviceWorker" in navigator && "PushManager" in window && "Notification" in window)) {
@@ -1350,11 +1371,11 @@ el("app").onclick = async (e) => {
       target.disabled=true;
       try {
         await api("profile", {
-          alias: "Demo " + me.id,
-          city: val("city"),
+          alias: me.alias,
+          city: me.city,
           services,
           available: el("available").checked,
-          languages: readLanguageChoices(el("spokenLanguages")),
+          languages: JSON.parse(me.languages || "[]"),
           schedule: draft,
         });
         me=await api("me");
