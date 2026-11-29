@@ -1,7 +1,19 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {database} from "../server/local.mjs";
-import worker,{password} from "../server/worker.mjs";
+import worker,{password,covers} from "../server/worker.mjs";
+
+import {intervalsForDate,scheduleUnconfigured} from "../availability.mjs";
+import {calendarIntervalsValid} from "../availability-calendar.mjs";
+
+test("unconfigured schedule is 24/7, explicit empty days are closed",()=>{
+ assert.equal(scheduleUnconfigured({}),true);assert.deepEqual(intervalsForDate({weekly:{},overrides:{}},"2027-01-01"),[[0,1440]]);
+ assert.deepEqual(intervalsForDate({weekly:{5:[]},overrides:{}},"2027-01-01"),[]);
+ assert.deepEqual(intervalsForDate({weekly:{},overrides:{"2027-01-01":[]}},"2027-01-01"),[]);
+ assert.deepEqual(intervalsForDate({weekly:{},overrides:{"2027-01-01":[]}},"2027-01-02"),[]);
+ const night=Date.parse("2027-01-02T01:00:00+02:00");assert.ok(covers({},night,night+3600000));assert.equal(covers({weekly:{6:[{start:"09:00",end:"17:00"}]}},night,night+3600000),false);
+ assert.ok(calendarIntervalsValid([{start:"00:00",end:"24:00"}]));assert.equal(calendarIntervalsValid([{start:"09:00",end:"12:00"},{start:"11:00",end:"13:00"}]),false);
+});
 
 test("one credential switches roles; résumé and free/business admission",async()=>{
  const db=database(),run=(q,...a)=>db.prepare(q).bind(...a).run(),one=(q,...a)=>db.prepare(q).bind(...a).first();
@@ -40,8 +52,12 @@ test("one credential switches roles; résumé and free/business admission",async
  assert.equal(enabled.available,true);
  await success(await call("profile",{...profile,keepAvailability:true,schedule},helper));
  assert.deepEqual(JSON.parse((await (await call("me",undefined,helper)).json()).schedule),calendarSchedule);
- // Restore original schedule for the booking scenarios below.
- await success(await call("profile/availability",{schedule:{weekly:schedule.weekly,overrides:{}},available:true,expectedSchedule:enabled.schedule,expectedAvailable:true},helper));
+ // A helper may opt in to 24/7 without creating artificial weekly hours.
+ const always=await (await success(await call("profile/availability",{schedule:{weekly:{},overrides:{}},available:true,expectedSchedule:enabled.schedule,expectedAvailable:true},helper))).json();
+ assert.equal(always.available,true);assert.equal(scheduleUnconfigured(JSON.parse(always.schedule)),true);
+ const paused=await (await success(await call("profile/availability",{schedule:{weekly:{},overrides:{}},available:false,expectedSchedule:always.schedule,expectedAvailable:true},helper))).json();
+ assert.equal(paused.available,false);assert.deepEqual(JSON.parse(paused.schedule),{weekly:{},overrides:{}});
+ await success(await call("profile/availability",{schedule:{weekly:{},overrides:{}},available:true,expectedSchedule:paused.schedule,expectedAvailable:false},helper));
  const start=Math.ceil(Date.now()/60000)*60000+86400000,slot={kind:"planned",target:me.id,city:"Kitee",category:3,start,end:start+3600000,description:"Walk the dog for an hour",labour:2500};
  assert.equal((await call("orders",slot,buyer)).status,409);
  assert.equal((await (await call("search",slot,buyer)).json()).some(x=>x.user===me.id),false);
