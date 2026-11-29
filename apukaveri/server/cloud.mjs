@@ -34,6 +34,7 @@ export default {
       DB: env.DB,
       requireTestPayment: pilot || invitationPilot,
       invitationPilot,
+      PILOT_ADMIN_PASSWORD: env.PILOT_ADMIN_PASSWORD,
       queuePush: invitationPilot && ctx ? task => ctx.waitUntil(task) : null,
       pilotAccount: role ? { email: identity, role } : undefined,
       deliver: !pilot && !invitationPilot ? (email, purpose, code) =>
@@ -66,7 +67,10 @@ export default {
         new Request(new URL("/api/admin", url), { headers }),
         serverEnv,
       );
-      if (!check.ok) return check;
+      if (!check.ok) {
+        if(!invitationPilot||![401,403].includes(check.status))return check;
+        return new Response(ownerLoginPage,{headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"private, no-store","X-Robots-Tag":"noindex","Content-Security-Policy":"default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}});
+      }
       const page = await env.ASSETS.fetch(new Request(new URL("/admin.html", url), request));
       const responseHeaders = new Headers(page.headers);
       responseHeaders.set("Cache-Control", "private, no-store");
@@ -106,3 +110,5 @@ const pilotPaths = new Set([
   "/availability.mjs", "/location-select.mjs", "/profile-languages.mjs", "/profile-tools.mjs",
   "/helsinki.mjs", "/logo.svg", "/icon192.png", "/icon512.png",
 ]);
+
+const ownerLoginPage=`<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Apukaveri · Admin</title><style>*{box-sizing:border-box}body{font:16px system-ui;background:#141a16;color:#eef4ef;margin:0;padding:24px}main{max-width:420px;margin:8vh auto;padding:24px;background:#1e2822;border:1px solid #405248;border-radius:18px}input,button{width:100%;min-height:48px;font:inherit;padding:12px;border-radius:10px;margin:8px 0}input{background:#151e18;color:white;border:1px solid #67806c}button{background:#205942;color:white;border:1px solid #92c5a4;font-weight:700}a{color:#a1e4b3}small{color:#b6c7b9}output{display:block;color:#f5bc95}</style><main><img src="/logo.svg" width="48" alt=""><h1>Apukaveri · Admin</h1><p>Вход владельца / Owner sign-in / Omistajan kirjautuminen</p><form id="login"><label for="pass">Пароль администратора / Owner password</label><input id="pass" type="password" required minlength="32" maxlength="128" autocomplete="current-password"><button>Войти / Sign in</button><output id="status" role="status"></output></form><small>Отдельный защищённый вход. Аккаунты заказчика и исполнителя не изменяются.</small><p><a href="/">← Apukaveri</a></p></main><script>document.getElementById("login").addEventListener("submit",async e=>{e.preventDefault();const button=e.target.querySelector("button"),status=document.getElementById("status");button.disabled=true;status.textContent="";try{const r=await fetch("/api/admin/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password:document.getElementById("pass").value})});if(r.ok){location.replace("/admin");return;}status.textContent=r.status===503?"Вход владельца ещё не настроен в Cloudflare.":"Вход не выполнен. Проверьте пароль.";}catch{status.textContent="Нет соединения.";}finally{button.disabled=false;}});</script></html>`;
