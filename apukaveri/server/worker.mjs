@@ -1,3 +1,4 @@
+import {disputeApi} from "./disputes.mjs";
 import { orderChat } from "./order-chat.mjs";
 import { signingKey, validEndpoint, notifyOffers, notifyUser } from "./pilot-push.mjs";
 import { testWallet } from "./test-wallet.mjs";
@@ -360,6 +361,8 @@ export default {
           return json({ok:true});
         }
       }
+      const dispute=await disputeApi({path,post,b,user,sql,json,now,env,url});
+      if(dispute)return dispute;
       const chat = await orderChat({path,post,b,user,sql,json,now,env,url,covers});
       if (chat) return chat;
       const wallet = await testWallet(path, post, b, user, sql, json);
@@ -526,7 +529,7 @@ export default {
       if (path === "/api/orders" && !post) {
         const rows = (
           await sql(
-            "SELECT orders.*,(SELECT alias FROM profiles WHERE user=orders.candidate) AS candidate_alias,(SELECT AVG(stars) FROM ratings r JOIN orders done ON done.id=r.order_id WHERE done.provider=orders.candidate) AS candidate_rating,EXISTS(SELECT 1 FROM offers f WHERE f.order_id=orders.id AND f.helper=orders.target AND f.declined_at IS NOT NULL) AS target_declined," + customerBusy + " AS customer_busy,(SELECT stars FROM ratings WHERE order_id=orders.id) AS stars,EXISTS(SELECT 1 FROM test_wallet_entries WHERE ref='payment-'||orders.id) AS wallet_paid,(SELECT CASE WHEN status='reserved' AND expires<=unixepoch() THEN 'expired' ELSE status END FROM test_card_payments WHERE order_id=orders.id) AS card_status FROM orders WHERE customer=? OR provider=? OR (cancelled=0 AND candidate=?) OR (cancelled=0 AND customer<>? AND provider IS NULL AND candidate IS NULL AND (target IS NULL OR target=?) AND NOT EXISTS(SELECT 1 FROM offers f WHERE f.order_id=orders.id AND f.helper=? AND f.declined_at IS NOT NULL) AND " +
+            "SELECT orders.*,(SELECT status FROM order_disputes WHERE order_id=orders.id) dispute_status,(SELECT refund FROM dispute_settlements WHERE order_id=orders.id) dispute_refund,(SELECT helper FROM dispute_settlements WHERE order_id=orders.id) dispute_earning,(SELECT total FROM dispute_settlements WHERE order_id=orders.id) dispute_total,(SELECT alias FROM profiles WHERE user=orders.candidate) AS candidate_alias,(SELECT AVG(stars) FROM ratings r JOIN orders done ON done.id=r.order_id WHERE done.provider=orders.candidate) AS candidate_rating,EXISTS(SELECT 1 FROM offers f WHERE f.order_id=orders.id AND f.helper=orders.target AND f.declined_at IS NOT NULL) AS target_declined," + customerBusy + " AS customer_busy,(SELECT stars FROM ratings WHERE order_id=orders.id) AS stars,EXISTS(SELECT 1 FROM test_wallet_entries WHERE ref='payment-'||orders.id) AS wallet_paid,(SELECT CASE WHEN status='reserved' AND expires<=unixepoch() THEN 'expired' ELSE status END FROM test_card_payments WHERE order_id=orders.id) AS card_status FROM orders WHERE customer=? OR provider=? OR (cancelled=0 AND candidate=?) OR (cancelled=0 AND customer<>? AND provider IS NULL AND candidate IS NULL AND (target IS NULL OR target=?) AND NOT EXISTS(SELECT 1 FROM offers f WHERE f.order_id=orders.id AND f.helper=? AND f.declined_at IS NOT NULL) AND " +
               audience +
               " AND EXISTS(SELECT 1 FROM profiles p WHERE p.user=? AND p.available=1 AND p.city=orders.city AND EXISTS(SELECT 1 FROM json_each(COALESCE(p.service_categories,json_array(p.category))) s JOIN categories allowed ON allowed.id=s.value AND allowed.restricted=0 WHERE s.value=orders.category)))",
             user.id,
