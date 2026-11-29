@@ -37,7 +37,11 @@ test("one credential switches roles; résumé and free/business admission",async
  assert.equal((await call("orders",{...volunteerOrder,labour:0,reimbursement:100},buyer)).status,400);
  const vol=await (await success(await call("orders",{...volunteerOrder,labour:0,reimbursement:0},buyer),201)).json();assert.equal(one("SELECT fee FROM orders WHERE id=?",vol.id).fee,0);
  assert.throws(()=>run("UPDATE orders SET reimbursement=100 WHERE id=?",vol.id),/volunteer_free_only/);
- const free={...slot,labour:0};
+ const free={...slot,labour:0,helpMode:"free"};
+ assert.equal((await call("orders",{...slot,helpMode:"free"},buyer)).status,400);
+ assert.equal((await call("orders",{...free,helpMode:"paid"},buyer)).status,400);
+ assert.equal((await call("search",{...slot,helpMode:"free"},buyer)).status,400);
+ assert.equal((await call("search",{...free,reimbursement:100},buyer)).status,400);
  assert.ok((await (await call("search",free,buyer)).json()).some(x=>x.user===me.id));
  const order=await (await success(await call("orders",free,buyer),201)).json();
  await success(await call("claim",{id:order.id},helper));
