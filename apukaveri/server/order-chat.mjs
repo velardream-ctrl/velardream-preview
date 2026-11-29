@@ -9,6 +9,21 @@ export async function orderChat({path,post,b,user,sql,json,now,env,url,covers}) 
     const {results}=await sql("SELECT o.id,o.category,o.start,o.end,o.cancelled,o.customer,o.provider,COALESCE(p.alias,'Demo '||CASE WHEN o.customer=? THEN o.provider ELSE o.customer END) alias,(SELECT body FROM order_messages WHERE order_id=o.id ORDER BY id DESC LIMIT 1) last_body,(SELECT kind FROM order_messages WHERE order_id=o.id ORDER BY id DESC LIMIT 1) last_kind,(SELECT MAX(created) FROM order_messages WHERE order_id=o.id) last_at,(SELECT COUNT(*) FROM order_messages m WHERE m.order_id=o.id AND m.sender<>? AND m.id>COALESCE((SELECT last_id FROM order_chat_reads WHERE order_id=o.id AND reader=?),0)) unread FROM orders o LEFT JOIN profiles p ON p.user=CASE WHEN o.customer=? THEN o.provider ELSE o.customer END WHERE "+mine+" ORDER BY COALESCE(last_at,0) DESC,o.start DESC",user.id,user.id,user.id,user.id,user.id,user.id).all();
     return json(results);
   }
+  if(path==="/api/chat/support-list"&&!post){
+    if(!user.owner)return json({},403);
+    return json((await sql("SELECT DISTINCT o.id,o.customer,o.provider,o.category FROM orders o JOIN events e ON e.order_id=o.id WHERE e.kind IN ('chat_support_requested','disputed') AND o.provider IS NOT NULL ORDER BY o.id DESC LIMIT 100").all()).results);
+  }
+  if(path==="/api/chat/support-read"&&post){
+    if(!user.owner)return json({},403);
+    if(!Number.isSafeInteger(b.id))return json({},400);
+    const permitted=await sql("SELECT 1 FROM events WHERE order_id=? AND kind IN ('chat_support_requested','disputed') LIMIT 1",b.id).first();
+    if(!permitted)return json({},403);
+    await sql("INSERT INTO events(actor,order_id,kind) VALUES(?,?,'chat_support_viewed')",user.id,b.id).run();
+    const before=b.before??Number.MAX_SAFE_INTEGER;
+    if(!Number.isSafeInteger(before)||before<=0)return json({},400);
+    const {results}=await sql("SELECT m.*,p.kind proposal_kind,p.reason,p.new_start,p.new_end,p.status FROM order_messages m LEFT JOIN order_proposals p ON p.id=m.proposal_id WHERE m.order_id=? AND m.id<? ORDER BY m.id DESC LIMIT 100",b.id,before).all();
+    return json(results.reverse());
+  }
   const id=post?b.id:Number(url.searchParams.get("id"));
   if(!Number.isSafeInteger(id)||id<=0)return json({},400);
   const order=await sql("SELECT o.*,COALESCE(p.alias,'Demo '||CASE WHEN o.customer=? THEN o.provider ELSE o.customer END) alias FROM orders o LEFT JOIN profiles p ON p.user=CASE WHEN o.customer=? THEN o.provider ELSE o.customer END WHERE o.id=? AND "+mine,user.id,user.id,id,user.id,user.id).first();
@@ -21,7 +36,17 @@ export async function orderChat({path,post,b,user,sql,json,now,env,url,covers}) 
     const before=Number(url.searchParams.get("before")||Number.MAX_SAFE_INTEGER);
     if(!Number.isSafeInteger(before)||before<=0)return json({},400);
     const {results}=await sql("SELECT m.*,p.proposer,p.kind proposal_kind,p.reason,p.new_start,p.new_end,p.status,p.expires,p.decided_by FROM order_messages m LEFT JOIN order_proposals p ON p.id=m.proposal_id WHERE m.order_id=? AND m.id<? ORDER BY m.id DESC LIMIT 100",id,before).all();
-    return json({order:{id,alias:order.alias,category:order.category,start:order.start,end:order.end,cancelled:order.cancelled,revision:order.revision},messages:results.reverse(),can_propose:!!open,can_write:!!writable});
+    const read=await sql("SELECT last_id FROM order_chat_reads WHERE order_id=? AND reader=?",id,other).first();
+    const pending=await sql("SELECT id FROM order_proposals WHERE order_id=? AND status='pending'",id).first();
+    return json({order:{id,alias:order.alias,category:order.category,start:order.start,end:order.end,cancelled:order.cancelled,revision:order.revision},messages:results.reverse(),can_propose:!!open,can_write:!!writable,other_read:read?.last_id||0,pending_id:pending?.id||null});
+  }
+  if(path==="/api/chat/support"&&post){
+    const r=await sql("INSERT INTO events(actor,order_id,kind) SELECT ?,?,'chat_support_requested' WHERE NOT EXISTS(SELECT 1 FROM events WHERE order_id=? AND kind='chat_support_requested' AND actor=?)",user.id,id,id,user.id).run();
+    if(r.meta.changes){
+      const {results}=await sql("SELECT id FROM accounts WHERE owner=1").all();
+      for(const owner of results)tell(owner.id);
+    }
+    return json({});
   }
   if(path==="/api/chat/read"&&post){
     if(!Number.isSafeInteger(b.last)||b.last<0)return json({},400);
