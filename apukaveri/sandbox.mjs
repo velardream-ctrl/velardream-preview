@@ -157,6 +157,7 @@ function loadOfflineSnapshot(){
   const x=JSON.parse(localStorage.getItem(offlineKey)||"null");
   if(x&&Number.isSafeInteger(x.account)&&["customer","helper"].includes(x.data?.me?.pilot_role)&&x.account===x.data.me.id&&Date.now()-x.verifiedAt<offlineTTL&&x.verifiedAt<=Date.now())return x;
  }catch{}
+ try{localStorage.removeItem(offlineKey);}catch{}
  return null;
 }
 function clearOfflineSnapshot(){
@@ -1732,9 +1733,9 @@ checkRelease();
 
 if("serviceWorker" in navigator){
   if(location.protocol==="https:"){
-    navigator.serviceWorker.register("/pilot-push.js").then(()=>navigator.serviceWorker.ready).then(registration=>{
-      registration.active?.postMessage({type:"apukaveri-warm-shell",version:installedRelease});
-    }).catch(()=>{});
+    const warm=()=>navigator.serviceWorker.ready.then(registration=>registration.active?.postMessage({type:"apukaveri-warm-shell",version:installedRelease})).catch(()=>{});
+    navigator.serviceWorker.addEventListener("controllerchange",warm);
+    navigator.serviceWorker.register("/pilot-push.js").then(registration=>{registration.update().catch(()=>{});return warm();}).catch(()=>{});
   }else if(location.protocol!=="https:")navigator.serviceWorker.register("./sw.js").catch(()=>{});
 }
 
