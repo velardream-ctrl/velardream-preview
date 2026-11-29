@@ -1,0 +1,58 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {database} from "../server/local.mjs";
+import worker,{password} from "../server/worker.mjs";
+
+test("one credential switches roles; résumé and free/business admission",async()=>{
+ const db=database(),run=(q,...a)=>db.prepare(q).bind(...a).run(),one=(q,...a)=>db.prepare(q).bind(...a).first();
+ const origin="https://pilot.example.invalid",pass="qa-unique-person-password-001",secret="qa-admin-secret-not-real-password-1234",env={MODE:"synthetic",DB:db,invitationPilot:true,PILOT_ADMIN_PASSWORD:secret};
+ const call=(path,body,cookie)=>worker.fetch(new Request(origin+"/api/"+path,{method:body===undefined?"GET":"POST",headers:{...(body===undefined?{}:{"Content-Type":"application/json",Origin:origin}),...(cookie?{Cookie:cookie}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})}),env);
+ const success=async(r,status=200)=>{assert.equal(r.status,status,await r.clone().text());return r;};
+ const cookie=r=>r.headers.get("Set-Cookie").split(";")[0];
+ for(const [id,role] of [[101,"customer"],[102,"customer"]]){
+   run("INSERT INTO accounts(id,email,password,verified,pilot_role) VALUES(?,?,?,1,?)",id,"demo-role"+id+"@example.invalid",await password(pass,"test-"+id),role);
+   run("INSERT INTO profiles(user,alias,city,languages) VALUES(?,?,?,?)",id,"QA "+id,"Kitee",'["fi"]');
+ }
+ const owner=cookie(await success(await call("admin/login",{password:secret})));
+ const buyer=cookie(await success(await call("login",{email:"demo-role101@example.invalid",password:pass,role:"customer"})));
+ const other=cookie(await success(await call("login",{email:"demo-role102@example.invalid",password:pass,role:"customer"})));
+ assert.equal((await call("workspace/switch",{role:"helper"},other)).status,409);
+ const helper=cookie(await success(await call("workspace/switch",{role:"helper",enableRole:true},other)));
+ assert.equal((await call("me",undefined,other)).status,401);
+ const me=await (await success(await call("me",undefined,helper))).json();
+ assert.equal(me.pilot_role,"helper");assert.equal(me.linked_account,102);assert.equal(me.available,0);
+ assert.equal((await call("profile/cv",{bio:"short",experience:"none",qualifications:"",references:""},helper)).status,400);
+ assert.equal((await call("profile/cv",{bio:"A careful helper with experience assisting neighbours.",experience:"Starting out with dog walking.",qualifications:"",references:""},buyer)).status,403);
+ const schedule={weekly:Object.fromEntries(Array.from({length:7},(_,i)=>[i,[{start:"00:00",end:"24:00"}]]))};
+ const profile={alias:"QA 102",city:"Kitee",languages:["fi"],services:[3],specialties:[],schedule,available:true};
+ assert.equal((await call("profile",profile,helper)).status,409);
+ await success(await call("profile/cv",{bio:"A careful helper with experience assisting neighbours.",experience:"Starting out with dog walking.",qualifications:"",references:""},helper));
+ await success(await call("profile",profile,helper));
+ const start=Math.ceil(Date.now()/60000)*60000+86400000,slot={kind:"planned",target:me.id,city:"Kitee",category:3,start,end:start+3600000,description:"Walk the dog for an hour",labour:2500};
+ assert.equal((await call("orders",slot,buyer)).status,409);
+ assert.equal((await (await call("search",slot,buyer)).json()).some(x=>x.user===me.id),false);
+ const free={...slot,labour:0};
+ assert.ok((await (await call("search",free,buyer)).json()).some(x=>x.user===me.id));
+ const order=await (await success(await call("orders",free,buyer),201)).json();
+ await success(await call("claim",{id:order.id},helper));
+ assert.equal((await call("profile/business",{businessId:"1234567-9",name:"QA"},helper)).status,400);
+ await success(await call("profile/business",{businessId:"1234567-1",name:"Synthetic QA company"},helper));
+ assert.equal((await (await call("me",undefined,helper)).json()).business.status,"pending");
+ assert.equal((await call("admin/helper-access",{action:"review",id:me.id,status:"approved",reason:"QA"},helper)).status,401);
+ await success(await call("admin/helper-access",{action:"review",id:me.id,status:"approved",reason:"Synthetic verification in isolated test"},owner));
+ const next={...slot,start:start+7200000,end:start+10800000};
+ const matches=await (await call("search",next,buyer)).json();
+ assert.ok(matches.some(x=>x.user===me.id&&x.helper_bio.includes("careful")));
+ const paid=await (await success(await call("orders",next,buyer),201)).json();
+ await success(await call("claim",{id:paid.id},helper));
+ const back=cookie(await success(await call("workspace/switch",{role:"customer"},helper)));
+ assert.equal((await (await call("me",undefined,back)).json()).id,102);
+ const relog=cookie(await success(await call("login",{email:"demo-role102@example.invalid",password:pass,role:"helper"})));
+ assert.equal((await (await call("me",undefined,relog)).json()).id,me.id);
+ assert.equal((await call("orders",{...next,start:start+14400000,end:start+18000000},back)).status,409);
+ assert.equal(one("SELECT count(*) n FROM pilot_workspace_origins WHERE primary_account=102").n,1);
+ const rules=await (await success(await call("admin/helper-access",undefined,owner))).json();
+ assert.equal(rules.policy.proposed_monthly_cents,20000);
+ await success(await call("admin/helper-access",{action:"rule",category:3,free:false,paid:false},owner));
+ assert.ok(!(await (await call("search",{...next,start:start+21600000,end:start+25200000},buyer)).json()).some(x=>x.user===me.id));
+});
