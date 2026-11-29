@@ -428,14 +428,15 @@ export default {
       }
       const audience =
         "(audience='all' OR (audience='first' AND expand_at<=?) OR EXISTS(SELECT 1 FROM recipients WHERE order_id=orders.id AND helper=?))";
-      async function customerConflict(customer, start, end, except = null, assignedOnly = false) {
+      async function customerConflict(customer, start, end, category, helper = null, except = null, claiming = false) {
+        const categoryMatch = claiming ? "(category=? AND provider IS NOT NULL)" : "category=?";
         return sql(
-          "SELECT id FROM orders WHERE customer=? AND cancelled=0 AND start<? AND end>? AND (? IS NULL OR id<>?)" +
-            (assignedOnly ? " AND provider IS NOT NULL" : "") + " LIMIT 1",
-          customer, end, start, except, except,
+          "SELECT id FROM orders WHERE customer=? AND cancelled=0 AND start<? AND end>? AND (? IS NULL OR id<>?) AND (" +
+            categoryMatch + " OR (? IS NOT NULL AND COALESCE(provider,target)=?)) LIMIT 1",
+          customer, end, start, except, except, category, helper, helper,
         ).first();
       }
-      const customerBusy = "EXISTS(SELECT 1 FROM orders other WHERE other.customer=orders.customer AND other.id<>orders.id AND other.cancelled=0 AND other.provider IS NOT NULL AND other.start<orders.end AND other.end>orders.start)";
+      const customerBusy = "EXISTS(SELECT 1 FROM orders other WHERE other.customer=orders.customer AND other.category=orders.category AND other.id<>orders.id AND other.cancelled=0 AND other.provider IS NOT NULL AND other.start<orders.end AND other.end>orders.start)";
       async function offerAvailability() {
         const [profile, bookings] = await Promise.all([
           sql("SELECT schedule FROM profiles WHERE user=?", user.id).first(),
@@ -558,7 +559,7 @@ export default {
           if (!target || !covers(JSON.parse(target.schedule), b.start, b.end))
             return json({ error: "helper_unavailable" }, 409);
         }
-        const conflict = await customerConflict(user.id, b.start, b.end);
+        const conflict = await customerConflict(user.id, b.start, b.end, b.category, b.target ?? null);
         if (conflict) return json({ error: "customer_occupied", order_id: conflict.id }, 409);
         const group = b.audience ?? "all",
           labour = b.labour ?? 0,
@@ -671,7 +672,7 @@ export default {
           user.id,
         ).first();
         if (!order) return json({}, 409);
-        if (await customerConflict(order.customer, order.start, order.end, order.id, true))
+        if (await customerConflict(order.customer, order.start, order.end, order.category, user.id, order.id, true))
           return json({ error: "customer_occupied" }, 409);
         const p = await sql(
           "SELECT * FROM profiles WHERE user=? AND available=1 AND category=? AND city=?",
