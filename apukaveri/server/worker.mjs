@@ -14,6 +14,12 @@ const json = (data, status = 200, headers = {}) =>
     status,
     headers: { "Cache-Control": "no-store", ...headers },
   });
+// Pilot display names are pseudonyms, not verified identity or contact details.
+export function validDisplayName(value) {
+  return typeof value==="string" && value===value.trim() && value.length>=2 && value.length<=40 &&
+    /^[\p{L}\p{N}][\p{L}\p{M}\p{N} .’'_-]*$/u.test(value) &&
+    !/\d{6,}/.test(value);
+}
 const fail = (status, message) => {
   throw Object.assign(Error(message), { status });
 };
@@ -347,10 +353,17 @@ export default {
         return json({...user,...profile,services:profile?.service_categories==null?
           (profile?.category==null?[]:[profile.category]):JSON.parse(profile.service_categories)});
       }
+      if (path === "/api/profile/personal" && post) {
+        if (!validDisplayName(b.alias) || !validLanguages(b.languages) || !(await activeCity(b.city)))
+          return json({error:"invalid_personal_profile"},400);
+        // No role, permissions, services, availability or financial fields can be changed here.
+        const r=await sql("UPDATE profiles SET alias=?,city=?,languages=? WHERE user=?",b.alias,b.city,JSON.stringify(b.languages),user.id).run();
+        return json({ok:!!r.meta.changes},r.meta.changes?200:409);
+      }
       if (path === "/api/profile" && post) {
         if (
           (b.languages !== undefined && !validLanguages(b.languages)) ||
-          !/^Demo [0-9]{1,5}$/.test(b.alias) ||
+          !validDisplayName(b.alias) ||
           !(await activeCity(b.city))
         )
           return json({}, 400);
