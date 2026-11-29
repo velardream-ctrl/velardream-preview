@@ -54,7 +54,7 @@ export async function orderChat({path,post,b,user,sql,json,now,env,url,covers}) 
     const basis=await sql("SELECT refundable_cents FROM dispute_refund_basis WHERE order_id=?",id).first();
     const negotiation=dispute?(await sql("SELECT * FROM dispute_negotiation_offers WHERE dispute_id=? ORDER BY round",dispute.id).all()).results:[];
     const unsettled=await sql("SELECT total,expired_hold FROM dispute_unsettled_basis WHERE order_id=?",id).first();
-    return json({order:{id,refundable_cents:basis?.refundable_cents||0,alias:order.alias,category:order.category,start:order.start,end:order.end,cancelled:order.cancelled,revision:order.revision},messages:results.reverse(),can_propose:!!open&&!inDispute,can_write:!!writable||inDispute,dispute:dispute||null,negotiation,unsettled:unsettled||null,other_read:read?.last_id||0,pending_id:pending?.id||null});
+    return json({order:{id,customer:order.customer,provider:order.provider,refundable_cents:basis?.refundable_cents||0,alias:order.alias,category:order.category,start:order.start,end:order.end,cancelled:order.cancelled,revision:order.revision},messages:results.reverse(),can_propose:!!open&&!inDispute,can_write:!!writable||inDispute,dispute:dispute||null,negotiation,unsettled:unsettled||null,other_read:read?.last_id||0,pending_id:pending?.id||null});
   }
   if(path==="/api/chat/support"&&post){
     if(dispute)return json({error:"order_locked"},409);
