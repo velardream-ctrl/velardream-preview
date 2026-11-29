@@ -383,12 +383,28 @@ function updateHomeCounts(){
 }
 function selectNav(key){
   activeNav=key==="create"?"orders":key;
-  for(const b of document.querySelectorAll("#bottomNav button")) {
+  for(const b of document.querySelectorAll("#bottomNav button,#brandMenu button")) {
     if(b.dataset.nav===activeNav)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current");
   }
 }
+function closeBrandMenu(){
+  const panel=el("brandMenu"),button=el("brandMenuButton");
+  if(panel)panel.hidden=true;
+  if(button)button.setAttribute("aria-expanded","false");
+}
+function renderBrandMenu(){
+  const panel=el("brandMenu"),button=el("brandMenuButton");
+  if(!panel||!button)return;
+  closeBrandMenu();
+  button.disabled=!me;
+  const words=navCopy[locale]||navCopy.fi;
+  button.setAttribute("aria-label","Apukaveri · "+words[5]);
+  panel.setAttribute("aria-label",words[5]);
+  panel.innerHTML=me?Object.keys(navIcons).map((key,i)=>'<button type="button" data-nav="'+key+'"'+(key===activeNav?' aria-current="page"':'')+'><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+navIcons[key]+'</svg><span>'+words[i]+'</span></button>').join(""):"";
+}
 function navigateScreen(key,{historyMode="push",resetScroll=true}={}){
   if(!me)return;
+  closeBrandMenu();
   key=allowedScreen(key,me.pilot_role);
   const changed=activeScreen!==key;
   activeScreen=key;
@@ -451,6 +467,7 @@ function render() {
   document.documentElement.lang = locale;
   themeController.translate(locale);
   el("lang").value = locale;
+  renderBrandMenu();
   const pilot = location.protocol === "https:";
   const ownerLink = '<a href="/admin">' + pilotCopy[locale][1] + '</a>';
   const w = workflow[locale];
@@ -1282,6 +1299,22 @@ el("app").onclick = async (e) => {
     el("status").textContent = t(23) + " (" + err.message + ")";
   }
 };
+el("brandMenuButton").addEventListener("click",()=>{
+  if(!me)return;
+  const panel=el("brandMenu"),button=el("brandMenuButton");
+  panel.hidden=!panel.hidden;
+  button.setAttribute("aria-expanded",String(!panel.hidden));
+});
+el("brandMenu").addEventListener("click",event=>{
+  const button=event.target.closest("button[data-nav]");
+  if(button&&me)navigateScreen(button.dataset.nav);
+});
+document.addEventListener("click",event=>{
+  if(!el("brandMenu").hidden&&!event.target.closest(".brand-menu-wrap"))closeBrandMenu();
+});
+document.addEventListener("keydown",event=>{
+  if(event.key==="Escape"&&!el("brandMenu").hidden){closeBrandMenu();el("brandMenuButton").focus();}
+});
 window.addEventListener("popstate",()=>{if(me)navigateScreen(screenFromLocation(),{historyMode:"none"});});
 window.addEventListener("hashchange",()=>{if(me&&activeScreen!==screenFromLocation())navigateScreen(screenFromLocation(),{historyMode:"none"});});
 render();
