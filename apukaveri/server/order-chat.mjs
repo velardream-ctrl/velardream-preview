@@ -9,23 +9,23 @@ export async function orderChat({path,post,b,user,sql,json,now,env,url,covers}) 
   const tell = id => { if(env.queuePush) env.queuePush(notifyUser(sql,id,url.origin)); };
   const mine = "o.provider IS NOT NULL AND o.deleted_at IS NULL AND (o.customer=? OR o.provider=?)";
   if(path==="/api/chat/list"&&!post){
-    const {results}=await sql("SELECT o.id,o.category,o.start,o.end,o.cancelled,o.customer,o.provider,COALESCE(p.alias,'Demo '||CASE WHEN o.customer=? THEN o.provider ELSE o.customer END) alias,(SELECT body FROM order_messages WHERE order_id=o.id ORDER BY id DESC LIMIT 1) last_body,(SELECT kind FROM order_messages WHERE order_id=o.id ORDER BY id DESC LIMIT 1) last_kind,(SELECT MAX(created) FROM order_messages WHERE order_id=o.id) last_at,(SELECT MAX(id) FROM order_messages WHERE order_id=o.id) last_id,(SELECT sender FROM order_messages WHERE order_id=o.id ORDER BY id DESC LIMIT 1) last_sender,(SELECT COUNT(*) FROM order_messages m WHERE m.order_id=o.id AND m.sender<>? AND m.id>COALESCE((SELECT last_id FROM order_chat_reads WHERE order_id=o.id AND reader=?),0)) unread FROM orders o LEFT JOIN profiles p ON p.user=CASE WHEN o.customer=? THEN o.provider ELSE o.customer END WHERE "+mine+" ORDER BY COALESCE(last_at,0) DESC,o.start DESC",user.id,user.id,user.id,user.id,user.id,user.id).all();
+    const {results}=await sql("SELECT o.id,o.category,o.start,o.end,o.cancelled,o.customer,o.provider,COALESCE(p.alias,'Demo '||CASE WHEN o.customer=? THEN o.provider ELSE o.customer END) alias,(SELECT body FROM order_messages WHERE order_id=o.id ORDER BY id DESC LIMIT 1) last_body,(SELECT kind FROM order_messages WHERE order_id=o.id ORDER BY id DESC LIMIT 1) last_kind,(SELECT MAX(created) FROM order_messages WHERE order_id=o.id) last_at,(SELECT MAX(id) FROM order_messages WHERE order_id=o.id) last_id,(SELECT sender FROM order_messages WHERE order_id=o.id ORDER BY id DESC LIMIT 1) last_sender,(SELECT dispute_admin FROM order_messages WHERE order_id=o.id ORDER BY id DESC LIMIT 1) last_admin,(SELECT status FROM order_disputes WHERE order_id=o.id) dispute_status,(SELECT COUNT(*) FROM order_messages m WHERE m.order_id=o.id AND m.sender<>? AND m.id>COALESCE((SELECT last_id FROM order_chat_reads WHERE order_id=o.id AND reader=?),0)) unread FROM orders o LEFT JOIN profiles p ON p.user=CASE WHEN o.customer=? THEN o.provider ELSE o.customer END WHERE "+mine+" ORDER BY COALESCE(last_at,0) DESC,o.start DESC",user.id,user.id,user.id,user.id,user.id,user.id).all();
     return json([...results,...(pre||[])].sort((a,b)=>(b.last_at||0)-(a.last_at||0)||a.start-b.start));
   }
   if(path==="/api/chat/support-list"&&!post){
     if(!user.owner)return json({},403);
-    return json((await sql("WITH latest AS (SELECT order_id,MAX(seq) seq FROM events WHERE kind IN ('chat_support_requested','disputed') GROUP BY order_id) SELECT o.id,o.customer,o.provider,o.category,o.city,COALESCE(cp.alias,'#'||o.customer) customer_alias,COALESCE(hp.alias,'#'||o.provider) helper_alias,e.actor,e.stamp,e.kind,e.seq,CASE WHEN EXISTS(SELECT 1 FROM events z WHERE z.order_id=o.id AND z.kind='chat_support_resolved' AND z.seq>e.seq) THEN 'resolved' WHEN EXISTS(SELECT 1 FROM events z WHERE z.order_id=o.id AND z.kind='chat_support_viewed' AND z.seq>e.seq) THEN 'viewed' ELSE 'new' END status FROM latest l JOIN events e ON e.seq=l.seq JOIN orders o ON o.id=l.order_id LEFT JOIN profiles cp ON cp.user=o.customer LEFT JOIN profiles hp ON hp.user=o.provider WHERE o.provider IS NOT NULL ORDER BY CASE WHEN status='resolved' THEN 1 ELSE 0 END,e.seq DESC LIMIT 100").all()).results);
+    return json((await sql("WITH latest AS (SELECT order_id,MAX(seq) seq FROM events WHERE kind IN ('chat_support_requested','disputed','dispute_opened') GROUP BY order_id) SELECT o.id,o.customer,o.provider,o.category,o.city,COALESCE(cp.alias,'#'||o.customer) customer_alias,COALESCE(hp.alias,'#'||o.provider) helper_alias,e.actor,e.stamp,e.kind,e.seq,o.fee order_fee,CASE WHEN o.cancelled=0 AND o.model='online' AND NOT EXISTS(SELECT 1 FROM ledger l WHERE l.order_id=o.id) AND NOT EXISTS(SELECT 1 FROM test_wallet_entries w WHERE w.order_id=o.id AND w.kind IN ('earning','refund')) AND NOT EXISTS(SELECT 1 FROM events z WHERE z.order_id=o.id AND z.kind='completion_confirmed') THEN COALESCE((SELECT -cents FROM test_wallet_entries WHERE ref='payment-'||o.id),(SELECT cents FROM test_card_payments WHERE order_id=o.id AND status='reserved')) END unsettled_total,EXISTS(SELECT 1 FROM test_card_payments WHERE order_id=o.id AND status='reserved' AND expires<=unixepoch()) expired_hold,d.id dispute_id,d.reason dispute_reason,d.description dispute_description,d.requested dispute_requested,d.status dispute_status,d.resolution dispute_resolution,s.total settlement_total,s.refund settlement_refund,s.helper settlement_helper,s.fee settlement_fee,CASE WHEN d.status='open' AND NOT EXISTS(SELECT 1 FROM events z WHERE z.order_id=o.id AND z.kind='chat_support_viewed' AND z.seq>e.seq) THEN 'new' WHEN d.status='open' THEN 'viewed' WHEN d.status='resolved' THEN 'resolved' WHEN EXISTS(SELECT 1 FROM events z WHERE z.order_id=o.id AND z.kind='chat_support_resolved' AND z.seq>e.seq) THEN 'resolved' WHEN EXISTS(SELECT 1 FROM events z WHERE z.order_id=o.id AND z.kind='chat_support_viewed' AND z.seq>e.seq) THEN 'viewed' ELSE 'new' END status FROM latest l JOIN events e ON e.seq=l.seq JOIN orders o ON o.id=l.order_id LEFT JOIN profiles cp ON cp.user=o.customer LEFT JOIN profiles hp ON hp.user=o.provider LEFT JOIN order_disputes d ON d.order_id=o.id LEFT JOIN dispute_settlements s ON s.order_id=o.id WHERE o.provider IS NOT NULL ORDER BY CASE WHEN status='resolved' THEN 1 ELSE 0 END,e.seq DESC LIMIT 100").all()).results);
   }
   if(path==="/api/chat/support-resolve"&&post){
     if(!user.owner)return json({},403);
     if(!Number.isSafeInteger(b.id)||!Number.isSafeInteger(b.seq))return json({},400);
-    const r=await sql("INSERT INTO events(actor,order_id,kind) SELECT ?,?,'chat_support_resolved' WHERE ?=(SELECT MAX(seq) FROM events WHERE order_id=? AND kind IN ('chat_support_requested','disputed')) AND NOT EXISTS(SELECT 1 FROM events WHERE order_id=? AND kind='chat_support_resolved' AND seq>?)",user.id,b.id,b.seq,b.id,b.id,b.seq).run();
+    const r=await sql("INSERT INTO events(actor,order_id,kind) SELECT ?,?,'chat_support_resolved' WHERE ?=(SELECT MAX(seq) FROM events WHERE order_id=? AND kind IN ('chat_support_requested','disputed','dispute_opened')) AND NOT EXISTS(SELECT 1 FROM events WHERE order_id=? AND kind='chat_support_resolved' AND seq>?) AND NOT EXISTS(SELECT 1 FROM order_disputes WHERE order_id=? AND status='open')",user.id,b.id,b.seq,b.id,b.id,b.seq,b.id).run();
     return json({},r.meta.changes?200:409);
   }
   if(path==="/api/chat/support-read"&&post){
     if(!user.owner)return json({},403);
     if(!Number.isSafeInteger(b.id))return json({},400);
-    const permitted=await sql("SELECT 1 FROM events WHERE order_id=? AND kind IN ('chat_support_requested','disputed') LIMIT 1",b.id).first();
+    const permitted=await sql("SELECT 1 FROM events WHERE order_id=? AND kind IN ('chat_support_requested','disputed','dispute_opened') LIMIT 1",b.id).first();
     if(!permitted)return json({},403);
     await sql("INSERT INTO events(actor,order_id,kind) VALUES(?,?,'chat_support_viewed')",user.id,b.id).run();
     const before=b.before??Number.MAX_SAFE_INTEGER;
@@ -38,6 +38,8 @@ export async function orderChat({path,post,b,user,sql,json,now,env,url,covers}) 
   const order=await sql("SELECT o.*,COALESCE(p.alias,'Demo '||CASE WHEN o.customer=? THEN o.provider ELSE o.customer END) alias FROM orders o LEFT JOIN profiles p ON p.user=CASE WHEN o.customer=? THEN o.provider ELSE o.customer END WHERE o.id=? AND "+mine,user.id,user.id,id,user.id,user.id).first();
   if(!order)return json({},404);
   const other=order.customer===user.id?order.provider:order.customer;
+  const dispute=await sql("SELECT d.*,s.total settlement_total,s.refund settlement_refund,s.helper settlement_helper,s.fee settlement_fee,s.method settlement_method FROM order_disputes d LEFT JOIN dispute_settlements s ON s.dispute_id=d.id WHERE d.order_id=?",id).first();
+  const inDispute=dispute?.status==="open";
   const open=await sql("SELECT 1 FROM orders o WHERE o.id=? AND o.cancelled=0 AND o.start>? AND NOT EXISTS(SELECT 1 FROM confirmations WHERE order_id=o.id) AND NOT EXISTS(SELECT 1 FROM ledger WHERE order_id=o.id) AND NOT EXISTS(SELECT 1 FROM test_card_payments WHERE order_id=o.id AND status='captured') AND NOT EXISTS(SELECT 1 FROM test_wallet_entries WHERE order_id=o.id AND kind IN ('earning','refund'))",id,now).first();
   const writable=await sql("SELECT 1 FROM orders o WHERE o.id=? AND o.cancelled=0 AND NOT EXISTS(SELECT 1 FROM events WHERE order_id=o.id AND kind='completion_confirmed')",id).first();
   await sql("UPDATE order_proposals SET status='expired',decided_at=? WHERE order_id=? AND status='pending' AND expires<=?",now,id,now).run();
@@ -47,7 +49,7 @@ export async function orderChat({path,post,b,user,sql,json,now,env,url,covers}) 
     const {results}=await sql("SELECT m.*,p.proposer,p.kind proposal_kind,p.reason,p.new_start,p.new_end,p.status,p.expires,p.decided_by FROM order_messages m LEFT JOIN order_proposals p ON p.id=m.proposal_id WHERE m.order_id=? AND m.id<? ORDER BY m.id DESC LIMIT 100",id,before).all();
     const read=await sql("SELECT last_id FROM order_chat_reads WHERE order_id=? AND reader=?",id,other).first();
     const pending=await sql("SELECT id FROM order_proposals WHERE order_id=? AND status='pending'",id).first();
-    return json({order:{id,alias:order.alias,category:order.category,start:order.start,end:order.end,cancelled:order.cancelled,revision:order.revision},messages:results.reverse(),can_propose:!!open,can_write:!!writable,other_read:read?.last_id||0,pending_id:pending?.id||null});
+    return json({order:{id,alias:order.alias,category:order.category,start:order.start,end:order.end,cancelled:order.cancelled,revision:order.revision},messages:results.reverse(),can_propose:!!open&&!inDispute,can_write:!!writable||inDispute,dispute:dispute||null,other_read:read?.last_id||0,pending_id:pending?.id||null});
   }
   if(path==="/api/chat/support"&&post){
     const r=await sql("INSERT INTO events(actor,order_id,kind) SELECT ?,?,'chat_support_requested' WHERE NOT EXISTS(SELECT 1 FROM events WHERE order_id=? AND kind='chat_support_requested' AND actor=? AND seq>COALESCE((SELECT MAX(seq) FROM events WHERE order_id=? AND kind='chat_support_resolved'),0))",user.id,id,id,user.id,id).run();
@@ -65,8 +67,8 @@ export async function orderChat({path,post,b,user,sql,json,now,env,url,covers}) 
   if(path==="/api/chat/send"&&post){
     const body=typeof b.text==="string"?b.text.trim():"";
     if(!body||body.length>2000)return json({},400);
-    const r=await sql("INSERT INTO order_messages(order_id,sender,kind,body,created) SELECT id,?,'text',?,? FROM orders o WHERE id=? AND cancelled=0 AND NOT EXISTS(SELECT 1 FROM events WHERE order_id=o.id AND kind='completion_confirmed')",user.id,body,now,id).run();
-    if(r.meta.changes)tell(other);
+    const r=await sql("INSERT INTO order_messages(order_id,sender,kind,body,created) SELECT id,?,'text',?,? FROM orders o WHERE id=? AND ((cancelled=0 AND NOT EXISTS(SELECT 1 FROM events WHERE order_id=o.id AND kind='completion_confirmed')) OR EXISTS(SELECT 1 FROM order_disputes WHERE order_id=o.id AND status='open'))",user.id,body,now,id).run();
+    if(r.meta.changes){tell(other);if(inDispute)for(const a of (await sql("SELECT id FROM accounts WHERE owner=1").all()).results)tell(a.id);}
     return json({},r.meta.changes?201:409);
   }
   async function validateMove(start,end){
@@ -79,7 +81,7 @@ export async function orderChat({path,post,b,user,sql,json,now,env,url,covers}) 
     return {schedule:p.schedule};
   }
   if(path==="/api/chat/propose"&&post){
-    if(!open)return json({error:"order_locked"},409);
+    if(!open||inDispute)return json({error:"order_locked"},409);
     if(!["move","cancel"].includes(b.kind)||typeof b.reason!=="string"||b.reason.length>1000||b.revision!==order.revision)return json({},400);
     if(b.kind==="move"){
       const check=await validateMove(b.start,b.end);
