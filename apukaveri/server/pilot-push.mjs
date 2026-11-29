@@ -28,7 +28,7 @@ export async function notifyOffers(sql,order,origin,eligible=null) {
   return deliverPush(sql,eligible===null?devices:devices.filter(d=>eligible.includes(d.user)),origin);
 }
 export async function notifyUser(sql,user,origin) {
-  const devices=(await sql("SELECT DISTINCT d.endpoint FROM pilot_push_devices d JOIN tokens t ON t.hash=d.session WHERE t.user=? AND t.expires>? AND t.purpose='session'",user,Date.now()).all()).results;
+  const devices=(await sql("SELECT DISTINCT d.endpoint FROM pilot_push_devices d JOIN tokens t ON t.hash=d.session WHERE t.user=? AND t.expires>? AND t.purpose IN ('session','admin_session')",user,Date.now()).all()).results;
   return deliverPush(sql,devices,origin);
 }
 async function deliverPush(sql,devices,origin) {
