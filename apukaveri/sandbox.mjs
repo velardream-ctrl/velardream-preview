@@ -907,7 +907,7 @@ function render() {
       field(13, '<select id="orderCity" required></select>') +
       field(14, '<select id="orderCategory"></select>') + '<div id="orderSpecialty" hidden></div>' +
       '<label><strong>' + priceLabels[locale][0] + '</strong><input id="labour" inputmode="decimal" required placeholder="25"></label>' +
-      '<p>Europe/Helsinki</p><div class="actions">' +
+      '<p>Europe/Helsinki</p><div class="actions create-order-time">' +
       field(58, '<input type="date" id="orderDate">') +
       field(59, '<input type="time" id="orderStart" value="12:00">') +
       field(60, '<input type="time" id="orderEnd" value="13:00">') +
