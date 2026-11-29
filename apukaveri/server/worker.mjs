@@ -113,14 +113,21 @@ export default {
       }
       if (!b || typeof b !== "object" || Array.isArray(b)) return json({}, 400);
       const now = Date.now();
-      const cookie = "ak_session";
+      // Separate owner session, never usable as a customer/helper login.
+      const adminRoute=path==="/api/admin"||path.startsWith("/api/admin/")||path.startsWith("/api/chat/support-");
+      const adminMode=!!env.invitationPilot&&adminRoute;
+      const adminSecret=env.PILOT_ADMIN_PASSWORD;
+      const adminEnabled=typeof adminSecret==="string"&&adminSecret.length>=32&&adminSecret.length<=128;
+      const cookie = adminMode?"ak_admin_session":"ak_session";
       const secret =
         req.headers
           .get("Cookie")
-          ?.match(/(?:^|; )ak_session=([a-f0-9-]+)/)?.[1] || "";
-      const session = await digest(secret);
+          ?.match(adminMode?/(?:^|; )ak_admin_session=([a-f0-9-]+)/:/(?:^|; )ak_session=([a-f0-9-]+)/)?.[1] || "";
+      const session = await digest(adminMode?secret+"."+adminSecret:secret);
       const pilot = env.pilotAccount;
-      const user = pilot
+      const user = adminMode
+        ? (adminEnabled&&secret?await sql("SELECT a.id,a.owner,a.pilot_role FROM accounts a JOIN tokens t ON a.id=t.user WHERE t.hash=? AND t.purpose='admin_session' AND t.expires>? AND a.owner=1 AND a.pilot_role IS NULL",session,now).first():null)
+        : pilot
         ? await sql("SELECT id,owner,pilot_role FROM accounts WHERE email=? AND pilot_role=?", pilot.email, pilot.role).first()
         : await sql(
           "SELECT a.id,a.owner,a.pilot_role FROM accounts a JOIN tokens t ON a.id=t.user WHERE t.hash=? AND purpose='session' AND expires>? AND (a.pilot_role IS NOT NULL)=?",
@@ -155,6 +162,25 @@ export default {
           now + ttl,
         ).run();
         return code;
+      }
+      if(adminMode&&path==="/api/admin/login"&&post){
+        if(!adminEnabled)return json({error:"owner_not_configured"},503);
+        if(typeof b.password!=="string"||b.password.length<32||b.password.length>128)return json({},401);
+        const [provided,expected]=await Promise.all([digest(b.password),digest(adminSecret)]);
+        let different=0;for(let i=0;i<expected.length;i++)different|=provided.charCodeAt(i)^expected.charCodeAt(i);
+        if(different)return json({},401);
+        const email="demo-owner@example.invalid";
+        await sql("INSERT OR IGNORE INTO accounts(email,password,verified,owner,pilot_role) VALUES(?,?,1,1,NULL)",email,"disabled-"+crypto.randomUUID()).run();
+        const owner=await sql("SELECT id FROM accounts WHERE email=? AND verified=1 AND owner=1 AND pilot_role IS NULL",email).first();
+        if(!owner)return json({},409);
+        await sql("INSERT OR IGNORE INTO profiles(user,alias) VALUES(?,'Administrator')",owner.id).run();
+        const token=crypto.randomUUID();
+        await sql("INSERT INTO tokens VALUES(?,?,?,?)",await digest(token+"."+adminSecret),owner.id,"admin_session",now+86400000).run();
+        return json({ok:true},200,{"Set-Cookie":"ak_admin_session="+token+"; HttpOnly; SameSite=Strict; Path=/; Secure; Max-Age=86400"});
+      }
+      if(adminMode&&path==="/api/admin/logout"&&post){
+        if(user)await sql("DELETE FROM tokens WHERE hash=? AND purpose='admin_session'",session).run();
+        return json({},200,{"Set-Cookie":"ak_admin_session=; HttpOnly; SameSite=Strict; Path=/; Secure; Max-Age=0"});
       }
       if (path === "/api/locations" && !post)
         return json(
@@ -285,6 +311,12 @@ export default {
         return json({}, result[0].meta.changes ? 200 : 400);
       }
       if (!user) return json({}, 401);
+      if(adminMode&&path==="/api/admin/push/key"&&!post)return json({key:(await signingKey(sql)).public_key});
+      if(adminMode&&path==="/api/admin/push/subscribe"&&post){
+        if(!validEndpoint(b.endpoint))return json({},400);
+        await sql("INSERT INTO pilot_push_devices(endpoint,session) VALUES(?,?) ON CONFLICT(endpoint) DO UPDATE SET session=excluded.session",b.endpoint,session).run();
+        return json({ok:true});
+      }
       if(path==="/api/live"){
         if(post||req.headers.get("Origin")!==url.origin||req.headers.get("Upgrade")?.toLowerCase()!=="websocket")return json({},403);
         if(!env.openLive)return json({},503);
