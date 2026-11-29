@@ -55,9 +55,12 @@ try{
    await page.locator('[data-action="7"]').click();
    await page.locator('.role-choice.helper[aria-pressed="true"]').waitFor();
    assert.equal(await page.locator(".role-links button").count(),6);
+   assert.equal(await page.locator(".volunteer-card .volunteer-icon").count(),1);
    page.on("dialog",d=>d.accept());
    await page.locator('.role-choice.customer').click();
    await page.locator('.role-choice.customer[aria-pressed="true"]').waitFor();
+   await page.locator("[data-volunteer-go]").click();assert.equal(await page.locator("#orderCategory").inputValue(),"13");assert.equal(await page.locator("#labour").inputValue(),"0");assert.equal(await page.locator("#labour").evaluate(n=>n.readOnly),true);assert.equal(await page.locator("#expenses").evaluate(n=>n.readOnly),true);
+   await page.locator('#bottomNav [data-nav="home"]').click();
    const me=await (await context.request.get(base+"/api/me")).json();assert.equal(me.pilot_role,"customer");assert.notEqual(me.id,102);assert.equal(me.linked_account,101);
    await page.locator('.role-choice.helper').click();
    await page.locator('.role-choice.helper[aria-pressed="true"]').waitFor();
@@ -69,6 +72,9 @@ try{
    await page.locator("#saveHelperCv").click();
    await page.locator("#cvStatus.ready").waitFor();
    assert.equal(await page.locator("#businessForm").isVisible(),true);
+   assert.equal(await page.locator(".helper-steps button").count(),4);
+   await page.locator('[data-helper-step="serviceFieldset"]').click();assert.equal(await page.locator('[data-helper-step="serviceFieldset"]').getAttribute("aria-current"),"step");
+   const volTile=page.locator(".service-tile").filter({has:page.locator('input[value="13"]')});assert.equal(await volTile.locator(".volunteer-icon").count(),1);assert.match(await volTile.innerText(),/Волонтёрство/);assert.match(await volTile.innerText(),/Бесплатно/);assert.equal(await volTile.locator(".access-paid").count(),0);
    for(const width of [320,390,768]){await page.setViewportSize({width,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));}
    console.log("PASS "+kind+": entry portals, mismatched login, secure switching, separate sessions");
   }finally{await browser.close();}
