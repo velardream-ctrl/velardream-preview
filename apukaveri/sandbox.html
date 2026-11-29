@@ -198,5 +198,20 @@ html[data-theme="dark"] .home-tile-hint{color:#b3c2b7}
 html[data-theme="dark"] .home-count,html[data-theme="dark"] .screen-back{color:#8ce2a6}
 @media(max-width:350px){.home-grid{gap:8px}.home-tile{padding:11px}.home-tile-title{font-size:.88rem}}
 @media(min-width:720px){.home-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+.brand-menu-wrap{position:relative;min-width:0}
+#brandMenuButton{border:0;background:transparent;color:inherit;padding:0;cursor:pointer;font:inherit;font-weight:700;gap:6px}
+#brandMenuButton:disabled{cursor:default;opacity:1}
+#brandMenuButton:disabled .brand-chevron{visibility:hidden}
+#brandMenuButton[aria-expanded="true"] .brand-chevron{transform:rotate(180deg)}
+.brand-menu[hidden]{display:none!important}
+.brand-menu{position:absolute;top:calc(100% + 8px);left:0;z-index:45;min-width:205px;max-width:calc(100vw - 30px);padding:6px;background:#fff;border:1px solid #cad8ce;border-radius:14px;box-shadow:0 8px 24px #183e3026}
+.brand-menu button{display:flex;align-items:center;gap:12px;width:100%;min-height:46px;padding:10px 12px;background:transparent;color:#183e30;border:0;text-align:left;border-radius:9px}
+.brand-menu button[aria-current="page"]{background:#e5f4e9;color:#176c3d;font-weight:700}
+.brand-menu svg{width:23px;height:23px;flex:0 0 23px}
+html[data-theme="dark"] .brand-menu{background:#1c211e;border-color:#53685a;box-shadow:0 8px 24px #0006}
+html[data-theme="dark"] .brand-menu button{color:#f0f4f1}
+html[data-theme="dark"] .brand-menu button[aria-current="page"]{background:#243f2d;color:#8ce2a6}
+@media(max-width:560px){#brandMenuButton{font-size:.95rem;gap:4px}.brand-chevron{width:12px}}
 </style>
-<header><a class="brand-link" href="/"><img src="logo.svg" alt="" width="54" height="54">Apukaveri</a><div class="header-settings"><select id="themeMode" aria-label="Ulkoasu"><option value="auto">Automaattinen</option><option value="light">Vaalea</option><option value="dark">Tumma</option></select><select id="lang" aria-label="FI / RU / EN"><option value="fi">Suomi</option><option value="en">English</option><option value="ru">Русский</option></select></div></header><main id="app"></main><output id="status" aria-live="polite"></output><script type="module" src="sandbox.mjs"></script></html>
+<header><div class="brand-menu-wrap"><button type="button" id="brandMenuButton" class="brand-link" aria-expanded="false" aria-controls="brandMenu" disabled><img src="logo.svg" alt="" width="54" height="54"><span>Apukaveri</span><svg class="brand-chevron" aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m4 6 4 4 4-4"/></svg></button><nav id="brandMenu" class="brand-menu" hidden></nav></div><div class="header-settings"><select id="themeMode" aria-label="Ulkoasu"><option value="auto">Automaattinen</option><option value="light">Vaalea</option><option value="dark">Tumma</option></select><select id="lang" aria-label="FI / RU / EN"><option value="fi">Suomi</option><option value="en">English</option><option value="ru">Русский</option></select></div></header><main id="app"></main><output id="status" aria-live="polite"></output><script type="module" src="sandbox.mjs"></script></html>
