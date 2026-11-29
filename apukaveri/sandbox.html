@@ -354,5 +354,44 @@ html[data-theme=dark] .task-description-card{background:#242b26;border-color:#53
 html[data-theme=dark] .task-description-card strong{color:#a0d8b0}
 html[data-theme=dark] .task-description-field textarea,html[data-theme=dark] .order-time-editor textarea,html[data-theme=dark] .chat-edit-input{background:#242b26;color:#f0f4f1;border-color:#53685a}
 html[data-theme=dark] .task-description-field small,html[data-theme=dark] .chat-recipient{color:#b3c2b7}
+
+/* Shared welcome screen, with distinct customer and helper entry points. */
+.entry-welcome{padding:clamp(20px,6vw,52px) 8px 22px;text-align:center;max-width:640px;margin:auto}
+.entry-welcome h1{font-size:clamp(1.8rem,6vw,2.65rem);letter-spacing:-.045em;line-height:1.15;margin:0 0 12px}
+.entry-welcome p,.entry-tag,.entry-invite{color:#5a7064;overflow-wrap:anywhere}
+.entry-choices{display:grid;gap:14px;max-width:640px;margin:auto}
+.entry-choice{display:grid;grid-template-columns:48px minmax(0,1fr) 18px;align-items:center;gap:14px;width:100%;min-height:108px;text-align:left;background:#e9f4eb;color:#214d37;border:1px solid #9cbda5;border-radius:18px;padding:18px;white-space:normal;box-shadow:0 5px 16px #183e300c}
+.entry-choice.helper{background:#e8f1f7;color:#284b66;border-color:#aac2d4}
+.entry-choice>.ui-icon,.entry-login-heading>.ui-icon{width:44px;height:44px;color:inherit;background:#ffffff80;border-radius:12px;padding:7px}
+.entry-choice span{min-width:0}
+.entry-choice strong,.entry-choice small{display:block;overflow-wrap:anywhere}
+.entry-choice strong{font-size:1.18rem;line-height:1.25;margin-bottom:6px}
+.entry-choice small{font-size:.88rem;line-height:1.35;font-weight:400;opacity:.88}
+.entry-chevron{font-size:1.7rem;text-align:center}
+.entry-tag,.entry-invite{text-align:center;font-size:.84rem;margin:17px 0 8px}
+.entry-legal{max-width:640px;margin:16px auto;padding:14px;border:1px solid #cad8ce;background:#fff;border-radius:12px;overflow-wrap:anywhere;font-size:.9rem}
+.entry-legal summary{cursor:pointer;font-weight:650}
+.entry-legal h3{font-size:.96rem}
+.entry-back{background:none;color:inherit;border:0;padding:12px 0;text-align:left}
+.entry-login{max-width:480px;margin:12px auto 20px;min-width:0}
+.entry-login-heading{display:flex;align-items:center;gap:12px;min-width:0;color:#215c44}
+.entry-login.helper .entry-login-heading{color:#31566f}
+.entry-login-heading h1{font-size:clamp(1.3rem,5vw,1.9rem);margin:0;overflow-wrap:anywhere}
+.entry-login label{min-width:0;grid-template-columns:minmax(0,1fr)}
+.entry-login input:not([type=checkbox]){width:100%;min-width:0;min-height:48px;font-size:16px}
+.entry-login label.entry-remember{display:flex;gap:10px;align-items:center;margin:16px 0}
+.entry-remember input{width:20px;height:20px;flex:0 0 20px}
+.entry-submit,.entry-switch{width:100%;min-height:48px;border-radius:12px;font-weight:650;white-space:normal}
+.entry-login.helper .entry-submit{background:#31566f;border-color:#31566f}
+.entry-switch{margin:0 0 12px}
+html[data-theme=dark] .entry-choice{background:#23392c;border-color:#486953;color:#b7e5c4}
+html[data-theme=dark] .entry-choice.helper{background:#243844;border-color:#49697f;color:#b9d8ee}
+html[data-theme=dark] .entry-choice>.ui-icon,html[data-theme=dark] .entry-login-heading>.ui-icon{background:#ffffff12}
+html[data-theme=dark] .entry-welcome p,html[data-theme=dark] .entry-tag,html[data-theme=dark] .entry-invite{color:#b3c2b7}
+html[data-theme=dark] .entry-legal{background:#1c211e;border-color:#39483e}
+html[data-theme=dark] .entry-login-heading{color:#a0d8b0}
+html[data-theme=dark] .entry-login.helper .entry-login-heading{color:#b9d8ee}
+@media(max-width:350px){.entry-choice{grid-template-columns:38px minmax(0,1fr) 13px;padding:12px;gap:9px}.entry-choice>.ui-icon{width:36px;height:36px}.entry-choice strong{font-size:1rem}}
+
 </style>
 <header><div class="brand-menu-wrap"><button type="button" id="brandMenuButton" class="brand-link" aria-expanded="false" aria-controls="brandMenu" disabled><img src="logo.svg" alt="" width="54" height="54"><span class="brand-title-stack"><span>Apukaveri</span><span class="role-line"><span id="currentRole" class="current-role" hidden></span><span id="offlineIndicator" class="offline-indicator" role="status" hidden></span></span></span><svg class="brand-chevron" aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m4 6 4 4 4-4"/></svg></button><nav id="brandMenu" class="brand-menu" hidden></nav></div><div class="header-settings"><div class="compact-setting"><button type="button" id="themeButton" class="header-icon-button" aria-controls="themeMenu" aria-expanded="false" aria-label="Ulkoasu"><svg class="theme-icon theme-auto" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v2M3 12h2M5.6 5.6 7 7M5.6 18.4 7 17M12 19v2M12 7a5 5 0 0 0 0 10"/><path d="M15 3a9 9 0 1 0 6 14A8 8 0 0 1 15 3Z"/></svg><svg class="theme-icon theme-light" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M19 5l-1.5 1.5m-11 11L5 19"/></svg><svg class="theme-icon theme-dark" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 14.2A9 9 0 0 1 9.8 3.2a9 9 0 1 0 11 11Z"/></svg></button><div id="themeMenu" class="compact-menu" hidden></div></div><div class="compact-setting"><button type="button" id="languageButton" class="header-icon-button language-code" aria-controls="languageMenu" aria-expanded="false" aria-label="Kieli">FI</button><div id="languageMenu" class="compact-menu" hidden></div></div><select id="themeMode" hidden aria-hidden="true" tabindex="-1"><option value="auto">Automaattinen</option><option value="light">Vaalea</option><option value="dark">Tumma</option></select><select id="lang" hidden aria-hidden="true" tabindex="-1"><option value="fi">Suomi</option><option value="en">English</option><option value="ru">Русский</option></select></div></header><main id="app"></main><output id="status" hidden></output><div id="toastArea"></div><script type="module" src="sandbox.mjs"></script></html>
