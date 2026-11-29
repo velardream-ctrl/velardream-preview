@@ -59,7 +59,37 @@ try{
    page.on("dialog",d=>d.accept());
    await page.locator('.role-choice.customer').click();
    await page.locator('.role-choice.customer[aria-pressed="true"]').waitFor();
-   await page.locator("[data-volunteer-go]").click();assert.equal(await page.locator("#orderCategory").inputValue(),"13");assert.equal(await page.locator("#labour").inputValue(),"0");assert.equal(await page.locator("#labour").evaluate(n=>n.readOnly),true);assert.equal(await page.locator("#expenses").evaluate(n=>n.readOnly),true);
+   assert.equal(await page.locator(".volunteer-card").count(),0);
+   await page.locator('[data-catalogue-open="paid"]').click();
+   const categories=(await (await context.request.get(base+"/api/categories")).json());
+   assert.equal(await page.locator(".catalogue-choice").count(),categories.filter(c=>c.id!==13).length);
+   assert.equal(await page.locator('[data-catalogue-category="21"]').isDisabled(),true);
+   assert.match(await page.locator('[data-catalogue-category="21"]').innerText(),/Юридическая помощь/);
+   assert.equal(await page.locator("select#orderCategory").count(),0);
+   await page.locator('[data-catalogue-view="list"]').click();assert.equal(await page.locator("#catalogueChoices.list").count(),1);
+   assert.equal(await page.evaluate(()=>localStorage.getItem("apukaveri-catalogue-view")),"list");
+   await page.locator('[data-catalogue-view="tiles"]').click();assert.equal(await page.locator("#catalogueChoices.tiles").count(),1);
+   await page.locator('[data-catalogue-category="3"]').click();
+   await page.locator("#labour").fill("25");
+   await page.locator('[data-help-mode="free"]').click();
+   assert.equal(await page.locator(".catalogue-choice").count(),categories.filter(c=>c.free_allowed&&!c.restricted).length);
+   assert.equal(await page.locator("#catalogueChoices .catalogue-choice").last().getAttribute("data-catalogue-category"),"13");
+   const vol=page.locator('[data-catalogue-category="13"]');assert.equal(await vol.locator(".volunteer-icon").count(),1);
+   await vol.click();assert.equal(await page.locator("#orderCategory").inputValue(),"13");
+   assert.equal(await page.locator("#labour").inputValue(),"0");
+   assert.equal(await page.locator("#labour").isVisible(),false);assert.equal(await page.locator("#expenses").isVisible(),false);
+   for(const width of [320,375,390,414,768]){
+    await page.setViewportSize({width,height:844});
+    const bounds=await page.evaluate(()=>{const root=document.querySelector("#catalogueChoices").getBoundingClientRect(),v=document.querySelector(".catalogue-volunteer").getBoundingClientRect();return {delta:Math.abs(root.width-v.width),scroll:document.documentElement.scrollWidth,viewport:innerWidth};});
+    assert.ok(bounds.delta<=1&&bounds.scroll<=bounds.viewport+1,JSON.stringify(bounds));
+   }
+   await page.locator('[data-help-mode="paid"]').click();assert.equal(await page.locator("#labour").inputValue(),"25");
+   assert.equal(await page.locator("#labour").isVisible(),true);assert.equal(await page.locator("#orderCategory").inputValue(),"");
+   await page.locator('[data-catalogue-category="3"]').click();
+   await page.locator('[data-catalogue-view="list"]').click();
+   await page.reload();await page.locator('#bottomNav').waitFor();await page.locator('#bottomNav [data-nav="home"]').click();
+   await page.locator('[data-catalogue-open="free"]').click();assert.equal(await page.locator("#catalogueChoices.list").count(),1);
+   await page.locator('[data-catalogue-view="tiles"]').click();
    await page.locator('#bottomNav [data-nav="home"]').click();
    const me=await (await context.request.get(base+"/api/me")).json();assert.equal(me.pilot_role,"customer");assert.notEqual(me.id,102);assert.equal(me.linked_account,101);
    await page.locator('.role-choice.helper').click();
