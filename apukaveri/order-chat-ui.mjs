@@ -16,10 +16,20 @@ const disputeStages={
  fi:["Ylläpito käsittelee riitaa","Odota virallista päätöstä. Voit täydentää keskustelua. Vahvistustasi ei tarvita nyt.","Odotetaan tilaajan vastausta","Odotetaan auttajan vastausta","Odotetaan tilaajan vastaehdotusta","Odotetaan auttajan vastaehdotusta","Sinulta ei nyt tarvita toimia.","Hyväksy tai hylkää viimeisin ehdotus.","Lähetä vastaehdotus.","Vaihe on selvitettävä","Päivitä tiedot. Viesti ei ole virallinen päätös.","Riita ratkaistu","Virallinen päätös on tallennettu."," Automaattista palautusta tai maksua ei ole kirjattu.","Katso riita","Vastaa riitaan","Katso päätös"],
  en:["Administration is reviewing the dispute","Wait for the official decision. You can add information in chat. No confirmation is required from you now.","Waiting for customer response","Waiting for helper response","Waiting for customer counteroffer","Waiting for helper counteroffer","No action is required from you now.","Accept or decline the latest offer.","Send a counteroffer.","Dispute stage needs clarification","Refresh the data. A chat message is not an official decision.","Dispute resolved","The official decision is recorded."," No automatic refund or payout is recorded.","View dispute","Respond to dispute","View decision"]
 };
+const paidStatusCopy={
+ ru:{pending:"Решение принято — возврат ожидается",done:"Возврат выполнен",denied:"В возврате отказано",amount:"Сумма решения",returned:"Зачислено в тестовый кошелёк заказчика",debt:"Осталось возместить",fee:"Возврат комиссии",damage:"Компенсация ущерба (тест)",refund:"Возврат оплаты (тест)",hint:"Сумма решения и фактический возврат учитываются отдельно."},
+ fi:{pending:"Päätös tehty – palautus kesken",done:"Palautus tehty",denied:"Palautus hylätty",amount:"Päätöksen summa",returned:"Hyvitetty tilaajan testilompakkoon",debt:"Korvausta jäljellä",fee:"Palvelumaksun palautus",damage:"Vahingonkorvaus (testi)",refund:"Maksun palautus (testi)",hint:"Päätös ja toteutunut palautus kirjataan erikseen."},
+ en:{pending:"Decision recorded — refund outstanding",done:"Refund completed",denied:"Refund declined",amount:"Decision amount",returned:"Credited to customer test wallet",debt:"Outstanding compensation",fee:"Service fee refund",damage:"Damage compensation (test)",refund:"Payment refund (test)",hint:"The award and actual refund are recorded separately."}
+};
+export function paidDisputeDetails(row,locale){
+ if(row.paid_amount==null)return null;
+ const c=paidStatusCopy[locale]||paidStatusCopy.fi,money=v=>new Intl.NumberFormat(locale,{style:"currency",currency:"EUR"}).format(v/100);
+ return {title:row.paid_kind==="reject"?c.denied:row.paid_debt>0?c.pending:c.done,hint:c.hint,lines:[row.paid_kind==="reject"?c.denied:row.paid_kind==="damage"?c.damage:c.refund,c.amount+": "+money(row.paid_amount),c.returned+": "+money(row.paid_returned),c.debt+": "+money(row.paid_debt),...(row.paid_fee_credit!=null?[c.fee+": "+money(row.paid_fee_credit)]:[])]};
+}
 export function disputeStage(row,my,locale){
  const c=disputeStages[locale]||disputeStages.fi;
  const result=(key,title,hint)=>({key,title,hint,button:c[key==="resolved"?16:key==="yourReply"||key==="yourCounter"?15:14]});
- if(row.dispute_status==="resolved")return result("resolved",c[11],c[12]+(row.dispute_total==null?c[13]:""));
+ if(row.dispute_status==="resolved"){const paid=paidDisputeDetails(row,locale);return paid?result("resolved",paid.title,paid.hint):result("resolved",c[11],c[12]+(row.dispute_total==null?c[13]:""));}
  if(row.dispute_status!=="open")return result("unknown",c[9],c[10]);
  if(row.dispute_escalated)return result("admin",c[0],c[1]);
  const pending=row.dispute_offer_status==="pending",rejected=row.dispute_offer_status==="rejected"&&row.dispute_round<3;
@@ -146,13 +156,14 @@ export function createOrderChat({api,getLocale,getUser,getCategories,resolveHels
     else{
       const info=node("div","chat-proposal dispute-info");
       const q=thread.dispute;
-      const last=thread.negotiation?.at(-1),stage=disputeStage({customer:o.customer,provider:o.provider,dispute_status:q.status,dispute_escalated:q.escalated,dispute_round:last?.round,dispute_offer_status:last?.status,dispute_proposer:last?.proposer,dispute_decided_by:last?.decided_by,dispute_total:q.settlement_total},getUser().id,lang());
+      const last=thread.negotiation?.at(-1),stage=disputeStage({customer:o.customer,provider:o.provider,dispute_status:q.status,dispute_escalated:q.escalated,dispute_round:last?.round,dispute_offer_status:last?.status,dispute_proposer:last?.proposer,dispute_decided_by:last?.decided_by,dispute_total:q.settlement_total,paid_kind:q.paid_kind,paid_amount:q.paid_amount,paid_returned:q.paid_returned,paid_debt:q.paid_debt},getUser().id,lang());
       info.append(node("strong","","⚖ "+stage.title),node("p","",stage.hint),node("p","",d(q.reason)),node("p","chat-muted",d("request")+": "+d(q.requested==="payment"?"payment_request":q.requested==="other"?"other_request":q.requested)));
       const money=x=>new Intl.NumberFormat(lang(),{style:"currency",currency:"EUR"}).format(x/100);
       if(q.requested_refund_cents!=null)info.append(node("p","",d("requestedAmount")+": "+money(q.requested_refund_cents)));
       if(q.status==="open"&&!q.escalated)info.append(node("p","chat-muted",d("frozen")));
       if(thread.negotiation?.length)renderNegotiation(info,q);
       if(q.resolution)info.append(node("p","",q.resolution));
+      const paid=paidDisputeDetails(q,lang());if(paid)for(const line of paid.lines)info.append(node("p","",line));
       if(q.settlement_total!=null){const money=x=>new Intl.NumberFormat(lang(),{style:"currency",currency:"EUR"}).format(x/100);info.append(node("p","chat-muted",d("test")),node("p","",d("refund")+": "+money(q.settlement_refund)),node("p","",d("earning")+": "+money(q.settlement_helper)),node("p","",d("fee")+": "+money(q.settlement_fee)));}
       command.append(info);
     }
