@@ -73,8 +73,8 @@ const words = [
     "Confirm cash payment",
   ],
   ["Avaa riita", "Открыть спор", "Dispute"],
-  ["Työ (senttiä)", "Оплата труда (центы)", "Labour (cents)"],
-  ["Kulut (senttiä)", "Возмещение (центы)", "Expenses (cents)"],
+  ["Työn hinta", "За работу", "Work price"],
+  ["Kulukorvaus", "Возмещение расходов", "Expenses"],
   ["Maksumalli", "Модель оплаты", "Payment model"],
   ["Verkkomaksu", "Полностью через сайт", "Online"],
   ["Jaettu maksu", "Комиссия через сайт", "Split payment"],
@@ -127,6 +127,17 @@ let locale = localStorage.getItem(key) || "fi",
 if (!langs.includes(locale)) locale = "fi";
 const t = (i) => words[i][langs.indexOf(locale)],
   el = (id) => document.getElementById(id);
+const priceLabels = {
+  fi: ["Paljonko tarjoat koko työstä (€)?", "Kulut työn hinnan lisäksi (€), valinnainen", "Anna summa euroina, enintään kaksi desimaalia (0–100 000 €)."],
+  en: ["How much do you offer for the whole job (€)?", "Expenses on top of the work price (€), optional", "Enter 0–100,000 euros with up to two decimal places."],
+  ru: ["Сколько вы готовы заплатить за всю работу (€)?", "Расходы сверх оплаты за работу (€), необязательно", "Введите сумму от 0 до 100 000 евро, до двух знаков после запятой."]
+};
+function euroCents(value) {
+  const match = /^(\d+)(?:[,.](\d{1,2}))?$/.exec(value.trim());
+  if (!match) return null;
+  const cents = Number(match[1]) * 100 + Number((match[2] || "").padEnd(2, "0"));
+  return cents <= 10000000 ? cents : null;
+}
 const field = (i, control) => "<label>" + t(i) + control + "</label>";
 const button = (i) => '<button data-action="' + i + '">' + t(i) + "</button>";
 async function api(name, data) {
@@ -289,8 +300,8 @@ function render() {
       '</h2><div' + (me.pilot_role === 'helper' ? ' hidden' : '') + '><label><span id="orderMunicipalityLabel">' + orderMunicipality + '</span><select id="orderMunicipality" required></select></label>' +
       field(13, '<select id="orderCity" required></select>') +
       field(14, '<select id="orderCategory"></select>') +
-      field(45, '<input type="number" id="labour" min="0" value="0">') +
-      field(46, '<input type="number" id="expenses" min="0" value="0">') +
+      '<label><strong>' + priceLabels[locale][0] + '</strong><input id="labour" inputmode="decimal" required placeholder="25"></label>' +
+      '<label>' + priceLabels[locale][1] + '<input id="expenses" inputmode="decimal" placeholder="0"></label>' +
       field(
         47,
         '<select id="model"><option value="online">' +
@@ -448,7 +459,7 @@ function openOrderDraft(order, target) {
   el("orderCategory").value = order.category;
   el("orderDate").value = helsinkiDate(Date.now() + 86400000);
   el("fold").checked = false;
-  el("labour").value = order.labour;
+  el("labour").value = new Intl.NumberFormat(locale, {useGrouping:false}).format(order.labour / 100);
   el("expenses").value = 0;
   el("model").value = "online";
   el("matches").replaceChildren();
@@ -814,13 +825,25 @@ el("app").onclick = async (e) => {
           holder.append(div);
         }
       } else {
+        const amounts = {};
+        for (const name of ["labour", "expenses"]) {
+          const input = el(name);
+          amounts[name] = euroCents(input.value.trim() || (name === "expenses" ? "0" : ""));
+          if (amounts[name] === null) {
+            input.focus();
+            input.setCustomValidity(priceLabels[locale][2]);
+            input.reportValidity();
+            input.setCustomValidity("");
+            return;
+          }
+        }
         const target = sendRepeat || Number(e.target.dataset.book) || null;
         e.target.disabled = true;
         try {
           await api("orders", {
             ...slot,
-            labour: Number(val("labour")),
-            reimbursement: Number(val("expenses")),
+            labour: amounts.labour,
+            reimbursement: amounts.expenses,
             model: val("model"),
             kind: target
               ? "planned"
