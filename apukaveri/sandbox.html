@@ -102,5 +102,38 @@ html[data-theme="dark"] .order-management{border-color:#3c4a40}
 html[data-theme="dark"] .order-time-editor{background:#242b26;border-color:#53685a}
 html[data-theme="dark"] .order-time-editor .edit-notice{color:#ff9393}
 @media(max-width:340px){.order-time-fields{grid-template-columns:1fr}}
+
+/* Private order conversations, with native accessible controls. */
+#chatCenter{scroll-margin-top:140px;padding:12px 16px}
+.chat-center-button{background:none;color:inherit;border:0;width:100%;display:flex;align-items:center;gap:10px;text-align:left;min-height:48px;font-weight:700;font-size:1.12rem}
+.chat-badge{display:inline-flex;align-items:center;justify-content:center;border-radius:999px;background:#21814d;color:#fff;font-size:.8rem;min-width:25px;padding:3px 7px;margin-left:auto}.chat-badge[hidden]{display:none}
+.chat-panel[hidden]{display:none}
+.chat-list-item{width:100%;min-height:65px;background:transparent;color:inherit;border:0;border-bottom:1px solid #dce6dd;border-radius:0;text-align:left;display:flex;align-items:center;gap:10px;padding:12px 3px}
+.chat-list-text{display:grid;min-width:0;flex:1}.chat-preview{font-size:.9rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chat-muted,.chat-order-meta{color:#62766a;font-size:.88rem;overflow-wrap:anywhere}
+.chat-back{background:transparent;color:#205942;border:0;padding:6px 0;text-align:left}
+.chat-person{margin:10px 0 0}.chat-order-meta{margin:5px 0 12px}
+.chat-commands{display:grid;gap:8px;margin:12px 0}.chat-commands button{min-height:50px}
+.chat-messages{display:flex;flex-direction:column;gap:10px;padding:10px 2px;max-height:55vh;min-height:100px;overflow:auto;overscroll-behavior:contain;border-top:1px solid #dce6dd}
+.chat-bubble{align-self:flex-start;max-width:86%;border-radius:15px 15px 15px 4px;padding:10px 13px;background:#edf2ed;color:#183e30;overflow-wrap:anywhere}
+.chat-bubble.own{align-self:flex-end;border-radius:15px 15px 4px 15px;background:#205942;color:white}
+.chat-bubble p{margin:0;white-space:pre-wrap}.chat-bubble small{display:block;text-align:right;font-size:.69rem;margin-top:4px;opacity:.8}
+.chat-proposal{border:1px solid #cad8ce;border-radius:14px;padding:14px;background:#f7faf7;overflow-wrap:anywhere}
+.chat-proposal p{margin:8px 0;white-space:pre-wrap}.chat-new-time{display:block;color:#187c46;margin:7px 0}
+.chat-proposal label{font-size:.9rem}.chat-proposal input[type=checkbox]{width:20px;height:20px}
+.chat-system{text-align:center;color:#62766a;font-size:.8rem;margin:3px 0}
+.chat-compose{display:flex;align-items:stretch;gap:8px;margin-top:12px}.chat-compose textarea{min-width:0;flex:1}
+.chat-compose button{min-height:50px;font-weight:650}
+.chat-compose textarea,.chat-proposal textarea{font:inherit;padding:10px;border:1px solid #aabeb0;border-radius:10px;resize:vertical;width:100%;color:#183e30;background:white}
+.chat-notice{color:#a13838;font-size:.9rem;font-weight:600;margin:6px 0}
+html[data-theme="dark"] .chat-muted,html[data-theme="dark"] .chat-order-meta,html[data-theme="dark"] .chat-system{color:#b3c2b7}
+html[data-theme="dark"] .chat-back{color:#a1e4b3}
+html[data-theme="dark"] .chat-list-item,html[data-theme="dark"] .chat-messages{border-color:#3c4a40}
+html[data-theme="dark"] .chat-bubble{background:#303c33;color:#f0f4f1}
+html[data-theme="dark"] .chat-bubble.own{background:#205942;color:white}
+html[data-theme="dark"] .chat-proposal{background:#242b26;border-color:#53685a}
+html[data-theme="dark"] .chat-new-time{color:#4cd17d}
+html[data-theme="dark"] .chat-compose textarea,html[data-theme="dark"] .chat-proposal textarea{background:#242b26;color:#f0f4f1;border-color:#53685a}
+html[data-theme="dark"] .chat-notice{color:#ff9393}
 </style>
 <header><a class="brand-link" href="/"><img src="logo.svg" alt="" width="54" height="54">Apukaveri</a><div class="header-settings"><select id="themeMode" aria-label="Ulkoasu"><option value="auto">Automaattinen</option><option value="light">Vaalea</option><option value="dark">Tumma</option></select><select id="lang" aria-label="FI / RU / EN"><option value="fi">Suomi</option><option value="en">English</option><option value="ru">Русский</option></select></div></header><main id="app"></main><output id="status" aria-live="polite"></output><script type="module" src="sandbox.mjs"></script></html>
