@@ -653,6 +653,8 @@ export default {
         return json({}, result.meta.changes ? 200 : 404);
       }
       if (path === "/api/orders" && post) {
+        const description=typeof b.description==="string"?b.description.trim():"";
+        if(description.length<10||description.length>2000)return json({error:"invalid_description"},400);
         if (
           !["urgent", "planned", "listing"].includes(b.kind) ||
           !(await activeCity(b.city)) ||
@@ -713,7 +715,7 @@ export default {
           fee = Math.round((labour * percent) / 100);
         const ops = [
           sql(
-            "INSERT INTO orders(customer,category,city,start,end,target,kind,audience,expand_at,labour,reimbursement,fee,percent,model,specialty) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO orders(customer,category,city,start,end,target,kind,audience,expand_at,labour,reimbursement,fee,percent,model,specialty,task_description) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             user.id,
             b.category,
             b.city,
@@ -727,7 +729,7 @@ export default {
             reimbursement,
             fee,
             percent,
-            model,b.specialty??null,
+            model,b.specialty??null,description,
           ),
         ];
         if (group !== "all")
@@ -779,6 +781,8 @@ export default {
             b.end-b.start>86400000 || b.end>now+366*86400000) return json({error:"invalid_time"},400);
         const order=await sql("SELECT * FROM orders WHERE id=? AND customer=? AND deleted_at IS NULL AND revision=?",b.id,user.id,b.revision).first();
         if(!order || (!order.cancelled && (order.provider || order.candidate))) return json({error:"order_locked"},409);
+        const description=typeof b.description==="string"?b.description.trim():order.task_description;
+        if(typeof description!=="string"||description.length<10||description.length>2000)return json({error:"invalid_description"},400);
         if(!(await activeCity(order.city)) || !(await sql("SELECT id FROM categories WHERE id=? AND restricted=0",order.category).first())) return json({},403);
         const target=b.open===true?null:order.target;
         if(target!==null) {
@@ -792,11 +796,11 @@ export default {
         let id=order.id;
         if(order.cancelled) {
           // A cancelled contract is immutable; publish a separate request with a link to its history.
-          const r=await sql("INSERT INTO orders(customer,category,city,start,end,target,kind,audience,expand_at,labour,reimbursement,fee,percent,model,repeated_from,specialty) SELECT customer,category,city,?,?,?,?, 'all',?,labour,reimbursement,fee,percent,model,id,specialty FROM orders WHERE id=? AND customer=? AND cancelled<>0 AND deleted_at IS NULL AND revision=?",b.start,b.end,target,kind,now,order.id,user.id,b.revision).run();
+          const r=await sql("INSERT INTO orders(customer,category,city,start,end,target,kind,audience,expand_at,labour,reimbursement,fee,percent,model,repeated_from,specialty,task_description) SELECT customer,category,city,?,?,?,?, 'all',?,labour,reimbursement,fee,percent,model,id,specialty,? FROM orders WHERE id=? AND customer=? AND cancelled<>0 AND deleted_at IS NULL AND revision=?",b.start,b.end,target,kind,now,description,order.id,user.id,b.revision).run();
           if(!r.meta.changes)return json({error:"order_locked"},409);
           id=r.meta.last_row_id;
         } else {
-          const r=await sql("UPDATE orders SET start=?,end=?,target=?,kind=?,audience='all',revision=revision+1 WHERE id=? AND customer=? AND revision=? AND cancelled=0 AND deleted_at IS NULL AND provider IS NULL AND candidate IS NULL",b.start,b.end,target,kind,order.id,user.id,b.revision).run();
+          const r=await sql("UPDATE orders SET start=?,end=?,target=?,kind=?,task_description=?,audience='all',revision=revision+1 WHERE id=? AND customer=? AND revision=? AND cancelled=0 AND deleted_at IS NULL AND provider IS NULL AND candidate IS NULL",b.start,b.end,target,kind,description,order.id,user.id,b.revision).run();
           if(!r.meta.changes)return json({error:"order_locked"},409);
         }
         await reopenOffers(id);
