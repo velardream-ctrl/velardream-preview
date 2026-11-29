@@ -147,6 +147,9 @@ const terms = {
     "Completion confirmed",
   ],
   cancelled: ["Peruttu", "Отмена", "Cancelled"],
+  order_rescheduled: ["Aika muutettu", "Время заказа изменено", "Order rescheduled"],
+  order_deleted: ["Pyyntö poistettu", "Заявка удалена", "Request deleted"],
+  order_republished: ["Julkaistu uudelleen", "Заявка опубликована повторно", "Request republished"],
   disputed: ["Riita", "Спор", "Disputed"],
   policy_changed: [
     "Maksuasetus muutettu",
