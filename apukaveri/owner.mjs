@@ -319,8 +319,8 @@ function disputeControls(item){
  const total=paid?item.paid_basis_total:item.unsettled_total,allowed=value=>Number.isSafeInteger(value)&&value>=0&&value<=total&&(paid||!item.expired_hold||value===total);
  if(total>0){
   choice.add(new Option(w.full_refund,"full"));
-  if(item.requested_refund_cents!=null&&allowed(item.requested_refund_cents))choice.add(new Option(w.acceptRequest+" · "+money(item.requested_refund_cents),"requested"));
-  if(item.last_offer_cents!=null&&allowed(item.last_offer_cents))choice.add(new Option(w.acceptLast+" · "+money(item.last_offer_cents),"last"));
+  if(item.requested_refund_cents!=null&&allowed(item.requested_refund_cents)&&(!paid||item.requested_refund_cents>0))choice.add(new Option(w.acceptRequest+" · "+money(item.requested_refund_cents),"requested"));
+  if(item.last_offer_cents!=null&&allowed(item.last_offer_cents)&&(!paid||item.last_offer_cents>0))choice.add(new Option(w.acceptLast+" · "+money(item.last_offer_cents),"last"));
   if(paid||!item.expired_hold){choice.add(new Option(w.partial_refund,"partial"));if(paid)choice.add(new Option(pr.damage,"damage"));else choice.add(new Option(w.paid,"zero"));}
  }
  choice.value=[...choice.options].some(x=>x.value===draft.choice)?draft.choice:"";root.append(choice);
