@@ -31,6 +31,12 @@ test("one credential switches roles; résumé and free/business admission",async
  const start=Math.ceil(Date.now()/60000)*60000+86400000,slot={kind:"planned",target:me.id,city:"Kitee",category:3,start,end:start+3600000,description:"Walk the dog for an hour",labour:2500};
  assert.equal((await call("orders",slot,buyer)).status,409);
  assert.equal((await (await call("search",slot,buyer)).json()).some(x=>x.user===me.id),false);
+ const volunteer=(await (await call("categories",undefined,buyer)).json()).find(x=>x.id===13);assert.equal(volunteer.ru,"Волонтёрство");assert.equal(volunteer.fi,"Vapaaehtoistoiminta");assert.equal(volunteer.en,"Volunteering");assert.equal(volunteer.business_paid,0);
+ const volunteerOrder={...slot,kind:"listing",target:null,category:13,description:"Help voluntarily with a local event"};
+ assert.equal((await call("orders",{...volunteerOrder,labour:100},buyer)).status,400);
+ assert.equal((await call("orders",{...volunteerOrder,labour:0,reimbursement:100},buyer)).status,400);
+ const vol=await (await success(await call("orders",{...volunteerOrder,labour:0,reimbursement:0},buyer),201)).json();assert.equal(one("SELECT fee FROM orders WHERE id=?",vol.id).fee,0);
+ assert.throws(()=>run("UPDATE orders SET reimbursement=100 WHERE id=?",vol.id),/volunteer_free_only/);
  const free={...slot,labour:0};
  assert.ok((await (await call("search",free,buyer)).json()).some(x=>x.user===me.id));
  const order=await (await success(await call("orders",free,buyer),201)).json();
