@@ -53,7 +53,7 @@ export const pushWorker = `
 
 // Cache only the public application shell, never authenticated API responses.
 const SHELL_PREFIX="apukaveri-shell-";
-const SHELL_FILES=["sandbox.mjs","order-chat-ui.mjs","theme.mjs","registration-terms.mjs","profile-languages.mjs","location-select.mjs","helsinki.mjs","profile-tools.mjs","service-categories.mjs","availability-calendar.mjs","availability.mjs","logo.svg","icon192.png","icon512.png","manifest.webmanifest"];
+const SHELL_FILES=["sandbox.mjs","order-chat-ui.mjs","theme.mjs","registration-terms.mjs","profile-languages.mjs","location-select.mjs","helsinki.mjs","profile-tools.mjs","service-categories.mjs","business-review-reasons.mjs","availability-calendar.mjs","availability.mjs","logo.svg","icon192.png","icon512.png","manifest.webmanifest"];
 let warming=null;
 async function warmShell(expected){
   if(warming)return warming;
