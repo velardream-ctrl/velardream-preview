@@ -45,7 +45,9 @@ try{
    await context.addInitScript(()=>localStorage.setItem("apukaveri-demo-language","ru"));
    const page=await context.newPage();await page.goto(base+"/");
    await page.locator('[data-entry-role="customer"]').waitFor();
+   const how=page.locator("#entryHow");await how.locator("summary").click();assert.equal(await how.evaluate(n=>n.open),true);assert.equal(await how.locator(".entry-role-box").count(),2);assert.match(await how.innerText(),/Второй кабинет необязателен/);
    for(const width of [320,390,768]){await page.setViewportSize({width,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));}
+   await how.locator("summary").click();assert.equal(await how.evaluate(n=>n.open),false);
    await page.locator('[data-entry-role="customer"]').click();
    await page.getByRole("heading",{name:"Вход заказчика"}).waitFor();
    assert.equal(await page.locator("#email").inputValue(),"");
