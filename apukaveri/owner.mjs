@@ -227,11 +227,12 @@ async function refreshSupport(force=false){
  const summary=document.createElement("div");summary.className="support-summary";for(const key of ["new","viewed","resolved"]){const tag=document.createElement("span");tag.textContent=w[key]+": "+items.filter(x=>x.status===key).length;summary.append(tag);}section.append(summary);
  const controls=document.createElement("div");controls.className="row";
  const push=document.createElement("button");push.textContent=w.push;push.type="button";push.onclick=async e=>{e.stopPropagation();try{
+  if(!confirm({ru:"Используйте отдельный браузер или устройство для уведомлений администратора. Подключение заменит пользовательскую подписку в этом браузере.",fi:"Käytä ylläpidolle erillistä selainta tai laitetta. Tämä korvaa tämän selaimen käyttäjätilauksen.",en:"Use a separate browser or device for admin notifications. This replaces the user subscription in this browser."}[lang]))return;
   const permission=await Notification.requestPermission();if(permission!=="granted")throw Error("permission");
   const reg=await navigator.serviceWorker.register("/pilot-push.js");await navigator.serviceWorker.ready;
   const {key}=await api("admin/push/key");const bytes=Uint8Array.from(atob(key.replace(/-/g,"+").replace(/_/g,"/").padEnd(Math.ceil(key.length/4)*4,"=")),x=>x.charCodeAt(0));
   const sub=await reg.pushManager.getSubscription()||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:bytes});
-  await api("admin/push/subscribe",{endpoint:sub.endpoint});push.textContent=w.pushOn;
+  await api("admin/push/subscribe",{endpoint:sub.endpoint});reg.active?.postMessage({type:"apukaveri-push-destination",path:"/admin"});push.textContent=w.pushOn;
  }catch{supportNotice(w.error);}};
  const logout=document.createElement("button");logout.textContent=w.logout;logout.type="button";logout.onclick=async e=>{e.stopPropagation();try{await api("admin/logout",{});location.replace("/admin");}catch{supportNotice(w.error);}};
  controls.append(push,logout);section.append(controls);
