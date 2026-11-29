@@ -8,11 +8,12 @@ import {adminIconResponse} from "../server/admin-icons.mjs";
 const db=database(),secret="qa-owner-secret-not-a-real-password-1234",pass="qa-staff-password-1234",env={MODE:"synthetic",DB:db,invitationPilot:true,PILOT_ADMIN_PASSWORD:secret};
 const run=(q,...a)=>db.prepare(q).bind(...a).run();
 run("INSERT INTO accounts(id,email,password,verified,pilot_role) VALUES(101,'demo-browserqa@example.invalid',?,1,'customer')",await password(pass,"qa-browser"));
-run("INSERT INTO profiles(user,alias,available,city) VALUES(101,'Browser QA',1,'Joensuu')");
+run("INSERT INTO profiles(user,alias,available,city,helper_bio,helper_experience) VALUES(101,'Browser QA',1,'Joensuu','Synthetic helper introduction for browser and API tests','Synthetic test experience')");
 const schedule=JSON.stringify({weekly:Object.fromEntries(Array.from({length:7},(_,i)=>[i,[{start:"00:00",end:"24:00"}]]))});
 run("UPDATE profiles SET city='Kitee',category=3 WHERE user=101");
 run("INSERT INTO accounts(id,email,password,verified,pilot_role) VALUES(102,'demo-browserhelper@example.invalid',?,1,'helper')",await password(pass,"qa-helper"));
-run("INSERT INTO profiles(user,alias,available,city,category,schedule) VALUES(102,'Browser QA',1,'Kitee',3,?)",schedule);
+run("INSERT INTO profiles(user,alias,available,city,category,schedule,helper_bio,helper_experience) VALUES(102,'Browser QA',1,'Kitee',3,?,'Synthetic helper introduction for browser and API tests','Synthetic test experience')",schedule);
+run("INSERT INTO helper_business(helper,business_id,business_name,status) VALUES(102,'0000000-0','Synthetic QA','test_approved')");
 const root=new URL("../server-build/",import.meta.url);
 let base;
 const server=createServer(async(req,res)=>{
