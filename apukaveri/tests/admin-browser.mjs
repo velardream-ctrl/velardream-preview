@@ -39,7 +39,7 @@ try{
  await context.addCookies([{name:"ak_admin_session",value:auth.headers()["set-cookie"].match(/ak_admin_session=([^;]+)/)[1],url:base,httpOnly:true,sameSite:"Strict"}]);
  const page=await context.newPage();const errors=[];page.on("pageerror",e=>errors.push(String(e)));
  await page.goto(base+"/admin#users");
- await page.locator('.user-card').filter({hasText:"Browser QA"}).waitFor();
+ await page.locator('[data-admin-screen="users"] .user-card').filter({hasText:"Browser QA"}).waitFor();
  for(const width of [320,390,768,1440]){
   await page.setViewportSize({width,height:900});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,"overflow "+width);
@@ -58,7 +58,7 @@ try{
  await page.locator('[data-business-filter="approved"]').click();
  await review.locator(".business-review-status.approved").waitFor();
  await page.goto(base+"/admin#users");
- const card=page.locator('.user-card').filter({hasText:"Browser QA"});
+ const card=page.locator('[data-admin-screen="users"] .user-card').filter({hasText:"Browser QA"});
  await card.getByRole("button",{name:"Управление"}).click();
  await card.locator('select').selectOption("moderator");
  await card.locator('textarea').fill("Browser role test");
@@ -72,7 +72,7 @@ try{
  await card.getByRole("button",{name:"Подтвердить",exact:true}).click();
  await card.locator('.user-state.blocked').waitFor();
  await page.locator('[data-user-filter="blocked"]').click();
- assert.equal(await page.locator('.user-card').count(),1);
+ assert.equal(await page.locator('[data-admin-screen="users"] .user-card').count(),1);
  await page.locator('[data-user-filter="all"]').click();
  await page.locator('#themeButton').click();
  await page.locator('#themeMenu button').nth(1).click();
