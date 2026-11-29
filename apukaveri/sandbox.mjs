@@ -532,6 +532,7 @@ const personalCopy={
  en:{title:"Personal details",name:"Display name",hint:"Use a nickname and fictional details in this test environment.",save:"Save profile",saved:"Profile saved",photo:"Profile picture",error:"Check your name, city and languages. Use 2–40 characters for your name.",edit:"Edit profile",close:"Close editing",services:"Services and schedule"}
 };
 function showSavedServices(){
+  showCurrentRole();
   if(!el("cardAlias"))return;
   el("cardAlias").textContent=me.alias||("Demo "+me.id);
   el("cardDetails").textContent=[me.city,me.pilot_role!=="customer"?servicesCopy[locale][me.available?"available":"unavailable"]:null].filter(Boolean).join(" · ");
@@ -570,6 +571,23 @@ function closeBrandMenu(){
   const panel=el("brandMenu"),button=el("brandMenuButton");
   if(panel)panel.hidden=true;
   if(button)button.setAttribute("aria-expanded","false");
+}
+const currentRoleCopy={
+ ru:{customer:"Заказчик",helper:"Исполнитель",both:"Заказчик и исполнитель",label:"Текущая роль"},
+ fi:{customer:"Tilaaja",helper:"Auttaja",both:"Tilaaja ja auttaja",label:"Nykyinen rooli"},
+ en:{customer:"Customer",helper:"Helper",both:"Customer and helper",label:"Current role"}
+};
+function currentRoleKey(account){
+ return !account?null:account.pilot_role==="customer"?"customer":account.pilot_role==="helper"?"helper":"both";
+}
+function showCurrentRole(){
+ const role=currentRoleKey(me),w=currentRoleCopy[locale]||currentRoleCopy.fi;
+ for(const id of ["currentRole","cardRole"]){
+  const node=el(id);if(!node)continue;
+  node.hidden=!role;node.textContent=role?w[role]:"";
+  if(role){node.dataset.role=role;node.setAttribute("aria-label",w.label+": "+w[role]);}
+  else{delete node.dataset.role;node.removeAttribute("aria-label");}
+ }
 }
 function renderBrandMenu(){
   const panel=el("brandMenu"),button=el("brandMenuButton");
@@ -681,6 +699,7 @@ function render() {
   themeController.translate(locale);
   el("lang").value = locale;
   renderBrandMenu();
+  showCurrentRole();
   closeCompactMenus();
   renderCompactSettings();
   const pilot = location.protocol === "https:";
@@ -716,7 +735,7 @@ function render() {
       "</div></article>";
   else
     html += '<article id="providerProfile"><h2>'+personalCopy[locale].title+
-      '</h2><div class="helper-card-header"><canvas width="48" height="48" id="avatar" aria-label="'+personalCopy[locale].photo+'"></canvas><div><strong id="cardAlias"></strong><p id="cardDetails"></p></div></div>'+
+      '</h2><div class="helper-card-header"><canvas width="48" height="48" id="avatar" aria-label="'+personalCopy[locale].photo+'"></canvas><div><strong id="cardAlias"></strong><p id="cardDetails"></p><span id="cardRole" class="current-role"></span></div></div>'+
       '<button type="button" id="editPersonal" class="profile-edit-button" aria-expanded="false" aria-controls="personalFields">✎ '+personalCopy[locale].edit+'</button>'+
       '<div id="personalFields" hidden><p class="profile-test-hint">'+personalCopy[locale].hint+'</p>'+
       '<label>'+personalCopy[locale].name+'<input id="profileAlias" required minlength="2" maxlength="40" autocomplete="off"></label>'+
