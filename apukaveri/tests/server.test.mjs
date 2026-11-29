@@ -212,7 +212,7 @@ test("synthetic account, permissions, persistence, concurrent claims and reset",
   const rate = (stars, actor = customer) => api("rating", { id: invoice.id, stars }, actor);
   assert.equal((await rate(5)).status, 403);
   assert.equal((await confirm("completion", q)).status, 403);
-  assert.equal((await confirm("completion", p)).status, 200);
+  assert.equal((await confirm("completion", p)).status, 403);
   let report = async () => (await api("admin/report", null, customer)).json();
   assert.equal((await report()).entries.length, 0);
   assert.equal((await confirm("completion", customer)).status, 200);
@@ -285,7 +285,7 @@ test("synthetic account, permissions, persistence, concurrent claims and reset",
   assert.equal((await api("claim", { id: cash.id }, q)).status, 200);
   for (const topic of ["cash", "completion"])
     for (const who of [customer, q])
-      assert.equal((await confirm(topic, who, cash.id)).status, 200);
+      assert.equal((await confirm(topic, who, cash.id)).status, topic === "completion" && who === q ? 403 : 200);
   assert.equal((await report()).totals.cash_due, 200);
   assert.equal((await report()).invoices[0].outstanding, 200);
   const cancelled = await make();
