@@ -105,7 +105,7 @@ test("closed pilot protects routes and supports orders in both owner roles", asy
   ].entries()) {
     const start = base + index * 7200000;
     const details = {
-      kind: "planned", target, city: "Kitee", category: 3, start,
+      description: "Synthetic test task with clear instructions", kind: "planned", target, city: "Kitee", category: 3, start,
       end: start + 3600000, labour: 4000,
     };
     const booking = await buyer.send("orders", details);
@@ -145,7 +145,7 @@ test("closed pilot protects routes and supports orders in both owner roles", asy
 
   const start = base + 14400000;
   const next = await (await helper.send("orders", {
-    kind: "planned", target: 1, city: "Kitee", category: 3,
+    description: "Synthetic test task with clear instructions", kind: "planned", target: 1, city: "Kitee", category: 3,
     start, end: start + 3600000, labour: 1000,
   })).json();
   assert.equal((await owner.send("claim", { id: next.id })).status, 200);
@@ -169,7 +169,7 @@ test("closed pilot protects routes and supports orders in both owner roles", asy
   async function acceptedOrder(offset) {
     const start = base + offset * 3600000;
     const booking = await helper.send("orders", {
-      kind: "planned", target: 1, city: "Kitee", category: 3,
+      description: "Synthetic test task with clear instructions", kind: "planned", target: 1, city: "Kitee", category: 3,
       start, end: start + 3600000, labour: 4000,
     });
     assert.equal(booking.status, 201);
@@ -267,7 +267,7 @@ test("closed pilot protects routes and supports orders in both owner roles", asy
   })).status, 200);
   const pilotStart = base + 12 * 3600000;
   const pilotOrder = await buyerRequest("orders", {
-    kind: "planned", target: helperAccount.id, city: "Kitee", category: 3,
+    description: "Synthetic test task with clear instructions", kind: "planned", target: helperAccount.id, city: "Kitee", category: 3,
     start: pilotStart, end: pilotStart + 3600000, labour: 4000,
   });
   assert.equal(pilotOrder.status, 201);
