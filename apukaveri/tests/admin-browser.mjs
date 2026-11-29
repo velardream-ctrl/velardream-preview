@@ -51,7 +51,9 @@ try{
  assert.equal(await page.locator('[data-business-filter="pending"] strong').innerText(),"1");
  for(const width of [320,390,768,1440]){await page.setViewportSize({width,height:900});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));}
  await page.setViewportSize({width:390,height:844});
- await review.locator("textarea").fill("Synthetic verification only");
+ await review.locator("select.business-reason-select").selectOption("verified");
+ assert.equal(await review.locator("textarea").inputValue(),"");
+ assert.ok(await review.getByRole("button",{name:"Подтвердить",exact:true}).isEnabled());
  page.once("dialog",d=>d.accept());
  await review.getByRole("button",{name:"Подтвердить",exact:true}).click();
  await page.locator('[data-business-filter="pending"] strong').filter({hasText:"0"}).waitFor();
