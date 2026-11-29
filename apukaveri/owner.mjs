@@ -207,7 +207,41 @@ const supportWords={
  fi:{title:"Tukipyynnöt ja riidat",new:"Uudet",viewed:"Katsotut",resolved:"Suljetut",empty:"Ei tukipyyntöjä",read:"Avaa keskustelu",more:"Aiemmat",close:"Sulje tukipyyntö",confirm:"Suljetaanko tukipyyntö? Tilaus ja maksut eivät muutu.",push:"Ota ilmoitukset käyttöön",pushOn:"Ilmoitukset käytössä",logout:"Kirjaudu ulos",error:"Toiminto epäonnistui",newNotice:"Uusi tukipyyntö",customer:"Tilaaja",helper:"Auttaja"},
  en:{title:"Support requests and disputes",new:"New",viewed:"Reviewed",resolved:"Closed",empty:"No support requests",read:"Review conversation",more:"Earlier",close:"Close request",confirm:"Close the support request? This does not change the order or payments.",push:"Enable notifications",pushOn:"Notifications enabled",logout:"Sign out of admin",error:"Action failed",newNotice:"New support request",customer:"Customer",helper:"Helper"}
 };
+const disputeAdminCopy={
+ ru:{title:"Рассмотрение спора",reason:"Причина",request:"Желаемый результат",reply:"Сообщение обеим сторонам",send:"Отправить от администрации",decision:"Обоснование решения",resolve:"Подтвердить решение",noMoney:"Без финансовых действий",refund:"Возврат заказчику, %",helper:"Исполнителю",fee:"Комиссия платформы",total:"Тестовая оплата",returned:"Заказчику",notice:"Расчёт только для зарезервированных тестовых средств. Уже выплаченные средства требуют отдельного рассмотрения.",confirm:"Подтвердить решение? Оно будет видно обеим сторонам. Финансовое распределение необратимо.",not_done:"Работа не выполнена",quality:"Ненадлежащее качество",no_show:"Неявка",payment:"Проблема оплаты",conditions:"Нарушение договорённостей",conduct:"Недопустимое поведение",other:"Другое",full_refund:"Полный возврат",partial_refund:"Частичный возврат",paid:"Оплата выполненной работы",admin:"Администрация",saved:"Решение опубликовано"},
+ fi:{title:"Riidan käsittely",reason:"Syy",request:"Toivottu ratkaisu",reply:"Viesti molemmille osapuolille",send:"Lähetä ylläpidon viesti",decision:"Päätöksen perustelut",resolve:"Vahvista päätös",noMoney:"Ei maksutoimia",refund:"Palautus tilaajalle, %",helper:"Auttajalle",fee:"Palvelumaksu",total:"Testimaksu",returned:"Tilaajalle",notice:"Vain varatut testivarat. Jo maksetut varat käsitellään erikseen.",confirm:"Vahvista päätös? Molemmat näkevät sen. Maksujakoa ei voi perua.",not_done:"Työtä ei tehty",quality:"Puutteellinen laatu",no_show:"Ei saapunut",payment:"Maksuongelma",conditions:"Sopimusta rikottu",conduct:"Sopimaton käytös",other:"Muu",full_refund:"Täysi palautus",partial_refund:"Osittainen palautus",paid:"Maksu tehdystä työstä",admin:"Ylläpito",saved:"Päätös julkaistu"},
+ en:{title:"Dispute review",reason:"Reason",request:"Requested outcome",reply:"Message both parties",send:"Send as administration",decision:"Reasoned decision",resolve:"Confirm decision",noMoney:"No financial action",refund:"Customer refund, %",helper:"To helper",fee:"Platform fee",total:"Test payment",returned:"To customer",notice:"Only reserved test funds. Already paid funds require separate review.",confirm:"Confirm the decision? Both parties will see it. Settlement cannot be reversed.",not_done:"Work not performed",quality:"Unsatisfactory quality",no_show:"No show",payment:"Payment issue",conditions:"Agreement not followed",conduct:"Inappropriate conduct",other:"Other",full_refund:"Full refund",partial_refund:"Partial refund",paid:"Payment for completed work",admin:"Administration",saved:"Decision published"}
+};
 let supportSnapshot="",supportSeen=null,supportBusy=false;
+const supportDrafts=new Map();
+function disputeControls(item){
+ const w=disputeAdminCopy[lang],root=document.createElement("div");root.className="support-dispute";
+ const p=(text)=>{const n=document.createElement("p");n.textContent=text;root.append(n);return n;};
+ p(w.title);p(w.reason+": "+w[item.dispute_reason]);p(item.dispute_description);p(w.request+": "+w[item.dispute_requested==="payment"?"paid":item.dispute_requested]);
+ const money=c=>new Intl.NumberFormat(lang,{style:"currency",currency:"EUR"}).format(c/100);
+ if(item.dispute_status==="resolved"){
+  p(item.dispute_resolution||"");
+  if(item.settlement_total!=null)p([w.total+": "+money(item.settlement_total),w.returned+": "+money(item.settlement_refund),w.helper+": "+money(item.settlement_helper),w.fee+": "+money(item.settlement_fee)].join(" · "));
+  return root;
+ }
+ const draft=supportDrafts.get(item.id)||{reply:"",reason:"",choice:"none",percent:50};supportDrafts.set(item.id,draft);
+ function input(label,key,max){
+  const l=document.createElement("label");l.textContent=label;const t=document.createElement("textarea");t.rows=3;t.maxLength=max;t.value=draft[key];t.addEventListener("input",()=>draft[key]=t.value);l.append(t);root.append(l);return t;
+ }
+ function button(label,fn){const b=document.createElement("button");b.type="button";b.textContent=label;b.onclick=async e=>{e.stopPropagation();b.disabled=true;try{await fn();}catch{supportNotice(supportWords[lang].error);}finally{b.disabled=false;}};root.append(b);return b;}
+ const reply=input(w.reply,"reply",2000);
+ button(w.send,async()=>{if(!reply.value.trim())return reply.focus();await api("admin/disputes/reply",{id:item.id,text:reply.value.trim()});reply.value=draft.reply="";supportNotice(w.saved);await refreshSupport(true);});
+ p(w.notice);
+ const reason=input(w.decision,"reason",1200);
+ const choice=document.createElement("select");choice.add(new Option(w.noMoney,"none"));
+ if(item.unsettled_total>0){choice.add(new Option(w.full_refund,"100"));if(!item.expired_hold){choice.add(new Option(w.partial_refund,"partial"));choice.add(new Option(w.paid,"0"));}}
+ choice.value=[...choice.options].some(x=>x.value===draft.choice)?draft.choice:"none";root.append(choice);
+ const label=document.createElement("label");label.textContent=w.refund;const percent=document.createElement("input");percent.type="number";percent.min=1;percent.max=99;percent.step=1;percent.value=draft.percent;label.append(percent);root.append(label);
+ const summary=p("");const calc=()=>{const value=choice.value==="partial"?Number(percent.value):choice.value==="none"?null:Number(choice.value);label.hidden=choice.value!=="partial";draft.choice=choice.value;draft.percent=percent.value;if(value===null||!Number.isInteger(value)||value<0||value>100){summary.textContent="";return null;}const total=item.unsettled_total,refund=Math.round(total*value/100),fee=Math.round((total-refund)*Math.min(item.order_fee,total)/total);summary.textContent=[w.total+": "+money(total),w.returned+": "+money(refund),w.helper+": "+money(total-refund-fee),w.fee+": "+money(fee)].join(" · ");return value;};
+ choice.onchange=calc;percent.oninput=calc;calc();
+ button(w.resolve,async()=>{if(reason.value.trim().length<3)return reason.focus();if(choice.value==="partial"&&(!percent.reportValidity()||!Number.isInteger(Number(percent.value))))return;const refundPercent=calc();if(choice.value!=="none"&&refundPercent===null)return;if(!confirm(w.confirm+"\n"+summary.textContent))return;await api("admin/disputes/resolve",{id:item.id,reason:reason.value.trim(),refundPercent,expectedTotal:item.unsettled_total});supportDrafts.delete(item.id);supportNotice(w.saved);await refreshSupport(true);});
+ return root;
+}
 function supportNotice(text){
  const n=el("adminToast");if(!n)return;n.textContent=text;n.hidden=false;clearTimeout(n.timer);n.timer=setTimeout(()=>{n.hidden=true},5000);
 }
@@ -219,7 +253,7 @@ async function refreshSupport(force=false){
  const ids=new Set(items.filter(x=>x.status==="new").map(x=>x.seq));
  if(supportSeen&&[...ids].some(x=>!supportSeen.has(x)))supportNotice(w.newNotice);
  supportSeen=ids;
- if(!force&&next===supportSnapshot)return;
+ if(!force&&(next===supportSnapshot||section.contains(document.activeElement)&&["TEXTAREA","INPUT","SELECT"].includes(document.activeElement.tagName)))return;
  supportSnapshot=next;
  const previouslyOpen=new Set([...section.querySelectorAll("[data-support-open=true]")].map(x=>x.dataset.order));
  section.replaceChildren();
@@ -248,14 +282,14 @@ async function refreshSupport(force=false){
    const rows=await api("chat/support-read",{id:item.id,...(before?{before}:{})});
    const page=document.createElement("div");
    if(rows.length===100){const more=document.createElement("button");more.textContent=w.more;more.onclick=async e=>{e.stopPropagation();try{await load(rows[0].id);more.remove();}catch{supportNotice(w.error);}};page.append(more);}
-   for(const m of rows){const line=document.createElement("p");line.textContent=new Date(m.created).toLocaleString(lang,{timeZone:"Europe/Helsinki"})+" · #"+m.sender+" · "+(m.kind==="text"?m.body:m.kind==="proposal"?[m.proposal_kind,m.reason,m.new_start?new Date(m.new_start).toLocaleString(lang):"",m.new_end?new Date(m.new_end).toLocaleString(lang):"",m.status].filter(Boolean).join(" · "):m.body);page.append(line);}
+   for(const m of rows){const line=document.createElement("p");line.textContent=new Date(m.created).toLocaleString(lang,{timeZone:"Europe/Helsinki"})+" · "+(m.dispute_admin?disputeAdminCopy[lang].admin:"#"+m.sender)+" · "+(m.kind==="text"?m.body:m.kind==="proposal"?[m.proposal_kind,m.reason,m.new_start?new Date(m.new_start).toLocaleString(lang):"",m.new_end?new Date(m.new_end).toLocaleString(lang):"",m.status].filter(Boolean).join(" · "):m.body);page.append(line);}
    if(before)messages.prepend(page);else messages.replaceChildren(page);
    row.dataset.supportOpen="true";if(item.status==="new"){status.textContent=w.viewed;status.className="support-state viewed";}
   };
   button.onclick=async e=>{e.stopPropagation();button.disabled=true;try{await load();}catch{supportNotice(w.error);}finally{button.disabled=false;}};
   const actions=document.createElement("div");actions.className="row";actions.append(button);
-  if(item.status!=="resolved"){const close=document.createElement("button");close.type="button";close.textContent=w.close;close.onclick=async e=>{e.stopPropagation();if(!confirm(w.confirm))return;close.disabled=true;try{await api("chat/support-resolve",{id:item.id,seq:item.seq});await refreshSupport(true);}catch{supportNotice(w.error);close.disabled=false;}};actions.append(close);}
-  row.append(title,status,detail,actions,messages);section.append(row);
+  if(item.status!=="resolved"&&!item.dispute_id){const close=document.createElement("button");close.type="button";close.textContent=w.close;close.onclick=async e=>{e.stopPropagation();if(!confirm(w.confirm))return;close.disabled=true;try{await api("chat/support-resolve",{id:item.id,seq:item.seq});await refreshSupport(true);}catch{supportNotice(w.error);close.disabled=false;}};actions.append(close);}
+  row.append(title,status,detail,actions,messages);if(item.dispute_id)row.append(disputeControls(item));section.append(row);
   if(previouslyOpen.has(String(item.id))){try{await load();}catch{supportNotice(w.error);}}
  }
  }finally{supportBusy=false;}
