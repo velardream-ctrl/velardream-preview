@@ -192,7 +192,7 @@ const walletCopy = {
 const cardCopy = {
   fi: ["Varaa testikortilta", "Katevaraus tehty", "Testimaksu veloitettu", "Katevaraus vapautettu", "Katevaraus vanhentunut", "Varaus avautuu 6 päivää ennen työn päättymistä", "Asiakkaan kokonaishinta", "Merkitse työ tehdyksi", "Vahvista työn valmistuminen", "Ilmoita ongelmasta"],
   en: ["Reserve on test card", "Card hold active", "Test payment captured", "Card hold released", "Card hold expired", "Reservation opens 6 days before the job ends", "Customer total", "Mark work complete", "Confirm work completed", "Report a problem"],
-  ru: ["Зарезервировать на тестовой карте", "Сумма зарезервирована", "Тестовая оплата списана", "Резерв снят", "Срок резерва истёк", "Резерв доступен за 6 дней до окончания работы", "Итого для заказчика", "Отметить работу выполненной", "Работа выполнена", "Сообщить о проблеме"],
+  ru: ["Зарезервировать на тестовой карте", "Сумма зарезервирована", "Тестовая оплата списана", "Резерв снят", "Срок резерва истёк", "Резерв доступен за 6 дней до окончания работы", "Итого для заказчика", "Отметить работу выполненной", "Подтвердить выполнение заказа", "Сообщить о проблеме"],
 };
 const walletKinds = ["topup", "payment", "earning", "refund", "withdrawal"];
 function walletPanel() {
@@ -513,11 +513,10 @@ async function orders() {
     const buyer = row.customer === me.id;
     const needsPayment = row.model === "online" && row.labour + row.reimbursement > 0;
     const disputed = row.confirmations.some(c => c.answer === "dispute");
-    const helperDone = row.confirmations.some(c =>
-      c.actor === row.provider && c.topic === "completion" && c.answer === "yes");
+
     const alreadyAnswered = row.confirmations.some(c => c.actor === me.id && c.topic === "completion");
     const completed = !disputed &&
-      row.confirmations.filter(c => c.topic === "completion" && c.answer === "yes").length === 2;
+      row.confirmations.some(c => c.actor === row.customer && c.topic === "completion" && c.answer === "yes");
     const copy = repeatCopy[locale];
     if (buyer && !row.cancelled && (completed || (!row.provider && row.kind !== "listing"))) {
       const expired = !row.provider && row.start <= Date.now();
@@ -575,7 +574,7 @@ async function orders() {
       li.append(actions);
     }
     if (row.customer === me.id && !row.cancelled &&
-        row.confirmations.filter(c => c.topic === "completion" && c.answer === "yes").length === 2 &&
+        row.confirmations.some(c => c.actor === row.customer && c.topic === "completion" && c.answer === "yes") &&
         !row.confirmations.some(c => c.answer === "dispute")) {
       const label = document.createElement("label");
       const copy = ratingCopy[locale];
@@ -599,10 +598,7 @@ async function orders() {
       summary.textContent = [
         t(66) +
           " " +
-          row.confirmations.filter(
-            (c) => c.topic === "completion" && c.answer === "yes",
-          ).length +
-          "/2",
+          (completed ? "1/1" : "0/1"),
         ...(["cash", "split"].includes(row.model)
           ? [
               t(67) +
@@ -645,10 +641,10 @@ async function orders() {
       (row.customer === me.id || row.provider === me.id)
     ) {
       for (const k of [
-        ...(!alreadyAnswered && !disputed && (!needsPayment || row.wallet_paid ||
-          (row.card_status === "reserved" && (!buyer || helperDone))) ? [42] : []),
+        ...(buyer && !alreadyAnswered && !disputed && (!needsPayment || row.wallet_paid ||
+          row.card_status === "reserved") ? [42] : []),
         ...(["cash", "split"].includes(row.model) ? [43] : []),
-        ...(!alreadyAnswered && !disputed && row.card_status !== "captured" ? [44] : []),
+        ...(!completed && !alreadyAnswered && !disputed && row.card_status !== "captured" ? [44] : []),
       ]) {
         const btn = document.createElement("button");
         btn.textContent = k === 42 ? card[buyer ? 8 : 7] : k === 44 ? card[9] : t(k);
