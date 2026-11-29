@@ -5,7 +5,7 @@ const copy = {
  en:{title:"Messages",open:"Open chat",move:"Propose another time",cancel:"Propose cancellation",back:"All messages",empty:"No agreed orders yet",noMessages:"Start the conversation",placeholder:"Write a message…",send:"Send",reason:"Reason or comment",accept:"Agree",reject:"Decline",withdraw:"Withdraw proposal",pending:"Waiting for reply",accepted:"Agreed",rejected:"Declined",withdrawn:"Withdrawn",expired:"Expired",old:"Current time",new:"Proposed time",moveTitle:"Time change proposal",cancelTitle:"Cancellation proposal",notice:"Original terms apply until the other party agrees.",cancelHint:"Mutual cancellation before work starts releases the card hold or refunds test funds.",readOnly:"Order closed. Conversation is read-only.",error:"Action failed. Check the order status.",hold:"The card hold does not cover the new time. Choose an earlier time or contact support.",conflict:"The new time overlaps another order.",unavailable:"The helper is unavailable at the selected time.",invalid:"Choose a valid future time.",locked:"The order changed or is closed. Refresh the conversation.",startDate:"Start date",startTime:"Start time",endDate:"End date",endTime:"End time",fold:"Later time during clock change",submit:"Send proposal",close:"Close",older:"Earlier messages",read:"Read",support:"Contact administrator",supportConfirm:"Send a support request? The administrator can read this order conversation.",supportSent:"Support request sent.",cancelled:"Cancelled",order:"Order",you:"You"}
 };
 export function createOrderChat({api,getLocale,getUser,getCategories,resolveHelsinki,helsinkiDate,onChanged,onUnread}){
-  let active=null, host=null, thread=null, list=[], snapshot="", busy=false, generation=0, older=[], lastVisible=0;
+  let active=null, host=null, thread=null, list=[], snapshot="", busy=false, generation=0, older=[], lastVisible=0, visible=false;
   const lang=()=>getLocale(), t=key=>(copy[lang()]||copy.fi)[key];
   const node=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n;};
   const btn=(text,fn,cls="")=>{const b=node("button",cls,text);b.type="button";b.addEventListener("click",event=>{event.stopPropagation();fn(b);});return b;};
@@ -14,11 +14,11 @@ export function createOrderChat({api,getLocale,getUser,getCategories,resolveHels
   const showError=err=>{const status=host?.querySelector(".chat-notice");if(status)status.textContent=({hold_too_short:t("hold"),customer_occupied:t("conflict"),helper_unavailable:t("unavailable"),invalid_time:t("invalid"),order_locked:t("locked")})[err.code]||t("error");};
   const reset=()=>{generation++;active=null;thread=null;older=[];snapshot="";lastVisible=0;busy=false;};
   function mount(element){
-    reset();list=[];host=element;
+    reset();list=[];host=element;visible=false;
     if(!host)return;
     host.replaceChildren();
     const header=node("div","chat-center-heading");
-    const open=btn("💬 "+t("title"),()=>{reset();const panel=host.querySelector(".chat-panel");panel.hidden=!panel.hidden;renderList();refresh();},"chat-center-button");
+    const open=btn("💬 "+t("title"),()=>{if(active){reset();renderList();refresh();}},"chat-center-button");
     const count=node("span","chat-badge","0");count.hidden=true;open.append(count);header.append(open);
     const panel=node("div","chat-panel");panel.hidden=true;
     panel.append(node("div","chat-content"),node("p","chat-notice"));host.append(header,panel);
@@ -45,9 +45,9 @@ export function createOrderChat({api,getLocale,getUser,getCategories,resolveHels
       onUnread?.(count);
       const badge=host.querySelector(".chat-center-button .chat-badge");badge.textContent=count;badge.hidden=!count;
       if(!id){if(changed&&!host.querySelector(".chat-panel").hidden)renderList();return;}
-      if(host.querySelector(".chat-panel").hidden||document.hidden)return;
+      if(!visible||host.querySelector(".chat-panel").hidden||document.hidden)return;
       const next=await api("chat/thread?id="+id);
-      if(current!==generation||id!==active||root!==host)return;
+      if(current!==generation||id!==active||root!==host||!visible||document.hidden)return;
       thread=next;
       const key=JSON.stringify(next);
       if(key!==snapshot){
@@ -58,16 +58,23 @@ export function createOrderChat({api,getLocale,getUser,getCategories,resolveHels
       if(last>lastVisible){await api("chat/read",{id,last});if(active===id)lastVisible=last;}
     }catch(err){if(id===active&&root===host&&!host.querySelector(".chat-panel").hidden)showError(err);}
   }
+  function showScreen(){
+    if(!host)return;
+    visible=true;
+    const panel=host.querySelector(".chat-panel");
+    if(panel.hidden){panel.hidden=false;if(!active)renderList();}
+    refresh();
+  }
+  function hideScreen(){visible=false;generation++;}
   async function openCenter(){
     if(!host)return;
-    reset();host.querySelector(".chat-panel").hidden=false;renderList();
-    host.scrollIntoView({block:"start",behavior:"smooth"});await refresh();
+    reset();visible=true;host.querySelector(".chat-panel").hidden=false;renderList();
+    await refresh();
   }
   async function openOrder(id,kind){
     if(!host)return;
-    reset();active=Number(id);host.querySelector(".chat-panel").hidden=false;
+    reset();visible=true;active=Number(id);host.querySelector(".chat-panel").hidden=false;
     host.querySelector(".chat-content").replaceChildren(node("p","chat-muted",t("title")+"…"));
-    host.scrollIntoView({block:"start"});
     await refresh();
     if(kind&&thread?.can_propose&&!thread.pending_id)showProposalForm(kind);
   }
@@ -157,5 +164,5 @@ export function createOrderChat({api,getLocale,getUser,getCategories,resolveHels
     }),btn(t("close"),()=>root.replaceChildren(),"secondary-action"));
     form.append(actions);root.append(form);
   }
-  return {mount,refresh,openOrder,openCenter,labels:()=>copy[lang()]||copy.fi};
+  return {mount,refresh,openOrder,openCenter,showScreen,hideScreen,labels:()=>copy[lang()]||copy.fi};
 }
