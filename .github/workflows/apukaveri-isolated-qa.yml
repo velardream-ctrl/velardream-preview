@@ -34,6 +34,8 @@ jobs:
           if(db.prepare('PRAGMA integrity_check').get().integrity_check!=='ok'||db.prepare('PRAGMA foreign_key_check').all().length)throw Error('Integrity failure');
           console.log('30/30 clean migrations; integrity and foreign keys OK');
           JS
+      - name: Build server assets
+        run: node build-static.mjs --server
       - name: Existing tests
         run: node --test tests/*.test.mjs
   published-baseline:
