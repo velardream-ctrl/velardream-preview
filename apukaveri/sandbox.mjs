@@ -155,6 +155,11 @@ async function api(name, data) {
     const detail = await r.json().catch(() => null);
     if (detail?.error === "test_wallet_insufficient") throw Error(walletCopy[locale][7]);
     if (detail?.error === "test_payment_required") throw Error(walletCopy[locale][8]);
+    if (detail?.error === "customer_occupied") throw Object.assign(Error({
+      fi: "Sinulla on jo tilaus samalle tai osittain päällekkäiselle ajalle. Valitse toinen aika.",
+      ru: "У вас уже есть заявка на это или пересекающееся время. Выберите другое время.",
+      en: "You already have an order at this or an overlapping time. Choose another time.",
+    }[locale]), { code: detail.error, orderId: detail.order_id });
     if (detail?.error === "helper_unavailable") throw Object.assign(Error({
       fi: "Tekijä ei ole vapaa koko valituksi ajaksi.",
       ru: "Исполнитель недоступен на весь выбранный период.",
@@ -203,6 +208,11 @@ const offerCopy = {
   fi: ["Vapaa tilaus – ota vastaan", "Ei varattavissa", "Et voi ottaa tilausta vastaan: tarkista työaikasi ja muut varauksesi tai tilauksen alkamisaika.", "Hyväksy tilaus", "Tilaus hyväksytty", "Tilausta ei voitu hyväksyä. Se on ehkä jo varattu tai aikasi ei ole vapaa.", "Saat työstä"],
   en: ["Available order – accept", "Unavailable", "You cannot accept this order: check your working hours, other bookings or the start time.", "Accept order", "Order accepted", "Could not accept. The order may already be taken or your time is unavailable.", "You receive"],
   ru: ["Свободный заказ — можно принять", "Заказ недоступен", "Принять заказ нельзя: проверьте рабочий график, другие бронирования или время начала.", "Принять заказ", "Заказ принят", "Не удалось принять заказ: возможно, его уже приняли или это время занято.", "Вы получите"],
+};
+const conflictCopy = {
+  fi: {started:"Tilauksen alkamisaika on jo ohitettu.", booked:"Sinulla on jo toinen varaus tälle ajalle.", schedule:"Tilaus ei sovi työaikaasi.", customer_occupied:"Asiakkaalla on jo toinen tilaus tälle ajalle. Valitse toinen tilaus."},
+  en: {started:"The start time has passed.", booked:"You already have a booking at this time.", schedule:"This order is outside your working hours.", customer_occupied:"The customer already has another order at this time. Choose another order."},
+  ru: {started:"Время начала заказа уже прошло.", booked:"У вас уже есть другой заказ на это время.", schedule:"Заказ не соответствует вашему рабочему графику.", customer_occupied:"У заказчика уже есть другой принятый заказ на это время."},
 };
 const walletKinds = ["topup", "payment", "earning", "refund", "withdrawal"];
 function walletPanel() {
@@ -586,7 +596,7 @@ async function orders() {
         actions.append(view);
       } else {
         const why = document.createElement("p");
-        why.textContent = offer[2];
+        why.textContent = conflictCopy[locale][row.claim_block_reason] || offer[2];
         actions.append(why);
       }
       li.append(actions);
@@ -789,7 +799,8 @@ el("app").onclick = async (e) => {
       } catch (err) {
         await orders();
         const notice = el("sentNotice");
-        notice.textContent = offerCopy[locale][5];
+        notice.textContent = err.code === "customer_occupied" ?
+          conflictCopy[locale].customer_occupied : offerCopy[locale][5];
         notice.hidden = false;
       } finally {
         target.disabled = false;
@@ -917,6 +928,18 @@ el("app").onclick = async (e) => {
           el("repeatOrder").hidden = true;
           el("matches").replaceChildren();
         } catch (error) {
+          if (error.code === "customer_occupied") {
+            const message = error.message + (error.orderId ? " (#" + error.orderId + ")" : "");
+            const notice = el("sentNotice");
+            notice.textContent = message;
+            notice.hidden = false;
+            const input = el("orderStart");
+            input.focus();
+            input.setCustomValidity(message);
+            input.reportValidity();
+            input.setCustomValidity("");
+            return;
+          }
           if (sendRepeat && error.code === "helper_unavailable") {
             el("repeatOrder").querySelector("p").textContent =
               error.message + " " + repeatCopy[locale][1];
