@@ -14,11 +14,11 @@ export function createOrderChat({api,getLocale,getUser,getCategories,resolveHels
   const showError=err=>{const status=host?.querySelector(".chat-notice");if(status)status.textContent=({hold_too_short:t("hold"),customer_occupied:t("conflict"),helper_unavailable:t("unavailable"),invalid_time:t("invalid"),order_locked:t("locked")})[err.code]||t("error");};
   const reset=()=>{generation++;active=null;thread=null;older=[];snapshot="";lastVisible=0;busy=false;};
   function mount(element){
-    reset();host=element;
+    reset();list=[];host=element;
     if(!host)return;
     host.replaceChildren();
     const header=node("div","chat-center-heading");
-    const open=btn("💬 "+t("title"),()=>{active=null;older=[];snapshot="";const panel=host.querySelector(".chat-panel");panel.hidden=!panel.hidden;renderList();refresh();},"chat-center-button");
+    const open=btn("💬 "+t("title"),()=>{reset();const panel=host.querySelector(".chat-panel");panel.hidden=!panel.hidden;renderList();refresh();},"chat-center-button");
     const count=node("span","chat-badge","0");count.hidden=true;open.append(count);header.append(open);
     const panel=node("div","chat-panel");panel.hidden=true;
     panel.append(node("div","chat-content"),node("p","chat-notice"));host.append(header,panel);
