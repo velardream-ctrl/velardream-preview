@@ -393,5 +393,32 @@ html[data-theme=dark] .entry-login-heading{color:#a0d8b0}
 html[data-theme=dark] .entry-login.helper .entry-login-heading{color:#b9d8ee}
 @media(max-width:350px){.entry-choice{grid-template-columns:38px minmax(0,1fr) 13px;padding:12px;gap:9px}.entry-choice>.ui-icon{width:36px;height:36px}.entry-choice strong{font-size:1rem}}
 
+
+.entry-explain,.entry-test{max-width:640px;margin:14px auto;border:1px solid #cad8ce;border-radius:16px;padding:15px;background:#fff;min-width:0;overflow-wrap:anywhere}
+.entry-explain summary{display:flex;gap:12px;align-items:center;cursor:pointer;list-style:none;min-height:44px}
+.entry-explain summary::-webkit-details-marker{display:none}
+.entry-explain summary::after{content:"⌄";margin-left:auto;font-size:1.5rem;flex:0 0 auto}
+.entry-explain[open] summary::after{transform:rotate(180deg)}
+.entry-info-icon{font-size:1.65rem;flex:0 0 auto}
+.entry-explain summary strong,.entry-explain summary small{display:block}
+.entry-explain summary small,.entry-identity small,.entry-explain-body p,.entry-test p{font-size:.88rem;line-height:1.45;color:#53695b}
+.entry-explain-body{padding-top:16px}
+.entry-identity,.entry-role-box{border:1px solid #cad8ce;border-radius:13px;padding:12px;min-width:0;text-align:center}
+.entry-identity strong,.entry-identity small,.entry-role-box strong{display:block}
+.entry-identity svg,.entry-role-box svg{width:32px;height:32px;display:block;margin:0 auto 8px}
+.entry-branch{width:100%;height:36px;display:block;opacity:.55}
+.entry-role-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.entry-role-box.customer{background:#e9f4eb;color:#214d37}
+.entry-role-box.helper{background:#e8f1f7;color:#284b66}
+.entry-role-box ul{padding-left:16px;text-align:left;font-size:.82rem;line-height:1.45;margin:10px 0 0}
+.entry-role-box li{margin:4px 0;overflow-wrap:anywhere}
+.entry-test{background:#edf4f7;border-color:#bacbd8}
+.entry-test p{margin:6px 0 0}
+html[data-theme=dark] .entry-explain,html[data-theme=dark] .entry-identity{background:#1c211e;border-color:#39483e}
+html[data-theme=dark] .entry-role-box.customer{background:#23392c;border-color:#486953;color:#b7e5c4}
+html[data-theme=dark] .entry-role-box.helper,html[data-theme=dark] .entry-test{background:#243844;border-color:#49697f;color:#b9d8ee}
+html[data-theme=dark] .entry-explain summary small,html[data-theme=dark] .entry-identity small,html[data-theme=dark] .entry-explain-body p,html[data-theme=dark] .entry-test p{color:#b3c2b7}
+@media(max-width:350px){.entry-explain,.entry-test{padding:11px}.entry-role-box{padding:8px}.entry-role-box strong{font-size:.88rem}.entry-role-box ul{font-size:.77rem;padding-left:12px}}
+
 </style>
 <header><div class="brand-menu-wrap"><button type="button" id="brandMenuButton" class="brand-link" aria-expanded="false" aria-controls="brandMenu" disabled><img src="logo.svg" alt="" width="54" height="54"><span class="brand-title-stack"><span>Apukaveri</span><span class="role-line"><span id="currentRole" class="current-role" hidden></span><span id="offlineIndicator" class="offline-indicator" role="status" hidden></span></span></span><svg class="brand-chevron" aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m4 6 4 4 4-4"/></svg></button><nav id="brandMenu" class="brand-menu" hidden></nav></div><div class="header-settings"><div class="compact-setting"><button type="button" id="themeButton" class="header-icon-button" aria-controls="themeMenu" aria-expanded="false" aria-label="Ulkoasu"><svg class="theme-icon theme-auto" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v2M3 12h2M5.6 5.6 7 7M5.6 18.4 7 17M12 19v2M12 7a5 5 0 0 0 0 10"/><path d="M15 3a9 9 0 1 0 6 14A8 8 0 0 1 15 3Z"/></svg><svg class="theme-icon theme-light" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M19 5l-1.5 1.5m-11 11L5 19"/></svg><svg class="theme-icon theme-dark" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 14.2A9 9 0 0 1 9.8 3.2a9 9 0 1 0 11 11Z"/></svg></button><div id="themeMenu" class="compact-menu" hidden></div></div><div class="compact-setting"><button type="button" id="languageButton" class="header-icon-button language-code" aria-controls="languageMenu" aria-expanded="false" aria-label="Kieli">FI</button><div id="languageMenu" class="compact-menu" hidden></div></div><select id="themeMode" hidden aria-hidden="true" tabindex="-1"><option value="auto">Automaattinen</option><option value="light">Vaalea</option><option value="dark">Tumma</option></select><select id="lang" hidden aria-hidden="true" tabindex="-1"><option value="fi">Suomi</option><option value="en">English</option><option value="ru">Русский</option></select></div></header><main id="app"></main><output id="status" hidden></output><div id="toastArea"></div><script type="module" src="sandbox.mjs"></script></html>
