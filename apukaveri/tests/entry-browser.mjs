@@ -111,6 +111,26 @@ try{
    await page.locator('[data-helper-step="serviceFieldset"]').click();assert.equal(await page.locator('[data-helper-step="serviceFieldset"]').getAttribute("aria-current"),"step");
    const volTile=page.locator(".service-tile").filter({has:page.locator('input[value="13"]')});assert.equal(await volTile.locator(".volunteer-icon").count(),1);assert.match(await volTile.innerText(),/Волонтёрство/);assert.match(await volTile.innerText(),/Бесплатно/);assert.equal(await volTile.locator(".access-paid").count(),0);
    for(const width of [320,390,768]){await page.setViewportSize({width,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));}
+   await page.locator('#bottomNav [data-nav="home"]').click();
+   await page.locator('.role-links [data-screen-link="calendar"]').click();
+   const calendar=page.locator("#availabilityCalendar");
+   await calendar.waitFor({state:"visible"});
+   assert.equal(await calendar.locator(".cal-grid").count(),1);
+   for(const width of [320,375,390,768]){await page.setViewportSize({width,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));}
+   await calendar.locator('[data-cal-action="next"]').click();
+   const days=calendar.locator("[data-cal-date]");
+   const date=await days.first().getAttribute("data-cal-date");await days.first().click();
+   // Remove inherited hours and enter two explicit intervals.
+   while(await calendar.locator('[data-cal-remove^="day:"]').count())await calendar.locator('[data-cal-remove^="day:"]').first().click();
+   await calendar.locator('[data-cal-action="addDay"]').click();
+   await calendar.locator('[data-cal-time="day:0:start"]').fill("09:00");await calendar.locator('[data-cal-time="day:0:end"]').fill("12:00");
+   await calendar.locator('[data-cal-action="addDay"]').click();
+   await calendar.locator('[data-cal-time="day:1:start"]').fill("15:00");await calendar.locator('[data-cal-time="day:1:end"]').fill("19:00");
+   await calendar.locator('[data-cal-action="saveDay"]').click();await calendar.locator(".cal-status").filter({hasText:"График сохранён"}).waitFor();
+   const stored=await (await context.request.get(base+"/api/me")).json();
+   assert.deepEqual(JSON.parse(stored.schedule).overrides[date],[{start:"09:00",end:"12:00"},{start:"15:00",end:"19:00"}]);
+   await Promise.all([page.waitForResponse(r=>r.url().endsWith("/api/profile/availability")),calendar.locator('[data-cal-action="offDay"]').click()]);
+   const changed=await (await context.request.get(base+"/api/me")).json();assert.deepEqual(JSON.parse(changed.schedule).overrides[date],[]);
    console.log("PASS "+kind+": entry portals, mismatched login, secure switching, separate sessions");
   }finally{await browser.close();}
  }
