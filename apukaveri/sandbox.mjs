@@ -279,6 +279,42 @@ const workflow = {
   fi: ["Asiakkaan näkymä","Auttajan näkymä","Uusi pyyntö","Saapuneet tilaukset","Omat tilaukset","Lisäehdot","Muut tilaustavat","Lähetä pyyntö","Pyyntö lähetetty","Valitse palvelu, paikka ja aika. Valitse sitten hakutuloksista auttaja.","Kun asiakas valitsee sinut, näet täällä pyynnön ja Hyväksy-painikkeen."],
   en: ["Customer dashboard","Helper dashboard","New request","Incoming orders","My orders","Additional options","Other ways to post a request","Send request","Request sent","Choose a service, place and time. Then select a helper in the results.","When a customer chooses you, their request appears here with an Accept button."]
 };
+const servicesCopy={
+  ru:{title:"Какие услуги вы предлагаете?",hint:"Можно выбрать несколько вариантов.",count:"Выбрано услуг",save:"Сохранить услуги",saved:"Услуги сохранены",empty:"Выберите хотя бы одну услугу.",error:"Не удалось сохранить профиль. Проверьте данные.",available:"Доступен для работы",unavailable:"Недоступен для работы",profile:"Моя карточка исполнителя"},
+  fi:{title:"Mitä palveluja tarjoat?",hint:"Voit valita useita palveluja.",count:"Valittuja palveluja",save:"Tallenna palvelut",saved:"Palvelut tallennettu",empty:"Valitse vähintään yksi palvelu.",error:"Profiilin tallennus epäonnistui. Tarkista tiedot.",available:"Vapaa työhön",unavailable:"Ei käytettävissä",profile:"Auttajakorttini"},
+  en:{title:"Which services do you offer?",hint:"You can select multiple services.",count:"Selected services",save:"Save services",saved:"Services saved",empty:"Select at least one service.",error:"Could not save your profile. Check the details.",available:"Available for work",unavailable:"Unavailable for work",profile:"My helper card"}
+};
+function selectedServices(){
+  return [...el("serviceChoices").querySelectorAll("input:checked")].map(input=>Number(input.value));
+}
+function updateServiceCount(){
+  const count=selectedServices().length;
+  el("serviceCount").textContent=servicesCopy[locale].count+": "+count;
+  el("saveServices").disabled=count===0;
+}
+function showServiceChoices(){
+  const holder=el("serviceChoices");
+  holder.replaceChildren();
+  const saved=Array.isArray(me.services)?me.services:(me.category==null?[]:[me.category]);
+  for(const category of cats.filter(c=>!c.restricted)){
+    const tile=document.createElement("label");tile.className="service-tile";
+    const input=document.createElement("input");input.type="checkbox";input.value=category.id;input.checked=saved.includes(category.id);
+    const content=document.createElement("span");content.className="service-tile-content";
+    const top=document.createElement("span");top.className="service-tile-top";
+    const icon=document.createElement("span");icon.className="service-tile-icon";icon.textContent=category.icon||"🤝";icon.setAttribute("aria-hidden","true");
+    const check=document.createElement("span");check.className="service-tile-check";check.setAttribute("aria-hidden","true");check.textContent="✓";
+    top.append(icon,check);
+    const title=document.createElement("span");title.className="service-tile-name";title.textContent=category[locale];
+    content.append(top,title);tile.append(input,content);holder.append(tile);
+    input.addEventListener("change",()=>{updateServiceCount();el("serviceNotice").textContent="";});
+  }
+  updateServiceCount();
+}
+function showSavedServices(){
+  if(!el("cardAlias"))return;
+  el("cardAlias").textContent=me.alias||("Demo "+me.id);
+  el("cardDetails").textContent=[el("city").selectedOptions[0]?.textContent,servicesCopy[locale][me.available?"available":"unavailable"]].filter(Boolean).join(" · ");
+}
 const themeController = initTheme();
 function render() {
   repeatTarget = null;
@@ -321,18 +357,15 @@ function render() {
           '<div class="actions">' + button(9) + button(10) + button(11)) +
       "</div></article>";
   else
-    html += (me.pilot_role === "helper" ? '<article id="my-card"><h2>' +
-      {fi:"Auttajakorttini",en:"My helper card",ru:"Моя карточка исполнителя"}[locale] +
-      '</h2><strong id="cardAlias"></strong><p id="cardDetails"></p></article>' : "") +
-      '<article id="providerProfile"' + (me.pilot_role === 'customer' ? ' hidden' : '') + '><h2>' +
-      t(12) +
-      "</h2>" +
+    html += '<article id="providerProfile"' + (me.pilot_role === 'customer' ? ' hidden' : '') + '><h2>' +
+      servicesCopy[locale].profile +
+      '</h2><div class="helper-card-header">'+uiIcon("person")+'<div><strong id="cardAlias"></strong><p id="cardDetails"></p></div></div>' +
       '<label><span id="municipalityLabel"></span><select id="municipality" required></select></label>' +
       field(
         13,
         '<select id="city" required></select>',
       ) +
-      field(14, '<select id="category"></select>') +
+      '<fieldset class="service-fieldset"><legend>'+servicesCopy[locale].title+'</legend><p class="service-hint">'+servicesCopy[locale].hint+'</p><div id="serviceChoices" class="service-choices"></div><p id="serviceCount" aria-live="polite"></p><button id="saveServices" data-action="16" type="button">'+servicesCopy[locale].save+'</button><p id="serviceNotice" role="status"></p></fieldset>' +
       '<fieldset><legend>' + {fi:"Puhutut kielet",ru:"Языки общения",en:"Spoken languages"}[locale] +
       '</legend><div id="spokenLanguages" class="actions"></div></fieldset>' +
       field(15, '<input id="available" type="checkbox">') +
@@ -389,7 +422,7 @@ function render() {
       (pilotRole ? '<a href="/cdn-cgi/access/logout">' + t(21) + "</a>" : button(21));
   el("app").innerHTML = html;
   if (me) {
-    if (me.pilot_role === "helper") el("customerOrders").after(el("my-card"), el("providerProfile"));
+    if (me.pilot_role === "helper") el("customerOrders").after(el("providerProfile"));
     el("orderDate").value = helsinkiDate(Date.now() + 86400000);
     for (const id of ["orderMunicipality","orderCity","orderCategory","orderDate","orderStart","orderEnd","fold"]) {
       el(id).addEventListener("change", () => el("matches").replaceChildren());
@@ -420,9 +453,7 @@ function render() {
         el("status").textContent = t(23) + " " + err.message;
       }
     };
-    for (const c of cats.filter((c) => !c.restricted))
-      el("category").add(new Option(c.icon + " " + c[locale], c.id));
-    el("category").value = me.category || 3;
+    showServiceChoices();
     setLocationSelects({
       municipality: el("municipality"),
       city: el("city"),
@@ -432,11 +463,7 @@ function render() {
       required: true,
       selectedCity: me.city,
     });
-    if (el("cardAlias")) {
-      el("cardAlias").textContent = me.alias || ("Demo " + me.id);
-      el("cardDetails").textContent = [el("city").selectedOptions[0]?.textContent,
-        el("category").selectedOptions[0]?.textContent].filter(Boolean).join(" · ");
-    }
+    showSavedServices();
     showLanguageChoices(el("spokenLanguages"), locale, JSON.parse(me.languages || "[]"));
     for (const category of cats.filter(c => !c.restricted)) {
       el("orderCategory").add(new Option(category.icon + " " + category[locale], category.id));
@@ -912,15 +939,27 @@ el("app").onclick = async (e) => {
         password: val("pwd"),
       });
     if (i === 7) await refresh();
-    if (i === 16)
-      await api("profile", {
-        alias: "Demo " + me.id,
-        city: val("city"),
-        category: Number(val("category")),
-        available: el("available").checked,
-        languages: readLanguageChoices(el("spokenLanguages")),
-        schedule: draft,
-      });
+    if (i === 16) {
+      const services=selectedServices(),notice=el("serviceNotice"),target=e.target;
+      if(!services.length){notice.textContent=servicesCopy[locale].empty;return;}
+      target.disabled=true;
+      try {
+        await api("profile", {
+          alias: "Demo " + me.id,
+          city: val("city"),
+          services,
+          available: el("available").checked,
+          languages: readLanguageChoices(el("spokenLanguages")),
+          schedule: draft,
+        });
+        me=await api("me");
+        showSavedServices();
+        notice.textContent=servicesCopy[locale].saved;
+        await orders();
+      } catch(error) {notice.textContent=servicesCopy[locale].error;}
+      finally{target.disabled=false;updateServiceCount();}
+      return;
+    }
     const sendRepeat = e.target.dataset.sendRepeat && repeatTarget;
     if (e.target.dataset.nextDay) {
       const date = el("orderDate");
