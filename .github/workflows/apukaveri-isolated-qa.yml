@@ -16,7 +16,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Verify all SQLite migrations and existing-data upgrade
+      - name: Verify all SQLite migrations
         run: |
           node --input-type=module <<'JS'
           import { DatabaseSync } from 'node:sqlite';
@@ -35,4 +35,17 @@ jobs:
           console.log('30/30 clean migrations; integrity and foreign keys OK');
           JS
       - name: Existing tests
+        run: node --test tests/*.test.mjs
+  published-baseline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 'c5757a2e3b072b03839575c95e445cdf8019fdaf'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Compare existing tests against published source
+        working-directory: apukaveri
         run: node --test tests/*.test.mjs
