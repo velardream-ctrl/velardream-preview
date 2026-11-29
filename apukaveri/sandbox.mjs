@@ -230,6 +230,7 @@ function render() {
     (me.pilot_role !== "helper" ? '<a href="#customerOrders">' + findHelp + '</a>' : "") +
     (me.pilot_role !== "customer" ? '<a href="#providerProfile">' + offerHelp + '</a>' : "") +
     '</div>';
+  if (me?.pilot_role === "helper") html += '<p id="offerNotice" role="status" hidden></p><button type="button" id="enablePush">' + pushCopy[locale][0] + '</button>';
   if (!me && pilotRole) {
     const title = pilotRegistration[locale][pilotRole === "helper" ? 1 : 0];
     html += '<article><h2>' + title + '</h2>' + registrationTerms() +
@@ -410,11 +411,22 @@ const ratingCopy = {
   ru: ["Оцените помощника", "Отправить оценку", "Оценка", "Пока без оценок"],
   en: ["Rate helper", "Submit rating", "Rating", "No ratings yet"],
 };
+const pushCopy = {
+  ru:["Включить уведомления на телефоне","Уведомления включены","На iPhone добавьте сайт на экран «Домой» и откройте его с иконки.","Разрешите уведомления в настройках устройства.","Новые заявки"],
+  fi:["Ota ilmoitukset käyttöön","Ilmoitukset käytössä","Lisää sivusto iPhonen Koti-valikkoon ja avaa se kuvakkeesta.","Salli ilmoitukset laitteen asetuksissa.","Uudet pyynnöt"],
+  en:["Enable phone notifications","Notifications enabled","On iPhone, add this site to your Home Screen and open its icon.","Allow notifications in device settings.","New requests"]
+};
 async function refreshUnread() {
   const badge = el("unread");
   if (!badge) return;
   const inbox = await api("inbox");
   if (!badge.isConnected) return;
+  const notice = el("offerNotice");
+  if (notice) {
+    notice.hidden = !inbox.unread;
+    const message = pushCopy[locale][4] + " · " + inbox.unread;
+    if (notice.textContent !== message) notice.textContent = message;
+  }
   const earnings = (inbox.earnings ?? []).slice(0, 3).map(({order_id, cents}) =>
     walletCopy[locale][6][2] + " #" + order_id + " · " +
     new Intl.NumberFormat(locale, {style: "currency", currency: "EUR"}).format(cents / 100));
@@ -654,6 +666,22 @@ el("app").onclick = async (e) => {
   const i = Number(e.target.dataset.action),
     val = (id) => el(id).value;
   try {
+    if (e.target.id === "enablePush") {
+      const button = e.target;
+      if (!("serviceWorker" in navigator && "PushManager" in window && "Notification" in window)) {
+        el("status").textContent = button.textContent = pushCopy[locale][2]; return;
+      }
+      if (await Notification.requestPermission() !== "granted") {
+        el("status").textContent = button.textContent = pushCopy[locale][3]; return;
+      }
+      await navigator.serviceWorker.register("/pilot-push.js");
+      const registration = await navigator.serviceWorker.ready;
+      const {key} = await api("push/key");
+      const sub = await registration.pushManager.getSubscription() || await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});
+      await api("push/subscribe",{endpoint:sub.endpoint});
+      button.textContent = pushCopy[locale][1];
+      return;
+    }
     if (e.target.dataset.wallet) {
       const amount = el("walletAmount");
       if (!amount.reportValidity() || !amount.value) return;
