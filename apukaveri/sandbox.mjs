@@ -161,6 +161,8 @@ async function api(name, data) {
       ru: "У вас уже есть заявка на эту услугу или к этому исполнителю на пересекающееся время. Выберите другое время либо другую услугу и другого исполнителя.",
       en: "You already have an order for this service or this helper at an overlapping time. Choose another time, or a different service and helper.",
     }[locale]), { code: detail.error, orderId: detail.order_id });
+    if (["order_locked","order_changed","invalid_time"].includes(detail?.error))
+      throw Object.assign(Error(detail.error),{code:detail.error});
     if (detail?.error === "helper_unavailable") throw Object.assign(Error({
       fi: "Tekijä ei ole vapaa koko valituksi ajaksi.",
       ru: "Исполнитель недоступен на весь выбранный период.",
@@ -215,6 +217,45 @@ const consentCopy = {
  fi:{new:"Uusi tarjous",waiting:"Odottaa auttajan vastausta",search:"Etsitään auttajaa",review:"Vastaus saatu – hyväksy auttaja",held:"Odottaa asiakkaan hyväksyntää",declined:"Auttaja kieltäytyi",accept:"Hyväksy tilaus",respond:"Vastaa pyyntöön",decline:"Kieltäydy",approve:"Hyväksy auttaja",reject:"Hylkää ja jatka hakua",reopen:"Lähetä kaikille sopiville auttajille",choose:"Valitse toinen auttaja",pendingHint:"Et ole vielä sitoutunut työhön.",heldHint:"Pyyntö on varattu sinulle väliaikaisesti. Odota asiakkaan hyväksyntää.",buyerHint:"Maksu on mahdollinen vasta molempien suostumuksen jälkeen.",accepted:"Tilaus hyväksytty",sent:"Vastaus lähetetty. Odota hyväksyntää.",incoming:"Uudet tarjoukset",pending:"Odottaa päätöstä",active:"Hyväksytyt tilaukset",history:"Tilaushistoria",payment:"Odottaa maksun varausta",ready:"Tilaus sovittu",declinedNotice:"Kieltäytyminen tallennettu",updated:"Päätös tallennettu",empty:"Ei tilauksia tässä osiossa.",error:"Pyyntö muuttui. Lista päivitetty."},
  en:{new:"New offer",waiting:"Waiting for helper response",search:"Finding a helper",review:"Response received – approve helper",held:"Waiting for customer approval",declined:"Helper declined",accept:"Accept order",respond:"Respond to request",decline:"Decline",approve:"Approve helper",reject:"Reject and continue search",reopen:"Send to all matching helpers",choose:"Choose another helper",pendingHint:"You have not committed to the job yet.",heldHint:"Temporarily reserved for you. Wait for customer approval.",buyerHint:"Payment becomes available after both parties agree.",accepted:"Order accepted",sent:"Response sent. Wait for approval.",incoming:"New offers",pending:"Awaiting decision",active:"Accepted orders",history:"Order history",payment:"Awaiting payment reservation",ready:"Order agreed",declinedNotice:"Decline saved",updated:"Decision saved",empty:"No orders in this section yet.",error:"Request changed. List refreshed."}
 };
+const editCopy = {
+ ru:{edit:"Изменить дату и время",repeat:"Изменить время и опубликовать снова",remove:"Удалить заявку",confirm:"Удалить эту непринятую заявку? Она исчезнет из вашего списка.",startDate:"Дата начала",startTime:"Время начала",endDate:"Дата окончания",endTime:"Время окончания",foldStart:"Начало: второе время при переводе часов",foldEnd:"Окончание: второе время при переводе часов",open:"Разослать всем подходящим исполнителям вместо выбранного",save:"Сохранить и уведомить исполнителей",publish:"Опубликовать новую заявку",back:"Не изменять",saved:"Время изменено. Заявка обновлена.",published:"Новая заявка опубликована",removed:"Заявка удалена",invalid:"Выберите корректные дату и время в будущем (не более 24 часов).",locked:"Заявка уже изменилась, принята или зарезервирована. Обновите список.",hint:"Стоимость и вид услуги сохраняются. Исполнители получат новое время.",repeatHint:"Отменённый заказ останется в истории. Будет создана новая заявка."},
+ fi:{edit:"Muuta päivää ja aikaa",repeat:"Muuta aikaa ja julkaise uudelleen",remove:"Poista pyyntö",confirm:"Poistetaanko tämä hyväksymätön pyyntö listaltasi?",startDate:"Alkamispäivä",startTime:"Alkamisaika",endDate:"Päättymispäivä",endTime:"Päättymisaika",foldStart:"Alku: myöhempi aika kellonsiirrossa",foldEnd:"Loppu: myöhempi aika kellonsiirrossa",open:"Lähetä kaikille sopiville auttajille valitun sijasta",save:"Tallenna ja ilmoita auttajille",publish:"Julkaise uusi pyyntö",back:"Älä muuta",saved:"Aika muutettu. Pyyntö päivitetty.",published:"Uusi pyyntö julkaistu",removed:"Pyyntö poistettu",invalid:"Valitse kelvollinen tuleva aika (enintään 24 tuntia).",locked:"Pyyntö muuttui, hyväksyttiin tai varattiin. Päivitä lista.",hint:"Hinta ja palvelu säilyvät. Auttajat saavat uuden ajan.",repeatHint:"Peruttu tilaus säilyy historiassa. Luodaan uusi pyyntö."},
+ en:{edit:"Change date and time",repeat:"Change time and republish",remove:"Delete request",confirm:"Delete this unaccepted request from your list?",startDate:"Start date",startTime:"Start time",endDate:"End date",endTime:"End time",foldStart:"Start: later time during clock change",foldEnd:"End: later time during clock change",open:"Send to all matching helpers instead of the selected helper",save:"Save and notify helpers",publish:"Publish new request",back:"Keep unchanged",saved:"Time changed. Request updated.",published:"New request published",removed:"Request deleted",invalid:"Choose a valid future time (up to 24 hours).",locked:"The request changed, was accepted or reserved. Refresh the list.",hint:"Price and service stay the same. Helpers receive the new time.",repeatHint:"The cancelled order stays in history. A new request is created."}
+};
+function orderTimeEditor(row) {
+  const copy=editCopy[locale], panel=document.createElement("div");
+  panel.className="order-time-editor";panel.hidden=true;
+  panel.dataset.revision=row.revision??0;
+  const clock=new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Helsinki",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
+  const originalDate=helsinkiDate(row.start);
+  const date=row.start>Date.now()?originalDate:helsinkiDate(Date.now()+86400000);
+  const endDate=helsinkiDate(row.end);
+  const adjustedEndDate=row.start>Date.now()?endDate:helsinkiDate(Date.now()+86400000+(endDate===originalDate?0:86400000));
+  const hint=document.createElement("p");hint.textContent=copy[row.cancelled?"repeatHint":"hint"];panel.append(hint);
+  const fields=document.createElement("div");fields.className="order-time-fields";
+  const field=(key,type,value,parent=fields)=>{
+    const label=document.createElement("label"),input=document.createElement("input");
+    label.textContent=copy[key];input.type=type;input.dataset.editField=key;
+    if(type==="checkbox")input.checked=value;else{input.value=value;input.required=true;}
+    label.append(input);parent.append(label);
+  };
+  field("startDate","date",date);field("startTime","time",clock.format(row.start));
+  field("endDate","date",adjustedEndDate);field("endTime","time",clock.format(row.end));
+  panel.append(fields);
+  const advanced=document.createElement("details"),summary=document.createElement("summary");summary.textContent=workflow[locale][5];
+  advanced.append(summary);
+  field("foldStart","checkbox",resolveHelsinki(originalDate,clock.format(row.start),false)!==row.start,advanced);
+  field("foldEnd","checkbox",resolveHelsinki(endDate,clock.format(row.end),false)!==row.end,advanced);
+  panel.append(advanced);
+  if(row.target)field("open","checkbox",!!row.target_declined,panel);
+  const notice=document.createElement("p");notice.className="edit-notice";notice.setAttribute("role","status");panel.append(notice);
+  const actions=document.createElement("div");actions.className="decision-actions";
+  for(const [key,label] of [["saveTime",copy[row.cancelled?"publish":"save"]],["closeTime",copy.back]]){
+    const btn=document.createElement("button");btn.type="button";btn.dataset[key]=row.id;btn.textContent=label;
+    if(key==="closeTime")btn.className="secondary-action";actions.append(btn);
+  }
+  panel.append(actions);return panel;
+}
 const conflictCopy = {
   fi: {started:"Tilauksen alkamisaika on jo ohitettu.", booked:"Sinulla on jo toinen varaus tälle ajalle.", schedule:"Tilaus ei sovi työaikaasi.", customer_occupied:"Asiakkaalla on jo sama palvelu varattuna tälle ajalle tai toinen tilaus samalle auttajalle."},
   en: {started:"The start time has passed.", booked:"You already have a booking at this time.", schedule:"This order is outside your working hours.", customer_occupied:"The customer already has this service or another order with the same helper at this time."},
@@ -626,7 +667,7 @@ async function orders(onlyIfChanged=false) {
       li.append(hint);
     }
     const copy = repeatCopy[locale];
-    if (buyer && !row.cancelled && (completed || expired)) {
+    if (buyer && !row.cancelled && completed) {
       const expired = !row.provider && row.start <= Date.now();
       if (!completed) {
         const status = document.createElement("p");
@@ -667,7 +708,7 @@ async function orders(onlyIfChanged=false) {
     const decisionActions=document.createElement("div"); decisionActions.className="decision-actions";
     if (openOffer && row.can_claim) {
       hint(consent.pendingHint);
-      decisionActions.append(action(consent[row.target?"accept":"respond"],{claim:row.id}),action(consent.decline,{decline:row.id},true));
+      decisionActions.append(action(consent[row.target?"accept":"respond"],{claim:row.id,revision:row.revision??0}),action(consent.decline,{decline:row.id,revision:row.revision??0},true));
     } else if (pendingCandidate) {
       hint(consent[buyer?"buyerHint":"heldHint"]);
       if (buyer) {
@@ -676,7 +717,7 @@ async function orders(onlyIfChanged=false) {
         const rating=document.createElement("p"); rating.textContent=row.candidate_rating==null?ratingCopy[locale][3]:"★ "+Number(row.candidate_rating).toFixed(1);
         profile.append(name,rating); li.append(profile);
         decisionActions.append(action(consent.approve,{decision:"approve",order:row.id,candidate:row.candidate}),action(consent.reject,{decision:"reject",order:row.id,candidate:row.candidate},true));
-      } else decisionActions.append(action(consent.decline,{decline:row.id},true));
+      } else decisionActions.append(action(consent.decline,{decline:row.id,revision:row.revision??0},true));
     } else if (buyer && row.target_declined && !row.cancelled && !expired && !row.provider) {
       decisionActions.append(action(consent.choose,{chooseHelper:row.id}),action(consent.reopen,{reopen:row.id},true));
     } else if (buyer && !row.provider && !row.cancelled && !expired) hint(consent.buyerHint);
@@ -773,6 +814,13 @@ async function orders(onlyIfChanged=false) {
         li.append(btn);
       }
     }
+    if (row.can_edit || row.can_repeat || row.can_delete) {
+      const management=document.createElement("div");management.className="decision-actions order-management";
+      if(row.can_edit||row.can_repeat) management.append(action(editCopy[locale][row.can_repeat?"repeat":"edit"],{editTime:row.id}));
+      if(row.can_delete)management.append(action(editCopy[locale].remove,{deleteOrder:row.id,revision:row.revision??0},true));
+      li.append(management);
+      if(row.can_edit||row.can_repeat)li.append(orderTimeEditor(row));
+    }
     li.append(detail);
     const group=row.cancelled||completed||expired?"history":row.provider?"active":openOffer?"incoming":"pending";
     (sections[group]||sections.pending).append(li);
@@ -843,6 +891,38 @@ el("app").onclick = async (e) => {
       const id = Number(e.target.dataset.rateOrder);
       await api("rating", { id, stars: Number(val("stars-" + id)) });
     }
+    if(e.target.dataset.editTime || e.target.dataset.closeTime){
+      const panel=e.target.closest(".order-card").querySelector(".order-time-editor");
+      panel.hidden=!!e.target.dataset.closeTime;
+      if(!panel.hidden)panel.querySelector("input").focus();
+      return;
+    }
+    if(e.target.dataset.saveTime){
+      const target=e.target,panel=target.closest(".order-time-editor"),copy=editCopy[locale];
+      const field=key=>panel.querySelector('[data-edit-field="'+key+'"]');
+      const start=resolveHelsinki(field("startDate").value,field("startTime").value,field("foldStart").checked);
+      const end=resolveHelsinki(field("endDate").value,field("endTime").value,field("foldEnd").checked);
+      const notice=panel.querySelector(".edit-notice");
+      if(!start||!end||start<=Date.now()||end<=start||end-start>86400000||end>Date.now()+366*86400000){notice.textContent=copy.invalid;return;}
+      target.disabled=true;
+      try{
+        const result=await api("orders/reschedule",{id:Number(target.dataset.saveTime),revision:Number(panel.dataset.revision),start,end,open:!!field("open")?.checked});
+        panel.hidden=true;await orders();
+        const status=el("sentNotice");status.textContent=copy[result.repeated?"published":"saved"]+" #"+result.id;status.hidden=false;
+      }catch(err){notice.textContent=err.code==="customer_occupied"||err.code==="helper_unavailable"?err.message:err.code==="invalid_time"?copy.invalid:copy.locked;}
+      finally{target.disabled=false;}
+      return;
+    }
+    if(e.target.dataset.deleteOrder){
+      if(!window.confirm(editCopy[locale].confirm))return;
+      const target=e.target;target.disabled=true;
+      try{
+        await api("orders/delete",{id:Number(target.dataset.deleteOrder),revision:Number(target.dataset.revision)});
+        await orders();const status=el("sentNotice");status.textContent=editCopy[locale].removed;status.hidden=false;
+      }catch(err){await orders();const status=el("sentNotice");status.textContent=editCopy[locale].locked;status.hidden=false;}
+      finally{target.disabled=false;}
+      return;
+    }
     if (e.target.dataset.cancel)
       await api("cancel", { id: Number(e.target.dataset.cancel) });
     if (e.target.dataset.view)
@@ -886,7 +966,7 @@ el("app").onclick = async (e) => {
     if (e.target.dataset.decline || e.target.dataset.decision || e.target.dataset.reopen) {
       const data=e.target.dataset, button=e.target;button.disabled=true;
       try {
-        if(data.decline) await api("offers/decline",{id:Number(data.decline)});
+        if(data.decline) await api("offers/decline",{id:Number(data.decline),revision:Number(data.revision??0)});
         else if(data.decision) await api("offers/decision",{id:Number(data.order),candidate:Number(data.candidate),decision:data.decision});
         else await api("offers/reopen",{id:Number(data.reopen),target:data.target?Number(data.target):null});
         await orders();const notice=el("sentNotice");notice.textContent=consentCopy[locale][data.decline?"declinedNotice":"updated"];notice.hidden=false;
@@ -900,7 +980,7 @@ el("app").onclick = async (e) => {
       const target = e.target;
       target.disabled = true;
       try {
-        const result=await api("claim", { id });
+        const result=await api("claim", { id, revision:Number(target.dataset.revision??0) });
         await orders();
         const notice = el("sentNotice");
         notice.textContent = consentCopy[locale][result.status==="awaiting_approval"?"sent":"accepted"] + " № " + id;
@@ -1105,7 +1185,10 @@ if (location.protocol !== "https:" && "serviceWorker" in navigator)
   navigator.serviceWorker.register("./sw.js").catch(() => {});
 
 function pollUnread() {
-  if (me && !document.hidden) orders(true).catch(()=>{});
+  if (me && !document.hidden) {
+    if(document.querySelector(".order-time-editor:not([hidden])")) Promise.allSettled([refreshWallet(),refreshUnread()]);
+    else orders(true).catch(()=>{});
+  }
 }
 document.addEventListener("visibilitychange", pollUnread);
 setInterval(pollUnread, 5000);
