@@ -1,7 +1,7 @@
 import {validSpecialty,profileMatches} from "../service-categories.mjs";
 import {disputeApi} from "./disputes.mjs";
 import { orderChat } from "./order-chat.mjs";
-import { signingKey, validEndpoint, notifyOffers, notifyUser } from "./pilot-push.mjs";
+import { signingKey, validEndpoint, notifyOffers, notifyUser, notifyBusinessAdmins } from "./pilot-push.mjs";
 import { testWallet } from "./test-wallet.mjs";
 import { termsVersion, privacyVersion, registrationCopy } from "../registration-terms.mjs";
 import { validLanguages } from "../profile-languages.mjs";
@@ -374,6 +374,10 @@ export default {
         if(!user.owner&&!staff)return json({},403);
         return json((await sql("SELECT a.id,a.pilot_role,a.verified,a.staff_role,a.account_state,a.moderation_reason,a.moderation_at,(SELECT related_id FROM same_person_accounts WHERE account_id=a.id) linked_account,p.alias,p.city,p.available,(SELECT COUNT(*) FROM orders o WHERE o.deleted_at IS NULL AND (o.customer=a.id OR o.provider=a.id)) orders_count,(SELECT COUNT(*) FROM orders o WHERE o.deleted_at IS NULL AND (o.customer=a.id OR o.provider=a.id) AND (EXISTS(SELECT 1 FROM order_disputes d WHERE d.order_id=o.id AND d.status='open') OR (o.cancelled=0 AND NOT EXISTS(SELECT 1 FROM events e WHERE e.order_id=o.id AND e.kind='completion_confirmed')))) active_orders FROM accounts a LEFT JOIN profiles p ON p.user=a.id WHERE a.owner=0 ORDER BY a.id DESC LIMIT 500").all()).results);
       }
+      if(path==="/api/admin/business-reviews"&&!post){
+        if(!adminMode||!user.owner)return json({},403);
+        return json((await sql("SELECT a.id,p.alias,b.business_id,b.business_name,COALESCE(b.status,'none') status,b.review_reason,b.reviewed_at FROM accounts a LEFT JOIN profiles p ON p.user=a.id LEFT JOIN helper_business b ON b.helper=a.id WHERE a.pilot_role='helper' AND a.account_state='active' ORDER BY a.id").all()).results);
+      }
       if(path==="/api/admin/helper-access"&&!post){
         if(!user.owner)return json({},403);
         const rules=(await sql("SELECT c.id,c.fi,c.en,c.ru,c.restricted,COALESCE(r.free_allowed,0) free_allowed,COALESCE(r.business_paid,0) business_paid FROM categories c LEFT JOIN service_access_rules r ON r.category=c.id ORDER BY c.id").all()).results;
@@ -395,13 +399,18 @@ export default {
           const reason=typeof b.reason==="string"?b.reason.trim():"";
           if(!Number.isSafeInteger(b.id)||!["approved","rejected","test_approved"].includes(b.status)||reason.length<3||reason.length>500)return json({},400);
           if(!await sql("SELECT 1 FROM accounts WHERE id=? AND pilot_role='helper' AND account_state='active'",b.id).first())return json({},404);
+          const expected=b.expectedStatus!==undefined;
+          if(expected&&(!["none","pending","approved","rejected","test_approved"].includes(b.expectedStatus)||!(b.expectedBusinessId===null||typeof b.expectedBusinessId==="string")||!(b.expectedBusinessName===null||typeof b.expectedBusinessName==="string")))return json({},400);
           if(b.status==="test_approved"){
             if(!env.invitationPilot)return json({},403);
-            await sql("INSERT INTO helper_business(helper,business_id,business_name,status,reviewed_by,reviewed_at,review_reason) VALUES(?,'0000000-0','Synthetic pilot permission','test_approved',?,?,?) ON CONFLICT(helper) DO UPDATE SET status=excluded.status,reviewed_by=excluded.reviewed_by,reviewed_at=excluded.reviewed_at,review_reason=excluded.review_reason",b.id,user.id,now,reason).run();
+            if(expected&&b.expectedStatus!=="none")return json({},409);
+            const result=await sql("INSERT INTO helper_business(helper,business_id,business_name,status,reviewed_by,reviewed_at,review_reason) VALUES(?,'0000000-0','Synthetic pilot permission','test_approved',?,?,?) ON CONFLICT(helper) DO NOTHING",b.id,user.id,now,reason).run();
+            if(!result.meta.changes)return json({},409);
           }else{
-            const result=await sql("UPDATE helper_business SET status=?,reviewed_by=?,reviewed_at=?,review_reason=? WHERE helper=? AND (?='rejected' OR (business_id<>'0000000-0' AND status='pending'))",b.status,user.id,now,reason,b.id,b.status).run();
+            const result=await sql("UPDATE helper_business SET status=?,reviewed_by=?,reviewed_at=?,review_reason=? WHERE helper=? AND (?='rejected' OR (business_id<>'0000000-0' AND status='pending')) AND (?=0 OR (status=? AND business_id IS ? AND business_name IS ?))",b.status,user.id,now,reason,b.id,b.status,Number(expected),b.expectedStatus??null,b.expectedBusinessId??null,b.expectedBusinessName??null).run();
             if(!result.meta.changes)return json({},409);
           }
+          if(env.queuePush)env.queuePush(notifyUser(sql,b.id,url.origin));
           return json({});
         }
         return json({},400);
@@ -525,7 +534,8 @@ export default {
         if(!/^\d{7}-\d$/.test(id)||name.length<2||name.length>160||id==="0000000-0")return json({error:"invalid_business_id"},400);
         const sum=[7,9,10,5,8,4,2].reduce((n,w,i)=>n+w*Number(id[i]),0)%11;
         if(sum===1||Number(id[8])!==(sum===0?0:11-sum))return json({error:"invalid_business_id"},400);
-        await sql("INSERT INTO helper_business(helper,business_id,business_name,status) VALUES(?,?,?,'pending') ON CONFLICT(helper) DO UPDATE SET business_id=excluded.business_id,business_name=excluded.business_name,status='pending',reviewed_by=NULL,reviewed_at=NULL,review_reason=NULL WHERE helper_business.business_id<>excluded.business_id OR helper_business.business_name<>excluded.business_name",user.id,id,name).run();
+        const submission=await sql("INSERT INTO helper_business(helper,business_id,business_name,status) VALUES(?,?,?,'pending') ON CONFLICT(helper) DO UPDATE SET business_id=excluded.business_id,business_name=excluded.business_name,status='pending',reviewed_by=NULL,reviewed_at=NULL,review_reason=NULL WHERE helper_business.business_id<>excluded.business_id OR helper_business.business_name<>excluded.business_name",user.id,id,name).run();
+        if(submission.meta.changes&&env.queuePush)env.queuePush(notifyBusinessAdmins(sql,url.origin));
         return json({});
       }
       if(path==="/api/profile/cv"&&post){
