@@ -8,7 +8,7 @@ import {adminIconResponse} from "../server/admin-icons.mjs";
 const db=database(),secret="qa-owner-secret-not-a-real-password-1234",pass="qa-staff-password-1234",env={MODE:"synthetic",DB:db,invitationPilot:true,PILOT_ADMIN_PASSWORD:secret};
 const run=(q,...a)=>db.prepare(q).bind(...a).run();
 run("INSERT INTO accounts(id,email,password,verified,pilot_role) VALUES(101,'demo-browserqa@example.invalid',?,1,'helper')",await password(pass,"qa-browser"));
-run("INSERT INTO profiles(user,alias,available,city) VALUES(101,'Browser QA',1,'Joensuu')");
+run("INSERT INTO profiles(user,alias,available,city,helper_bio,helper_experience) VALUES(101,'Browser QA',1,'Joensuu','Synthetic helper introduction for browser and API tests','Synthetic test experience')");
 const root=new URL("../server-build/",import.meta.url);
 let base;
 const server=createServer(async(req,res)=>{
