@@ -209,6 +209,11 @@ const offerCopy = {
   en: ["Available order – accept", "Unavailable", "You cannot accept this order: check your working hours, other bookings or the start time.", "Accept order", "Order accepted", "Could not accept. The order may already be taken or your time is unavailable.", "You receive"],
   ru: ["Свободный заказ — можно принять", "Заказ недоступен", "Принять заказ нельзя: проверьте рабочий график, другие бронирования или время начала.", "Принять заказ", "Заказ принят", "Не удалось принять заказ: возможно, его уже приняли или это время занято.", "Вы получите"],
 };
+const consentCopy = {
+ ru:{new:"Новое предложение",waiting:"Ожидает ответа исполнителя",search:"Ищем исполнителя",review:"Получен отклик — одобрите исполнителя",held:"Ожидает одобрения заказчика",declined:"Исполнитель отказался",accept:"Принять заказ",respond:"Откликнуться на заявку",decline:"Отказаться",approve:"Одобрить исполнителя",reject:"Отказаться и продолжить поиск",reopen:"Разослать всем подходящим исполнителям",choose:"Выбрать другого исполнителя",pendingHint:"Вы ещё не приняли обязательства.",heldHint:"Заявка временно за вами. Дождитесь одобрения заказчика.",buyerHint:"Оплата будет доступна после согласия обеих сторон.",accepted:"Заказ принят",sent:"Отклик отправлен. Ожидайте одобрения.",incoming:"Новые предложения",pending:"Ожидают решения",active:"Принятые заказы",history:"История заказов",payment:"Ожидает резервирования оплаты",ready:"Заказ согласован",declinedNotice:"Отказ сохранён",updated:"Решение сохранено",empty:"Пока нет заказов в этом разделе.",error:"Заявка изменилась. Список обновлён."},
+ fi:{new:"Uusi tarjous",waiting:"Odottaa auttajan vastausta",search:"Etsitään auttajaa",review:"Vastaus saatu – hyväksy auttaja",held:"Odottaa asiakkaan hyväksyntää",declined:"Auttaja kieltäytyi",accept:"Hyväksy tilaus",respond:"Vastaa pyyntöön",decline:"Kieltäydy",approve:"Hyväksy auttaja",reject:"Hylkää ja jatka hakua",reopen:"Lähetä kaikille sopiville auttajille",choose:"Valitse toinen auttaja",pendingHint:"Et ole vielä sitoutunut työhön.",heldHint:"Pyyntö on varattu sinulle väliaikaisesti. Odota asiakkaan hyväksyntää.",buyerHint:"Maksu on mahdollinen vasta molempien suostumuksen jälkeen.",accepted:"Tilaus hyväksytty",sent:"Vastaus lähetetty. Odota hyväksyntää.",incoming:"Uudet tarjoukset",pending:"Odottaa päätöstä",active:"Hyväksytyt tilaukset",history:"Tilaushistoria",payment:"Odottaa maksun varausta",ready:"Tilaus sovittu",declinedNotice:"Kieltäytyminen tallennettu",updated:"Päätös tallennettu",empty:"Ei tilauksia tässä osiossa.",error:"Pyyntö muuttui. Lista päivitetty."},
+ en:{new:"New offer",waiting:"Waiting for helper response",search:"Finding a helper",review:"Response received – approve helper",held:"Waiting for customer approval",declined:"Helper declined",accept:"Accept order",respond:"Respond to request",decline:"Decline",approve:"Approve helper",reject:"Reject and continue search",reopen:"Send to all matching helpers",choose:"Choose another helper",pendingHint:"You have not committed to the job yet.",heldHint:"Temporarily reserved for you. Wait for customer approval.",buyerHint:"Payment becomes available after both parties agree.",accepted:"Order accepted",sent:"Response sent. Wait for approval.",incoming:"New offers",pending:"Awaiting decision",active:"Accepted orders",history:"Order history",payment:"Awaiting payment reservation",ready:"Order agreed",declinedNotice:"Decline saved",updated:"Decision saved",empty:"No orders in this section yet.",error:"Request changed. List refreshed."}
+};
 const conflictCopy = {
   fi: {started:"Tilauksen alkamisaika on jo ohitettu.", booked:"Sinulla on jo toinen varaus tälle ajalle.", schedule:"Tilaus ei sovi työaikaasi.", customer_occupied:"Asiakkaalla on jo sama palvelu varattuna tälle ajalle tai toinen tilaus samalle auttajalle."},
   en: {started:"The start time has passed.", booked:"You already have a booking at this time.", schedule:"This order is outside your working hours.", customer_occupied:"The customer already has this service or another order with the same helper at this time."},
@@ -507,7 +512,17 @@ async function orders() {
   await Promise.all([refreshUnread(), refreshWallet()]);
   if (!ul.isConnected) return;
   ul.replaceChildren();
-  if (!rows.length) ul.textContent = me.pilot_role === "helper" ? workflow[locale][10] : t(26);
+  const consent = consentCopy[locale];
+  const helper = me.pilot_role === "helper";
+  const sections = {};
+  for (const [key,label] of [["incoming",consent.incoming],["pending",consent.pending],["active",consent.active],["history",consent.history]]) {
+    if (!helper && key==="incoming" && me.pilot_role==="customer") continue;
+    const section=document.createElement("li");
+    section.className="order-section";
+    const heading=document.createElement("h3"); heading.textContent=label;
+    const list=document.createElement("ul"); list.className="order-list";
+    section.append(heading,list); ul.append(section); sections[key]=list;
+  }
   const isCompleted = row => row.confirmations.some(c =>
     c.actor === row.customer && c.topic === "completion" && c.answer === "yes");
   const priority = row => row.can_claim ? 0 : row.cancelled || isCompleted(row) ? 3 :
@@ -521,23 +536,23 @@ async function orders() {
       row.confirmations.some(c => c.actor === row.customer && c.topic === "completion" && c.answer === "yes");
     const completion = completionCopy[locale];
     const offer = offerCopy[locale];
-    const openOffer = !buyer && !row.provider && !row.cancelled;
+    const openOffer = !buyer && !row.provider && !row.candidate && !row.cancelled;
+    const pendingCandidate = !row.provider && !!row.candidate && !row.cancelled;
+    const expired = !row.provider && row.start <= Date.now();
+    const unpaid = row.provider && row.model==="online" && row.labour+row.reimbursement>0 && !row.wallet_paid && row.card_status!=="reserved" && row.card_status!=="captured";
     const status = row.cancelled ? t(63) : disputed ? completion[4] : completed ? completion[3] :
-      openOffer ? offer[row.can_claim ? 0 : 1] : row.provider ? t(25) : t(24);
-    li.textContent =
-      "#" +
-      row.id +
-      " · " +
-      cats.find((c) => c.id === row.category)?.[locale] +
-      " · " +
-      status +
-      " · " +
-      new Intl.DateTimeFormat(locale, {
-        timeZone: "Europe/Helsinki",
-        dateStyle: "short",
-        timeStyle: "short",
-      }).format(row.start) +
-      " ";
+      expired ? repeatCopy[locale][5] : pendingCandidate ? consent[buyer?"review":"held"] :
+      row.provider ? consent[unpaid?"payment":"ready"] : buyer ? consent[row.target_declined?"declined":row.target?"waiting":"search"] : consent.new;
+    li.className="order-card";
+    const category=cats.find(c=>c.id===row.category);
+    const head=document.createElement("div"); head.className="order-head";
+    const title=document.createElement("strong"); title.textContent=(category?.icon||"🤝")+" "+(category?.[locale]||"")+" #"+row.id;
+    const state=document.createElement("span"); state.className="order-state"; state.textContent=status;
+    head.append(title,state); li.append(head);
+    const meta=document.createElement("p"); meta.className="order-meta";
+    const date=new Intl.DateTimeFormat(locale,{timeZone:"Europe/Helsinki",dateStyle:"medium",timeStyle:"short"});
+    const time=new Intl.DateTimeFormat(locale,{timeZone:"Europe/Helsinki",timeStyle:"short"});
+    meta.textContent=date.format(row.start)+" – "+time.format(row.end)+" · "+row.city; li.append(meta);
     const amount = (cents) =>
       new Intl.NumberFormat(locale, {
         style: "currency",
@@ -553,7 +568,7 @@ async function orders() {
       li.append(hint);
     }
     const copy = repeatCopy[locale];
-    if (buyer && !row.cancelled && (completed || (!row.provider && row.kind !== "listing"))) {
+    if (buyer && !row.cancelled && (completed || expired)) {
       const expired = !row.provider && row.start <= Date.now();
       if (!completed) {
         const status = document.createElement("p");
@@ -572,6 +587,7 @@ async function orders() {
     }
     const gross = row.labour + row.reimbursement;
     const amounts = document.createElement("p");
+    amounts.className="order-money";
     amounts.textContent = [
       t(45) + " · " + amount(row.labour),
       t(46) + " · " + amount(row.reimbursement),
@@ -580,27 +596,28 @@ async function orders() {
       t(65) + " · " + amount(row.wallet_paid || !needsPayment ? gross - row.fee : gross),
     ].join(" / ");
     li.append(amounts);
-    if (openOffer) {
-      const actions = document.createElement("div");
-      actions.className = "actions";
-      if (row.can_claim) {
-        const accept = document.createElement("button");
-        accept.type = "button";
-        accept.textContent = offer[3];
-        accept.dataset.claim = row.id;
-        actions.append(accept);
-        const view = document.createElement("button");
-        view.type = "button";
-        view.dataset.view = row.id;
-        view.textContent = t(57);
-        actions.append(view);
-      } else {
-        const why = document.createElement("p");
-        why.textContent = conflictCopy[locale][row.claim_block_reason] || offer[2];
-        actions.append(why);
-      }
-      li.append(actions);
-    }
+    const action = (label,data,secondary=false) => {
+      const b=document.createElement("button"); b.type="button"; b.textContent=label;
+      Object.assign(b.dataset,data); if(secondary)b.className="secondary-action"; return b;
+    };
+    const hint = value => {const p=document.createElement("p");p.className="order-hint";p.textContent=value;li.append(p);};
+    const decisionActions=document.createElement("div"); decisionActions.className="decision-actions";
+    if (openOffer && row.can_claim) {
+      hint(consent.pendingHint);
+      decisionActions.append(action(consent[row.target?"accept":"respond"],{claim:row.id}),action(consent.decline,{decline:row.id},true));
+    } else if (pendingCandidate) {
+      hint(consent[buyer?"buyerHint":"heldHint"]);
+      if (buyer) {
+        const profile=document.createElement("div"); profile.className="candidate-profile";
+        const name=document.createElement("strong"); name.textContent=row.candidate_alias||"#"+row.candidate;
+        const rating=document.createElement("p"); rating.textContent=row.candidate_rating==null?ratingCopy[locale][3]:"★ "+Number(row.candidate_rating).toFixed(1);
+        profile.append(name,rating); li.append(profile);
+        decisionActions.append(action(consent.approve,{decision:"approve",order:row.id,candidate:row.candidate}),action(consent.reject,{decision:"reject",order:row.id,candidate:row.candidate},true));
+      } else decisionActions.append(action(consent.decline,{decline:row.id},true));
+    } else if (buyer && row.target_declined && !row.cancelled && !expired && !row.provider) {
+      decisionActions.append(action(consent.choose,{chooseHelper:row.id}),action(consent.reopen,{reopen:row.id},true));
+    } else if (buyer && !row.provider && !row.cancelled && !expired) hint(consent.buyerHint);
+    if (decisionActions.children.length) li.append(decisionActions);
     if (row.card_status || (row.wallet_paid && !row.cancelled)) {
       const payment = document.createElement("p");
       const index = ["reserved", "captured", "released", "expired"].indexOf(row.card_status);
@@ -693,7 +710,11 @@ async function orders() {
         li.append(btn);
       }
     }
-    ul.append(li);
+    const group=row.cancelled||completed||expired?"history":row.provider?"active":openOffer?"incoming":"pending";
+    (sections[group]||sections.pending).append(li);
+  }
+  for (const list of Object.values(sections)) if(!list.children.length) {
+    const item=document.createElement("li"); item.className="order-empty"; item.textContent=consent.empty; list.append(item);
   }
 }
 async function refresh() {
@@ -786,15 +807,39 @@ el("app").onclick = async (e) => {
         answer: k === 44 ? "dispute" : "yes",
       });
     }
+    if (e.target.dataset.chooseHelper) {
+      const id=Number(e.target.dataset.chooseHelper);
+      const row=(await api("orders")).find(o=>o.id===id);
+      if(!row)return;
+      const matches=await api("search",{city:row.city,category:row.category,start:row.start,end:row.end});
+      const parent=e.target.closest(".decision-actions");
+      for(const m of matches.filter(m=>m.user!==row.target)) {
+        const b=document.createElement("button");b.type="button";b.textContent=m.alias; b.dataset.reopen=id;b.dataset.target=m.user;parent.append(b);
+      }
+      e.target.disabled=true;
+      return;
+    }
+    if (e.target.dataset.decline || e.target.dataset.decision || e.target.dataset.reopen) {
+      const data=e.target.dataset, button=e.target;button.disabled=true;
+      try {
+        if(data.decline) await api("offers/decline",{id:Number(data.decline)});
+        else if(data.decision) await api("offers/decision",{id:Number(data.order),candidate:Number(data.candidate),decision:data.decision});
+        else await api("offers/reopen",{id:Number(data.reopen),target:data.target?Number(data.target):null});
+        await orders();const notice=el("sentNotice");notice.textContent=consentCopy[locale][data.decline?"declinedNotice":"updated"];notice.hidden=false;
+      } catch(error) {
+        await orders();const notice=el("sentNotice");notice.textContent=consentCopy[locale].error;notice.hidden=false;
+      } finally {button.disabled=false;}
+      return;
+    }
     if (e.target.dataset.claim) {
       const id = Number(e.target.dataset.claim);
       const target = e.target;
       target.disabled = true;
       try {
-        await api("claim", { id });
+        const result=await api("claim", { id });
         await orders();
         const notice = el("sentNotice");
-        notice.textContent = offerCopy[locale][4] + " № " + id;
+        notice.textContent = consentCopy[locale][result.status==="awaiting_approval"?"sent":"accepted"] + " № " + id;
         notice.hidden = false;
       } catch (err) {
         await orders();
@@ -984,7 +1029,7 @@ if (location.protocol !== "https:" && "serviceWorker" in navigator)
   navigator.serviceWorker.register("./sw.js").catch(() => {});
 
 function pollUnread() {
-  if (me && !document.hidden) Promise.allSettled([refreshUnread(), refreshWallet()]);
+  if (me && !document.hidden && !el("orders")?.contains(document.activeElement)) orders().catch(()=>{});
 }
 document.addEventListener("visibilitychange", pollUnread);
-setInterval(pollUnread, 30000);
+setInterval(pollUnread, 5000);
