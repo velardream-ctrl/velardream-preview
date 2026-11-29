@@ -84,6 +84,7 @@ if (import.meta.main) {
     "/sandbox.html": "sandbox.html",
     "/registration-terms.mjs": "registration-terms.mjs",
     "/sandbox.mjs": "sandbox.mjs",
+    "/theme.mjs": "theme.mjs",
     "/admin": "admin.html",
     "/owner.mjs": "owner.mjs",
     "/service-categories.mjs": "service-categories.mjs",
