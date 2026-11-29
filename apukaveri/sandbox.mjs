@@ -1,5 +1,5 @@
 import {specialtyAxes,validSpecialty,specialtyLabel} from "./service-categories.mjs";
-import { createOrderChat } from "./order-chat-ui.mjs";
+import { createOrderChat, disputeStage } from "./order-chat-ui.mjs";
 import { initTheme } from "./theme.mjs";
 import { termsVersion, privacyVersion, registrationCopy } from "./registration-terms.mjs";
 import { showLanguageChoices, readLanguageChoices } from "./profile-languages.mjs";
@@ -694,7 +694,7 @@ function allowedScreen(key,role){
 }
 function screenFromLocation(){return allowedScreen(location.hash.slice(1),me?.pilot_role);}
 function updateHomeCounts(){
-  const dispute=el("homeDisputeNotice");if(dispute){dispute.hidden=!homeCounts.disputes;dispute.textContent="⚖ "+orderWords[locale].dispute+" · "+(homeCounts.disputeAttention?orderWords[locale].yourReply:orderWords[locale].view)+" · "+(homeCounts.disputes||0);}
+  const dispute=el("homeDisputeNotice");if(dispute){dispute.hidden=!homeCounts.disputes;const activeDisputes=lastOrderRows.filter(isDisputed);const stages=activeDisputes.map(r=>disputeStage(r,me?.id,locale));const unique=[...new Set(stages.map(s=>s.title))];dispute.textContent="⚖ "+(unique.length===1?unique[0]:orderWords[locale].disputes)+(stages.length>1?" · "+stages.length:"");}
   for(const [key,count] of Object.entries({...homeCounts,unread:chatUnread})){
     const item=el("homeCount-"+key);if(item)item.textContent=String(count);
   }
@@ -1166,7 +1166,7 @@ async function orders(onlyIfChanged=false) {
   for (const row of rows) {
     const li = document.createElement("li");
     const buyer = row.customer === me.id;if(!buyer&&!row.provider&&row.start<=Date.now())continue;
-    const disputed=isDisputed(row),attention=disputeAttention(row,me.id);
+    const disputed=isDisputed(row),attention=disputeAttention(row,me.id),stage=disputed||row.dispute_status==="resolved"?disputeStage(row,me.id,locale):null;
     const completed = !disputed &&
       row.confirmations.some(c => c.actor === row.customer && c.topic === "completion" && c.answer === "yes");
     const completion = completionCopy[locale];
@@ -1176,7 +1176,7 @@ async function orders(onlyIfChanged=false) {
     const expired = !row.provider && row.start <= Date.now();
     const unpaid = row.provider && row.model==="online" && row.labour+row.reimbursement>0 && !row.wallet_paid && row.card_status!=="reserved" && row.card_status!=="captured";
     const disputeStatus={ru:"Спор рассмотрен",fi:"Riita ratkaistu",en:"Dispute resolved"}[locale];
-    const status=disputed?(attention==="other"?words[buyer?"waiting":"customer"]:words[attention]):row.dispute_total!=null||row.dispute_status==="resolved"?words.resolved:row.cancelled?t(63):completed?completion[3]:expired?words.expired:pendingCandidate?words[buyer?"approve":"customer"]:row.provider?unpaid?words[buyer?"pay":"waitPay"]:row.end<=Date.now()?words[buyer?"confirm":"waitConfirm"]:row.start<=Date.now()?words.during:words.agreed:buyer?row.target_declined?words.declined:row.target?words.waiting:consent.search:consent.new;
+    const status=stage?stage.title:row.dispute_total!=null?words.resolved:row.cancelled?t(63):completed?completion[3]:expired?words.expired:pendingCandidate?words[buyer?"approve":"customer"]:row.provider?unpaid?words[buyer?"pay":"waitPay"]:row.end<=Date.now()?words[buyer?"confirm":"waitConfirm"]:row.start<=Date.now()?words.during:words.agreed:buyer?row.target_declined?words.declined:row.target?words.waiting:consent.search:consent.new;
     li.className="order-card";if(disputed)li.dataset.disputeTone=attention==="admin"?"admin":["yourReply","yourCounter"].includes(attention)?"action":"negotiation";
     const category=cats.find(c=>c.id===row.category);
     const head=document.createElement("div"); head.className="order-head";
@@ -1184,7 +1184,7 @@ async function orders(onlyIfChanged=false) {
     const state=document.createElement("span"); state.className="order-state"; state.textContent=openOffer&&!expired?displayCopy[locale].new:status;
     if(openOffer&&!expired)state.classList.add("new-state");
     head.append(title,state); li.append(head);
-    if(disputed){const banner=document.createElement("div");banner.className="dispute-banner";const h=document.createElement("strong");h.textContent="⚖ "+words.dispute+(row.dispute_round?" · "+words.round+" "+row.dispute_round+"/3":"");const p=document.createElement("p");p.textContent=status;banner.append(h,p);if(row.dispute_offer_cents!=null){const sum=document.createElement("strong");sum.textContent=words.refund+": "+new Intl.NumberFormat(locale,{style:"currency",currency:"EUR"}).format(row.dispute_offer_cents/100);banner.append(sum);}const lock=document.createElement("p");lock.textContent=words.frozen;banner.append(lock);li.append(banner);}
+    if(disputed){const banner=document.createElement("div");banner.className="dispute-banner";const h=document.createElement("strong");h.textContent="⚖ "+words.dispute+(row.dispute_round?" · "+words.round+" "+row.dispute_round+"/3":"");const p=document.createElement("p");p.textContent=status;banner.append(h,p);if(row.dispute_offer_cents!=null){const sum=document.createElement("strong");sum.textContent=words.refund+": "+new Intl.NumberFormat(locale,{style:"currency",currency:"EUR"}).format(row.dispute_offer_cents/100);banner.append(sum);}const lock=document.createElement("p");lock.textContent=stage.hint;banner.append(lock);li.append(banner);}
     if(row.specialty){const p=document.createElement("p");p.className="order-hint";p.textContent=specialtyLabel(row.specialty,locale);li.append(p);}
     const meta=document.createElement("div"); meta.className="order-meta";
     const date=new Intl.DateTimeFormat(locale,{timeZone:"Europe/Helsinki",dateStyle:"long"});
@@ -1370,7 +1370,7 @@ async function orders(onlyIfChanged=false) {
     if(row.provider&&(buyer||row.provider===me.id)){
       const chatActions=document.createElement("div");chatActions.className="decision-actions order-management";
       const labels=chatUI.labels();
-      chatActions.append(action(disputed?"⚖ "+words[["yourReply","yourCounter"].includes(attention)?"reply":"view"]:"💬 "+labels.open,{chatOrder:row.id}));
+      chatActions.append(action(stage?"⚖ "+stage.button:"💬 "+labels.open,{chatOrder:row.id}));
       if(!row.cancelled&&!disputed&&!row.confirmations.length&&row.start>Date.now()){
         chatActions.append(action(labels.move,{chatOrder:row.id,chatKind:"move"}),action(labels.cancel,{chatOrder:row.id,chatKind:"cancel"},true));
       }
