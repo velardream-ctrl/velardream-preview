@@ -51,6 +51,9 @@ if (server) {
   const marker='<meta name="apukaveri-release" content="dev">';
   if(!html.includes(marker))throw Error("Missing application release marker");
   await writeFile(new URL("sandbox.html",output),html.replace(marker,'<meta name="apukaveri-release" content="'+version+'">').replace('src="sandbox.mjs"','src="sandbox.mjs?v='+version+'"'));
+  const adminHtml=await readFile(new URL("admin.html",root),"utf8");
+  if(!adminHtml.includes(marker)||!adminHtml.includes('src="/owner.mjs"'))throw Error("Missing admin release marker");
+  await writeFile(new URL("admin.html",output),adminHtml.replace(marker,'<meta name="apukaveri-release" content="'+version+'">').replace('src="/owner.mjs"','src="/owner.mjs?v='+version+'"'));
   // Version local static imports, so a fresh shell cannot reuse older module URLs.
   for(const file of files.filter(f=>f.endsWith(".mjs"))){
     const source=await readFile(new URL(file,root),"utf8");
