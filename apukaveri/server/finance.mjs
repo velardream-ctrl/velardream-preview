@@ -13,6 +13,7 @@ export async function finance(path, post, b, user, sql, db, json, url, requireTe
       user.id,
     ).first();
     if (!order) return json({}, 403);
+    if (b.topic === "completion" && b.answer === "yes" && user.id !== order.customer) return json({},403);
     const card = await sql("SELECT status FROM test_card_payments WHERE order_id=?", order.id).first();
     if (b.topic === "completion" && b.answer === "yes" &&
         order.model === "online" && order.labour + order.reimbursement > 0 &&
@@ -24,17 +25,11 @@ export async function finance(path, post, b, user, sql, db, json, url, requireTe
       return json({}, 400);
     await sql(
       `INSERT OR IGNORE INTO confirmations SELECT id,?,?,? FROM orders o WHERE id=? AND cancelled=0
+       AND NOT EXISTS(SELECT 1 FROM events WHERE order_id=o.id AND kind='completion_confirmed' AND ?='completion')
+       AND NOT EXISTS(SELECT 1 FROM confirmations WHERE order_id=o.id AND answer='dispute' AND ?='yes')
        AND NOT EXISTS(SELECT 1 FROM test_card_payments p WHERE p.order_id=o.id AND
-         (p.status<>'reserved' OR (?='yes' AND (p.expires<=unixepoch()
-           OR EXISTS(SELECT 1 FROM confirmations WHERE order_id=o.id AND answer='dispute')
-           OR (?=o.customer AND NOT EXISTS(SELECT 1 FROM confirmations
-             WHERE order_id=o.id AND actor=o.provider AND topic='completion' AND answer='yes'))))))`,
-      user.id,
-      b.topic,
-      b.answer,
-      order.id,
-      b.answer,
-      user.id,
+         (p.status<>'reserved' OR (?='yes' AND p.expires<=unixepoch())))`,
+      user.id, b.topic, b.answer, order.id, b.topic, b.answer, b.answer,
     ).run();
     const row = await sql(
       "SELECT answer FROM confirmations WHERE order_id=? AND actor=? AND topic=?",
