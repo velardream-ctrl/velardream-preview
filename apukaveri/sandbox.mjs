@@ -1,3 +1,4 @@
+import {reviewReasonText} from "./business-review-reasons.mjs";
 import {mountCalendar,calendarTitle} from "./availability-calendar.mjs";
 import {specialtyAxes,validSpecialty,specialtyLabel,volunteerIcon} from "./service-categories.mjs";
 import { createOrderChat, disputeStage, paidDisputeDetails } from "./order-chat-ui.mjs";
@@ -886,7 +887,7 @@ function validateBusinessForm({showEmpty=false,serverError=false}={}){
 }
 function businessMarkup(){
  const w=businessCopy[locale],v=panelCopy[locale],status=me.business?.status||"none";const approved=["approved","test_approved"].includes(status);
- return '<section class="helper-cv" id="businessForm"><h3>'+w.title+'</h3><p class="cv-status">'+w[status]+'</p><div class="business-status-cards"><div class="status-card '+(!approved?"selected":"")+'">'+volunteerIcon+'<div><strong>'+v.volunteerStatus+'</strong><small>'+v.freeHint+'</small></div></div><div class="status-card '+(approved?"selected":"")+'">'+uiIcon("taskList")+'<div><strong>'+v.businessStatus+'</strong><small>'+v.businessHint+'</small></div></div></div><p>'+w.hint+'</p><label>'+w.id+'<input id="businessId" maxlength="9" placeholder="1234567-1" autocomplete="off" aria-describedby="businessIdHint"><small id="businessIdHint" aria-live="polite"></small></label><label>'+w.name+'<input id="businessName" maxlength="160" autocomplete="organization" aria-describedby="businessNameHint"><small id="businessNameHint" aria-live="polite"></small></label><p class="business-verify-note">'+w.verify+'</p><button type="button" id="saveBusiness" disabled>'+w.save+'</button></section>';
+ return '<section class="helper-cv" id="businessForm"><h3>'+w.title+'</h3><p class="cv-status">'+w[status]+'</p><p id="businessDecisionReason" hidden></p><div class="business-status-cards"><div class="status-card '+(!approved?"selected":"")+'">'+volunteerIcon+'<div><strong>'+v.volunteerStatus+'</strong><small>'+v.freeHint+'</small></div></div><div class="status-card '+(approved?"selected":"")+'">'+uiIcon("taskList")+'<div><strong>'+v.businessStatus+'</strong><small>'+v.businessHint+'</small></div></div></div><p>'+w.hint+'</p><label>'+w.id+'<input id="businessId" maxlength="9" placeholder="1234567-1" autocomplete="off" aria-describedby="businessIdHint"><small id="businessIdHint" aria-live="polite"></small></label><label>'+w.name+'<input id="businessName" maxlength="160" autocomplete="organization" aria-describedby="businessNameHint"><small id="businessNameHint" aria-live="polite"></small></label><p class="business-verify-note">'+w.verify+'</p><button type="button" id="saveBusiness" disabled>'+w.save+'</button></section>';
 }
 const cvFields=["bio","experience","qualifications","references"];
 function cvReady(account){return (account?.helper_bio||"").trim().length>=30&&(account?.helper_experience||"").trim().length>=10;}
@@ -1107,7 +1108,7 @@ function render() {
   if(me)html+=navMarkup();
   document.body.classList.toggle("has-bottom-nav",!!me);
   el("app").innerHTML = html;
-  if(me){el("profileAlias").value=me.alias||("Demo "+me.id);for(const k of cvFields){const field=el("cv-"+k);if(field)field.value=me["helper_"+k]||"";}if(el("businessId")){el("businessId").value=me.business?.business_id==="0000000-0"?"":me.business?.business_id||"";el("businessName").value=me.business?.business_id==="0000000-0"?"":me.business?.business_name||"";for(const field of [el("businessId"),el("businessName")])field.addEventListener("input",()=>validateBusinessForm());validateBusinessForm();}}
+  if(me){el("profileAlias").value=me.alias||("Demo "+me.id);for(const k of cvFields){const field=el("cv-"+k);if(field)field.value=me["helper_"+k]||"";}if(el("businessId")){el("businessId").value=me.business?.business_id==="0000000-0"?"":me.business?.business_id||"";el("businessName").value=me.business?.business_id==="0000000-0"?"":me.business?.business_name||"";for(const field of [el("businessId"),el("businessName")])field.addEventListener("input",()=>validateBusinessForm());validateBusinessForm();const decision=el("businessDecisionReason");if(decision){decision.textContent=reviewReasonText(me.business?.review_reason,locale);decision.hidden=!decision.textContent;} }}
   chatUI.mount(el("chatCenter"));
   if (me) {
     el("orderDate").value = helsinkiDate(Date.now() + 86400000);
