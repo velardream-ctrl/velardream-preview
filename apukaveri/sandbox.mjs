@@ -357,7 +357,26 @@ function showSavedServices(){
   el("cardAlias").textContent=me.alias||("Demo "+me.id);
   el("cardDetails").textContent=[el("city").selectedOptions[0]?.textContent,servicesCopy[locale][me.available?"available":"unavailable"]].filter(Boolean).join(" · ");
 }
-const chatUI=createOrderChat({api,getLocale:()=>locale,getUser:()=>me,getCategories:()=>cats,resolveHelsinki,helsinkiDate,onChanged:()=>orders()});
+const navCopy={fi:["Etusivu","Tilaukset","Viestit","Saldo","Profiili","Päävalikko"],en:["Home","Orders","Chat","Balance","Profile","Main navigation"],ru:["Главная","Заказы","Чат","Баланс","Профиль","Главное меню"]};
+const navIcons={
+  home:'<path d="m3 10 9-7 9 7v10H3z"/><path d="M9 20v-7h6v7"/>',
+  orders:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m5 4h8m-8 3h5"/>',
+  chat:'<path d="M21 11.5a9 9 0 0 1-9 9 10 10 0 0 1-4-.8L3 21l1.3-4.8A9 9 0 1 1 21 11.5Z"/><path d="M8 12h.01M12 12h.01M16 12h.01"/>',
+  balance:'<rect x="3" y="6" width="18" height="15" rx="2"/><path d="m3 8 14-5v3m4 6h-6a2.5 2.5 0 0 0 0 5h6"/><circle cx="16" cy="14.5" r=".5"/>',
+  profile:'<circle cx="12" cy="7" r="4"/><path d="M4 22v-2a8 8 0 0 1 16 0v2"/>'
+};
+let activeNav="home";
+function selectNav(key){
+  activeNav=key;
+  for(const b of document.querySelectorAll("#bottomNav button")) {
+    if(b.dataset.nav===key)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current");
+  }
+}
+function navMarkup(){
+  const words=navCopy[locale]||navCopy.fi;
+  return '<nav id="bottomNav" aria-label="'+words[5]+'">'+Object.keys(navIcons).map((key,i)=>'<button type="button" data-nav="'+key+'"'+(key===activeNav?' aria-current="page"':'')+'><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+navIcons[key]+'</svg>'+(key==="chat"?'<span id="navChatBadge" class="nav-badge" hidden>0</span>':'')+'</span><span>'+words[i]+'</span></button>').join("")+'</nav>';
+}
+const chatUI=createOrderChat({api,getLocale:()=>locale,getUser:()=>me,getCategories:()=>cats,resolveHelsinki,helsinkiDate,onChanged:()=>orders(),onUnread:count=>{const badge=el("navChatBadge");if(badge){badge.hidden=!count;badge.textContent=count>99?"99+":String(count);}}});
 const themeController = initTheme();
 function render() {
   repeatTarget = null;
@@ -463,9 +482,25 @@ function render() {
       '<p id="sentNotice" role="status" hidden></p><div class="actions">' + button(19) +
       '<span id="unread" role="status" aria-live="polite" aria-atomic="true"></span></div><ul id="orders"></ul></div></article>' +
       (pilotRole ? '<a href="/cdn-cgi/access/logout">' + t(21) + "</a>" : button(21));
+  if(me && me.pilot_role==="customer") html+='<article id="customerProfile"><h2>'+navCopy[locale][4]+'</h2><div class="helper-card-header">'+uiIcon("person")+'<div><strong id="customerProfileName"></strong><p id="customerProfileCity"></p></div></div></article>';
+  if(me)html+=navMarkup();
+  document.body.classList.toggle("has-bottom-nav",!!me);
   el("app").innerHTML = html;
+  if(el("customerProfileName")){el("customerProfileName").textContent=me.alias||("Demo "+me.id);el("customerProfileCity").textContent=me.city||"";}
   chatUI.mount(el("chatCenter"));
-  if(me)chatUI.refresh();
+  if(me){
+    el("bottomNav").addEventListener("click",async event=>{
+      const button=event.target.closest("button[data-nav]");if(!button)return;
+      event.stopPropagation();
+      const key=button.dataset.nav;selectNav(key);
+      if(key==="home"){window.scrollTo({top:0,behavior:"smooth"});return;}
+      if(key==="chat"){await chatUI.openCenter();return;}
+      const id=key==="orders"?"orderHistory":key==="balance"?"walletPanel":me.pilot_role==="customer"?"customerProfile":"providerProfile";
+      const section=el(id);if(key==="balance"){const detail=section?.querySelector("details");if(detail)detail.open=true;}
+      section?.scrollIntoView({block:"start",behavior:"smooth"});
+    });
+    chatUI.refresh();
+  }
   if (me) {
     if (me.pilot_role === "helper") el("customerOrders").after(el("providerProfile"));
     el("orderDate").value = helsinkiDate(Date.now() + 86400000);
@@ -904,7 +939,7 @@ el("app").onclick = async (e) => {
       const id = Number(e.target.dataset.rateOrder);
       await api("rating", { id, stars: Number(val("stars-" + id)) });
     }
-    if(e.target.dataset.chatOrder){await chatUI.openOrder(Number(e.target.dataset.chatOrder),e.target.dataset.chatKind);return;}
+    if(e.target.dataset.chatOrder){selectNav("chat");await chatUI.openOrder(Number(e.target.dataset.chatOrder),e.target.dataset.chatKind);return;}
     if(e.target.dataset.editTime || e.target.dataset.closeTime){
       const panel=e.target.closest(".order-card").querySelector(".order-time-editor");
       panel.hidden=!!e.target.dataset.closeTime;
