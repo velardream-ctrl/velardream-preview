@@ -1,7 +1,7 @@
 name: Apukaveri role menu and helper eligibility QA
 on:
   push:
-    branches: [apukaveri-role-menu-20261129]
+    branches: [apukaveri-role-menu-20261129, apukaveri-catalog-20261129]
 permissions:
   contents: read
 jobs:
