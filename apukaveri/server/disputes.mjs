@@ -3,13 +3,28 @@ const reasons=["not_done","quality","no_show","payment","conditions","conduct","
 const requests=["full_refund","partial_refund","payment","other"];
 const validText=(text,max,min=3)=>typeof text==="string"&&text.trim().length>=min&&text.trim().length<=max;
 export async function disputeApi({path,post,b,user,sql,json,now,env,url}){
- if(!["/api/chat/dispute/open","/api/chat/dispute/offer","/api/chat/dispute/decision","/api/admin/disputes/reply","/api/admin/disputes/resolve"].includes(path)||!post)return;
+ if(!["/api/chat/dispute/open","/api/chat/dispute/offer","/api/chat/dispute/decision","/api/admin/disputes/reply","/api/admin/disputes/resolve","/api/admin/disputes/paid-decision","/api/admin/disputes/paid-collect"].includes(path)||!post)return;
  if(!Number.isSafeInteger(b.id)||b.id<=0)return json({},400);
  const admin=path.startsWith("/api/admin/");
  if(admin&&!user.owner)return json({},403);
  const o=await sql("SELECT o.*,(SELECT refundable_cents FROM dispute_refund_basis WHERE order_id=o.id) refundable_cents,d.id dispute_id,d.status dispute_status,d.escalated,(SELECT -cents FROM test_wallet_entries WHERE ref='payment-'||o.id AND account=o.customer AND kind='payment') wallet_total,(SELECT cents FROM test_card_payments WHERE order_id=o.id AND status='reserved') card_total FROM orders o LEFT JOIN order_disputes d ON d.order_id=o.id WHERE o.id=? AND o.provider IS NOT NULL AND o.deleted_at IS NULL AND (?=1 OR o.customer=? OR o.provider=?)",b.id,admin?1:0,user.id,user.id).first();
  if(!o)return json({},404);
  const tell=id=>{if(env.queuePush)env.queuePush(notifyUser(sql,id,url.origin));};
+ // Synthetic credits only; no real payment provider.
+ if(admin&&path.endsWith("/paid-decision")){
+  if(o.dispute_status!=="open"||o.escalated!==1||!["refund","damage","reject"].includes(b.kind)||!validText(b.reason,1200)||!Number.isSafeInteger(b.amount)||b.amount<0||b.amount>10000000)return json({error:"order_locked"},409);
+  const basis=await sql("SELECT * FROM paid_dispute_basis WHERE order_id=?",o.id).first();
+  if(!basis||b.expectedTotal!==basis.total)return json({error:"order_locked"},409);
+  if(b.kind==="refund"&&(b.amount<=0||b.amount>basis.total)||b.kind==="damage"&&b.amount<=0||b.kind==="reject"&&b.amount!==0)return json({error:"invalid_refund_amount"},400);
+  const fee=b.kind==="refund"?Math.round(b.amount*basis.fee/basis.total):0;
+  await sql("INSERT INTO paid_dispute_decisions(dispute_id,order_id,actor,kind,original_total,original_fee,amount,fee_credit,helper_due,reason,created) VALUES(?,?,?,?,?,?,?,?,?,?,?)",o.dispute_id,o.id,user.id,b.kind,basis.total,basis.fee,b.amount,fee,b.amount-fee,b.reason.trim(),now).run();
+  tell(o.customer);tell(o.provider);return json({ok:true});
+ }
+ if(admin&&path.endsWith("/paid-collect")){
+  const result=await sql("INSERT INTO paid_dispute_collections(dispute_id,actor,helper_cents,fee_cents,created) SELECT d.dispute_id,?,MIN(d.debt,MAX(0,COALESCE((SELECT SUM(w.cents) FROM test_wallet_entries w WHERE w.account=o.provider),0))),d.fee_pending,? FROM paid_dispute_status d JOIN orders o ON o.id=d.order_id WHERE d.order_id=? AND d.debt+d.fee_pending>0 AND d.fee_pending+MIN(d.debt,MAX(0,COALESCE((SELECT SUM(w.cents) FROM test_wallet_entries w WHERE w.account=o.provider),0)))>0",user.id,now,o.id).run();
+  if(!result.meta.changes)return json({error:"test_wallet_insufficient"},409);
+  tell(o.customer);tell(o.provider);return json({ok:true});
+ }
  if(!admin&&path.endsWith("/open")){
   if(!reasons.includes(b.reason)||!requests.includes(b.requested)||!validText(b.description,1200))return json({},400);
   const limit=o.refundable_cents||0;
