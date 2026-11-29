@@ -1,4 +1,4 @@
-import { signingKey, validEndpoint, notifyOffers } from "./pilot-push.mjs";
+import { signingKey, validEndpoint, notifyOffers, notifyUser } from "./pilot-push.mjs";
 import { testWallet } from "./test-wallet.mjs";
 import { termsVersion, privacyVersion, registrationCopy } from "../registration-terms.mjs";
 import { validLanguages } from "../profile-languages.mjs";
@@ -308,7 +308,7 @@ export default {
         else return json({}, 400);
         return json({ ok: true });
       }
-      if (env.invitationPilot && user.pilot_role === "helper") {
+      if (env.invitationPilot && user.pilot_role) {
         if (path === "/api/push/key" && !post) return json({key:(await signingKey(sql)).public_key});
         if (path === "/api/push/subscribe" && post) {
           if (!validEndpoint(b.endpoint)) return json({},400);
@@ -706,10 +706,12 @@ export default {
           return json({ error: "helper_unavailable" }, 409);
         const guard = " WHERE cancelled=0 AND id=? AND provider IS NULL AND candidate IS NULL AND start>? AND NOT EXISTS(SELECT 1 FROM offers f WHERE f.order_id=orders.id AND f.helper=? AND f.declined_at IS NOT NULL) AND EXISTS(SELECT 1 FROM profiles WHERE user=? AND available=1 AND schedule=? AND category=? AND city=?)";
         const args = [b.id,now,user.id,user.id,p.schedule,order.category,order.city];
+        await sql("INSERT OR IGNORE INTO offers(order_id,helper) VALUES(?,?)",b.id,user.id).run();
         const direct = order.target === user.id;
         const r = direct
           ? await sql("UPDATE orders SET provider=?" + guard,user.id,...args).run()
           : await sql("UPDATE orders SET candidate=?,candidate_until=?" + guard,user.id,Math.min(order.start,now+15*60000),...args).run();
+        if (r.meta.changes && env.queuePush) env.queuePush(notifyUser(sql,order.customer,url.origin));
         return json({status: direct ? "accepted" : "awaiting_approval"}, r.meta.changes ? 200 : 409);
       }
       if (path === "/api/offers/decline" && post) {
@@ -718,6 +720,8 @@ export default {
         if (!r.meta.changes) return json({},409);
         const released = await sql("UPDATE orders SET candidate=NULL,candidate_until=NULL WHERE id=? AND candidate=? AND provider IS NULL AND cancelled=0",b.id,user.id).run();
         if (released.meta.changes) await reopenOffers(b.id);
+        const order=await sql("SELECT customer,target FROM orders WHERE id=?",b.id).first();
+        if (order && env.queuePush && (released.meta.changes || order.target===user.id)) env.queuePush(notifyUser(sql,order.customer,url.origin));
         return json({});
       }
       if (path === "/api/offers/decision" && post) {
@@ -726,6 +730,7 @@ export default {
         if (!order) return json({},409);
         if (b.decision==="approve") {
           const r = await sql("UPDATE orders SET provider=candidate,candidate=NULL,candidate_until=NULL WHERE id=? AND customer=? AND cancelled=0 AND provider IS NULL AND candidate=? AND candidate_until>? AND NOT EXISTS(SELECT 1 FROM offers f WHERE f.order_id=orders.id AND f.helper=orders.candidate AND f.declined_at IS NOT NULL)",b.id,user.id,b.candidate,now).run();
+          if (r.meta.changes && env.queuePush) env.queuePush(notifyUser(sql,b.candidate,url.origin));
           return json({},r.meta.changes?200:409);
         }
         const [marked,released] = await env.DB.batch([
@@ -734,6 +739,7 @@ export default {
         ]);
         if (!released.meta.changes) return json({},409);
         await reopenOffers(b.id);
+        if (env.queuePush) env.queuePush(notifyUser(sql,b.candidate,url.origin));
         return json({});
       }
       if (path === "/api/offers/reopen" && post) {
