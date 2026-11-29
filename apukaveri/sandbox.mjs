@@ -199,6 +199,11 @@ const completionCopy = {
   en: ["Awaiting customer confirmation", "Confirm once the agreed work is complete.", "The customer confirms the work. Payment is released only after confirmation.", "Work completed", "Under review"],
   ru: ["Ожидает подтверждения заказчика", "Подтвердите, когда согласованная работа выполнена.", "Работу подтверждает заказчик. Оплата поступит только после подтверждения.", "Работа выполнена", "На рассмотрении"],
 };
+const offerCopy = {
+  fi: ["Vapaa tilaus – ota vastaan", "Ei varattavissa", "Et voi ottaa tilausta vastaan: tarkista työaikasi ja muut varauksesi tai tilauksen alkamisaika.", "Hyväksy tilaus", "Tilaus hyväksytty", "Tilausta ei voitu hyväksyä. Se on ehkä jo varattu tai aikasi ei ole vapaa.", "Saat työstä"],
+  en: ["Available order – accept", "Unavailable", "You cannot accept this order: check your working hours, other bookings or the start time.", "Accept order", "Order accepted", "Could not accept. The order may already be taken or your time is unavailable.", "You receive"],
+  ru: ["Свободный заказ — можно принять", "Заказ недоступен", "Принять заказ нельзя: проверьте рабочий график, другие бронирования или время начала.", "Принять заказ", "Заказ принят", "Не удалось принять заказ: возможно, его уже приняли или это время занято.", "Вы получите"],
+};
 const walletKinds = ["topup", "payment", "earning", "refund", "withdrawal"];
 function walletPanel() {
   const copy = walletCopy[locale];
@@ -493,6 +498,11 @@ async function orders() {
   if (!ul.isConnected) return;
   ul.replaceChildren();
   if (!rows.length) ul.textContent = me.pilot_role === "helper" ? workflow[locale][10] : t(26);
+  const isCompleted = row => row.confirmations.some(c =>
+    c.actor === row.customer && c.topic === "completion" && c.answer === "yes");
+  const priority = row => row.can_claim ? 0 : row.cancelled || isCompleted(row) ? 3 :
+    row.provider ? 1 : 2;
+  rows.sort((a,b) => priority(a)-priority(b) || a.start-b.start || b.id-a.id);
   for (const row of rows) {
     const li = document.createElement("li");
     const buyer = row.customer === me.id;
@@ -500,8 +510,10 @@ async function orders() {
     const completed = !disputed &&
       row.confirmations.some(c => c.actor === row.customer && c.topic === "completion" && c.answer === "yes");
     const completion = completionCopy[locale];
+    const offer = offerCopy[locale];
+    const openOffer = !buyer && !row.provider && !row.cancelled;
     const status = row.cancelled ? t(63) : disputed ? completion[4] : completed ? completion[3] :
-      row.provider ? t(25) : t(24);
+      openOffer ? offer[row.can_claim ? 0 : 1] : row.provider ? t(25) : t(24);
     li.textContent =
       "#" +
       row.id +
@@ -558,6 +570,27 @@ async function orders() {
       t(65) + " · " + amount(row.wallet_paid || !needsPayment ? gross - row.fee : gross),
     ].join(" / ");
     li.append(amounts);
+    if (openOffer) {
+      const actions = document.createElement("div");
+      actions.className = "actions";
+      if (row.can_claim) {
+        const accept = document.createElement("button");
+        accept.type = "button";
+        accept.textContent = offer[3];
+        accept.dataset.claim = row.id;
+        actions.append(accept);
+        const view = document.createElement("button");
+        view.type = "button";
+        view.dataset.view = row.id;
+        view.textContent = t(57);
+        actions.append(view);
+      } else {
+        const why = document.createElement("p");
+        why.textContent = offer[2];
+        actions.append(why);
+      }
+      li.append(actions);
+    }
     if (row.card_status || (row.wallet_paid && !row.cancelled)) {
       const payment = document.createElement("p");
       const index = ["reserved", "captured", "released", "expired"].indexOf(row.card_status);
@@ -625,20 +658,6 @@ async function orders() {
           : []),
       ].join(" · ");
       li.append(summary);
-    }
-    if (
-      !row.cancelled &&
-      !row.provider &&
-      row.customer !== me.id &&
-      row.kind !== "listing"
-    ) {
-      const b = document.createElement("button");
-      b.textContent = t(20);
-      b.dataset.claim = row.id;
-      const view = document.createElement("button");
-      view.textContent = t(57);
-      view.dataset.view = row.id;
-      li.append(view, b);
     }
     if (!row.cancelled && !row.confirmations.length && (buyer || row.provider === me.id)) {
       const cancel = document.createElement("button");
@@ -757,8 +776,26 @@ el("app").onclick = async (e) => {
         answer: k === 44 ? "dispute" : "yes",
       });
     }
-    if (e.target.dataset.claim)
-      await api("claim", { id: Number(e.target.dataset.claim) });
+    if (e.target.dataset.claim) {
+      const id = Number(e.target.dataset.claim);
+      const target = e.target;
+      target.disabled = true;
+      try {
+        await api("claim", { id });
+        await orders();
+        const notice = el("sentNotice");
+        notice.textContent = offerCopy[locale][4] + " № " + id;
+        notice.hidden = false;
+      } catch (err) {
+        await orders();
+        const notice = el("sentNotice");
+        notice.textContent = offerCopy[locale][5];
+        notice.hidden = false;
+      } finally {
+        target.disabled = false;
+      }
+      return;
+    }
     if (i === 6 && (!el("acceptTerms")?.checked || !el("ackPrivacy")?.checked)) {
       el("status").textContent = registrationCopy[locale].missing;
       return;
