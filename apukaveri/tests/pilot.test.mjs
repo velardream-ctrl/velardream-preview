@@ -309,8 +309,23 @@ test("invitation pilot uses separate accounts and enforces roles without Access"
     const cookie = login.headers.get("Set-Cookie").split(";")[0];
     assert.equal((await (await send("/api/me", null, cookie)).json()).pilot_role, role);
     assert.equal((await send(role === "customer" ? "/api/claim" : "/api/orders", {}, cookie)).status, 403);
-    assert.equal((await send("/admin", null, cookie)).status, 403);
+    assert.match(await (await send("/admin",null,cookie)).text(),/Owner sign-in/);
+    assert.equal((await send("/api/admin/report",null,cookie)).status,401);
     assert.equal((await send("/api/logout", {}, cookie)).status, 200);
     assert.equal((await send("/api/me", null, cookie)).status, 401);
   }
+  assert.equal((await send("/api/admin/login",{password:"x".repeat(32)})).status,503);
+  env.PILOT_ADMIN_PASSWORD="test-only-owner-secret-".repeat(3);
+  assert.equal((await send("/api/admin/login",{password:"x".repeat(32)})).status,401);
+  const ownerLogin=await send("/api/admin/login",{password:env.PILOT_ADMIN_PASSWORD});
+  assert.equal(ownerLogin.status,200);
+  const ownerCookie=ownerLogin.headers.get("Set-Cookie").split(";")[0];
+  assert.match(ownerCookie,/^ak_admin_session=/);
+  assert.equal(await (await send("/admin",null,ownerCookie)).text(),"/admin.html");
+  assert.equal((await send("/api/admin",null,ownerCookie)).status,200);
+  assert.equal((await send("/api/chat/support-list",null,ownerCookie)).status,200);
+  assert.equal((await send("/api/me",null,ownerCookie)).status,401);
+  assert.equal((await send("/api/admin/logout",{},ownerCookie)).status,200);
+  assert.equal((await send("/api/admin",null,ownerCookie)).status,401);
+
 });
