@@ -372,7 +372,7 @@ const toastQueue=[];let toastCurrent=null,toastCurrentKey=null,toastTimer=null,t
 function toastNode(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;}
 function clearToasts(){clearTimeout(toastTimer);clearTimeout(toastClosing);toastTimer=toastClosing=null;toastQueue.length=0;toastCurrent=null;toastCurrentKey=null;el("toastArea")?.replaceChildren();}
 function dismissToast(){if(!toastCurrent||toastClosing)return;clearTimeout(toastTimer);toastCurrent.classList.add("leaving");toastClosing=setTimeout(()=>{toastCurrent?.remove();toastCurrent=null;toastCurrentKey=null;toastClosing=null;nextToast();},300);}
-const toastKey=item=>JSON.stringify([item.title,item.body,item.dest,item.orderId,item.error,item.release]);
+const toastKey=item=>JSON.stringify([item.title,item.body,item.dest,item.orderId,item.helper,item.error,item.release]);
 function nextToast(){
   if(toastCurrent||!toastQueue.length||document.hidden)return;
   const area=el("toastArea");if(!area)return;
@@ -386,7 +386,7 @@ function nextToast(){
   action.append(icon,copy);
   const close=toastNode("button","toast-close","×");close.type="button";close.setAttribute("aria-label",w.close);
   close.addEventListener("click",dismissToast);
-  action.addEventListener("click",()=>{dismissToast();if(item.onAction){item.onAction();return;}if(item.dest&&me){navigateScreen(item.dest);if(item.dest==="chat"&&item.orderId)chatUI.openOrder(item.orderId);}});
+  action.addEventListener("click",()=>{dismissToast();if(item.onAction){item.onAction();return;}if(item.dest&&me){navigateScreen(item.dest);if(item.dest==="chat"&&item.orderId)chatUI.openOrder(item.orderId,undefined,item.helper);}});
   card.append(action,close,toastNode("span","toast-progress"));area.append(card);toastCurrent=card;toastCurrentKey=toastKey(item);
   toastTimer=setTimeout(dismissToast,5000);
 }
@@ -521,13 +521,13 @@ function observeOrders(rows){
 function observeChats(rows){
   if(!me)return;
   resetNotificationState(me.id);
-  const old=chatSeen;chatSeen=new Map(rows.map(x=>[x.id,x.last_id??x.last_at??0]));
+  const old=chatSeen;chatSeen=new Map(rows.map(x=>[x.chat_key??x.id,x.last_id??x.last_at??0]));
   if(!old)return;
   for(const r of rows){
     const id=r.last_id??r.last_at??0;
-    if(!id||id<=(old.get(r.id)||0)||r.last_sender===me.id||!r.unread)continue;
+    if(!id||id<=(old.get(r.chat_key??r.id)||0)||r.last_sender===me.id||!r.unread)continue;
     const w=toastWords(),kind=r.last_kind;
-    toast({icon:"💬",title:kind==="text"?w.message+" "+r.alias:kind==="proposal"?w.proposal:w.decision,body:kind==="text"?String(r.last_body||"").slice(0,180):r.alias+" · #"+r.id,dest:"chat",orderId:r.id});
+    toast({icon:"💬",title:kind==="text"?w.message+" "+r.alias:kind==="proposal"?w.proposal:w.decision,body:kind==="text"?String(r.last_body||"").slice(0,180):r.alias+" · #"+r.id,dest:"chat",orderId:r.id,helper:r.helper});
   }
 }
 function walletPanel() {
@@ -1236,6 +1236,10 @@ async function orders(onlyIfChanged=false) {
         li.append(btn);
       }
     }
+    if(!row.provider&&!row.cancelled&&!expired&&(row.can_claim||pendingCandidate||(buyer&&row.target&&!row.target_declined))){
+      const helper=buyer?(row.candidate||row.target):me.id;
+      if(helper){const chatActions=document.createElement("div");chatActions.className="decision-actions order-management";chatActions.append(action("💬 "+chatUI.labels()[buyer?"askHelper":"ask"],{chatOrder:row.id,chatHelper:helper}));li.append(chatActions);}
+    }
     if(row.provider&&(buyer||row.provider===me.id)){
       const chatActions=document.createElement("div");chatActions.className="decision-actions order-management";
       const labels=chatUI.labels();
@@ -1349,7 +1353,7 @@ el("app").onclick = async (e) => {
       const id = Number(e.target.dataset.rateOrder);
       await api("rating", { id, stars: Number(val("stars-" + id)) });
     }
-    if(e.target.dataset.chatOrder){navigateScreen("chat");await chatUI.openOrder(Number(e.target.dataset.chatOrder),e.target.dataset.chatKind);return;}
+    if(e.target.dataset.chatOrder){navigateScreen("chat");await chatUI.openOrder(Number(e.target.dataset.chatOrder),e.target.dataset.chatKind,Number(e.target.dataset.chatHelper)||undefined);return;}
     if(e.target.dataset.editTime || e.target.dataset.closeTime){
       const panel=e.target.closest(".order-card").querySelector(".order-time-editor");
       panel.hidden=!!e.target.dataset.closeTime;
