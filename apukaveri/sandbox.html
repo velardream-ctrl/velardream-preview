@@ -135,5 +135,21 @@ html[data-theme="dark"] .chat-proposal{background:#242b26;border-color:#53685a}
 html[data-theme="dark"] .chat-new-time{color:#4cd17d}
 html[data-theme="dark"] .chat-compose textarea,html[data-theme="dark"] .chat-proposal textarea{background:#242b26;color:#f0f4f1;border-color:#53685a}
 html[data-theme="dark"] .chat-notice{color:#ff9393}
+
+/* Always-visible, safe-area-aware primary navigation for signed-in users. */
+body.has-bottom-nav{padding-bottom:calc(92px + env(safe-area-inset-bottom,0px))}
+#bottomNav{position:fixed;z-index:30;left:0;right:0;bottom:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px;padding:7px 8px calc(7px + env(safe-area-inset-bottom,0px));background:#fff;border-top:1px solid #cad8ce;box-shadow:0 -4px 20px #183e3012}
+#bottomNav button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:58px;min-width:0;padding:5px 2px;border:0;border-radius:12px;background:transparent;color:#62766a;font-size:clamp(.65rem,2.5vw,.82rem);line-height:1.2;font-weight:550}
+#bottomNav button[aria-current="page"]{background:#e5f4e9;color:#176c3d;font-weight:750}
+#bottomNav button:focus-visible{outline:2px solid #bf7620;outline-offset:-2px}
+.nav-icon{position:relative;display:flex;width:26px;height:26px}.nav-icon svg{width:26px;height:26px}
+.nav-badge{position:absolute;top:-5px;right:-12px;min-width:19px;height:19px;padding:2px 4px;border-radius:999px;background:#21814d;color:#fff;font-size:.65rem;line-height:15px;text-align:center;border:1px solid #fff}
+.nav-badge[hidden]{display:none}
+#customerOrders,#orderHistory,#providerProfile,#customerProfile,#walletPanel{scroll-margin-top:150px}
+html[data-theme="dark"] #bottomNav{background:#1c211e;border-color:#3c4a40;box-shadow:0 -4px 20px #0005}
+html[data-theme="dark"] #bottomNav button{color:#b3c2b7}
+html[data-theme="dark"] #bottomNav button[aria-current="page"]{background:#243f2d;color:#8ce2a6}
+html[data-theme="dark"] .nav-badge{border-color:#1c211e}
+@media(min-width:720px){#bottomNav{left:50%;right:auto;transform:translateX(-50%);width:min(680px,100%);border:1px solid #cad8ce;border-bottom:0;border-radius:16px 16px 0 0}}
 </style>
 <header><a class="brand-link" href="/"><img src="logo.svg" alt="" width="54" height="54">Apukaveri</a><div class="header-settings"><select id="themeMode" aria-label="Ulkoasu"><option value="auto">Automaattinen</option><option value="light">Vaalea</option><option value="dark">Tumma</option></select><select id="lang" aria-label="FI / RU / EN"><option value="fi">Suomi</option><option value="en">English</option><option value="ru">Русский</option></select></div></header><main id="app"></main><output id="status" aria-live="polite"></output><script type="module" src="sandbox.mjs"></script></html>
