@@ -57,5 +57,34 @@ header .header-settings{margin-left:auto;display:flex;align-items:center;gap:6px
 header .header-settings select{margin:0;min-height:40px;font-size:.85rem;padding:7px}
 @media(max-width:560px){header{gap:8px}.brand-link img{width:38px;height:38px}.brand-link{font-size:.95rem;gap:5px}header .header-settings{gap:5px}header .header-settings select{font-size:.76rem;max-width:125px;padding:5px;min-height:38px}}
 
+
+/* Multiple service subscriptions, matching the approved accessible card layout. */
+.helper-card-header{display:flex;align-items:center;gap:14px;padding:12px 0 16px}
+.helper-card-header>.ui-icon{width:54px;height:54px;flex-basis:54px;padding:10px;border-radius:50%;background:#e5efe7;color:#205942}
+.helper-card-header p{margin:3px 0;font-size:.9rem;color:#62766a}
+.service-fieldset{min-width:0;padding:14px;margin:16px 0;border:1px solid #d6dfd6;border-radius:16px}
+.service-fieldset legend{font-weight:700;padding:0 5px}
+.service-hint,#serviceCount{font-size:.9rem;color:#62766a;margin:6px 0 12px}
+.service-choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.service-tile{display:block;position:relative;margin:0;cursor:pointer;min-width:0}
+.service-tile input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+.service-tile-content{display:flex;flex-direction:column;gap:10px;min-height:108px;height:100%;padding:13px;border:1.5px solid #d6dfd6;border-radius:14px;background:#fff;line-height:1.35}
+.service-tile-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.service-tile-icon{font-size:1.65rem;line-height:1.2}
+.service-tile-check{display:flex;align-items:center;justify-content:center;width:24px;height:24px;border:1.5px solid #a6b6aa;border-radius:50%;color:transparent;font-weight:bold}
+.service-tile-name{font-size:.97rem;font-weight:600;overflow-wrap:anywhere}
+.service-tile input:checked+.service-tile-content{border-color:#26824d;background:#eaf6ed}
+.service-tile input:checked+.service-tile-content .service-tile-check{background:#26824d;border-color:#26824d;color:#fff}
+.service-tile input:focus-visible+.service-tile-content{outline:3px solid #bf7620;outline-offset:3px}
+#saveServices{width:100%;min-height:56px;border-radius:12px;font-weight:700}
+#saveServices:disabled{opacity:.5;cursor:not-allowed}
+#serviceNotice{font-size:.9rem;color:#205942;margin:8px 0 0}
+html[data-theme="dark"] .helper-card-header>.ui-icon{background:#314638;color:#a1e4b3}
+html[data-theme="dark"] .helper-card-header p,html[data-theme="dark"] .service-hint,html[data-theme="dark"] #serviceCount{color:#b3c2b7}
+html[data-theme="dark"] .service-fieldset,html[data-theme="dark"] .service-tile-content{border-color:#53685a}
+html[data-theme="dark"] .service-tile-content{background:#242b26}
+html[data-theme="dark"] .service-tile input:checked+.service-tile-content{background:#263d2d;border-color:#4cd17d}
+html[data-theme="dark"] #serviceNotice{color:#a1e4b3}
+@media(max-width:350px){.service-fieldset{padding:8px}.service-tile-content{padding:9px}.service-tile-name{font-size:.88rem}}
 </style>
 <header><a class="brand-link" href="/"><img src="logo.svg" alt="" width="54" height="54">Apukaveri</a><div class="header-settings"><select id="themeMode" aria-label="Ulkoasu"><option value="auto">Automaattinen</option><option value="light">Vaalea</option><option value="dark">Tumma</option></select><select id="lang" aria-label="FI / RU / EN"><option value="fi">Suomi</option><option value="en">English</option><option value="ru">Русский</option></select></div></header><main id="app"></main><output id="status" aria-live="polite"></output><script type="module" src="sandbox.mjs"></script></html>
