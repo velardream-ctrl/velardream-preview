@@ -617,13 +617,13 @@ export default {
           return json({}, 400);
         }
         await sql(
-          "UPDATE profiles SET alias=?,city=?,category=?,service_categories=?,schedule=?,available=?,languages=COALESCE(?,languages),specialties=? WHERE user=?",
+          "UPDATE profiles SET alias=?,city=?,category=?,service_categories=?,schedule=CASE WHEN ? THEN schedule ELSE ? END,available=CASE WHEN ? THEN available ELSE ? END,languages=COALESCE(?,languages),specialties=? WHERE user=?",
           b.alias,
           b.city,
           services[0],
           JSON.stringify(services),
-          JSON.stringify(b.schedule),
-          Number(b.available === true),
+          Number(user.pilot_role==="helper"&&b.keepAvailability===true),JSON.stringify(b.schedule),
+          Number(user.pilot_role==="helper"&&b.keepAvailability===true),Number(b.available === true),
           b.languages === undefined ? null : JSON.stringify(b.languages),
           JSON.stringify(specialties),user.id,
         ).run();
