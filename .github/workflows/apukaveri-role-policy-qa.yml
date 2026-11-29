@@ -1,7 +1,7 @@
 name: Apukaveri role menu and helper eligibility QA
 on:
   push:
-    branches: [apukaveri-role-menu-20261129, apukaveri-catalog-20261129, apukaveri-business-validation-20261129]
+    branches: [apukaveri-role-menu-20261129, apukaveri-catalog-20261129, apukaveri-business-validation-20261129, apukaveri-business-review-20261129]
 permissions:
   contents: read
 jobs:
@@ -31,3 +31,4 @@ jobs:
       - run: node --test tests/workspace-access.test.mjs tests/identity-links.test.mjs tests/entry-role.test.mjs tests/request-chat.test.mjs tests/account-management.test.mjs tests/paid-dispute-upgrade.test.mjs
       - run: npm install --no-save --no-package-lock playwright && npx playwright install --with-deps chromium webkit
       - run: node tests/entry-browser.mjs
+      - run: node tests/admin-browser.mjs
