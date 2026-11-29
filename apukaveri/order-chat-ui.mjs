@@ -34,7 +34,7 @@ export function createOrderChat({api,getLocale,getUser,getCategories,resolveHels
       b.append(text);if(item.unread)b.append(node("span","chat-badge",String(item.unread)));target.append(b);
     }
   }
-  async function refresh(){
+  async function refresh(interactive=false){
     if(!host?.isConnected||!getUser()||busy)return;
     const current=++generation, root=host, id=active;
     try{
@@ -57,7 +57,7 @@ export function createOrderChat({api,getLocale,getUser,getCategories,resolveHels
       }
       const last=next.messages.at(-1)?.id||0;
       if(last>lastVisible){await api("chat/read",{id,last});if(active===id)lastVisible=last;}
-    }catch(err){if(id===active&&root===host&&!host.querySelector(".chat-panel").hidden)showError(err);}
+    }catch(err){if(interactive&&id===active&&root===host&&!host.querySelector(".chat-panel").hidden)showError(err);}
   }
   function showScreen(){
     if(!host)return;
@@ -70,13 +70,13 @@ export function createOrderChat({api,getLocale,getUser,getCategories,resolveHels
   async function openCenter(){
     if(!host)return;
     reset();visible=true;host.querySelector(".chat-panel").hidden=false;renderList();
-    await refresh();
+    await refresh(true);
   }
   async function openOrder(id,kind){
     if(!host)return;
     reset();visible=true;active=Number(id);host.querySelector(".chat-panel").hidden=false;
     host.querySelector(".chat-content").replaceChildren(node("p","chat-muted",t("title")+"…"));
-    await refresh();
+    await refresh(true);
     if(kind&&thread?.can_propose&&!thread.pending_id)showProposalForm(kind);
   }
   function proposalCard(message){
