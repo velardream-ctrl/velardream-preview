@@ -116,4 +116,33 @@ tr:hover td{background:var(--ak-soft)}
 @media(max-width:380px){main{padding-left:12px;padding-right:12px}.user-count{padding:9px}.user-card-top{gap:7px;grid-template-columns:36px minmax(0,1fr) auto}.user-avatar{width:36px;height:36px}.user-state{max-width:78px;font-size:.67rem}.user-card{padding:12px}}
 
 .admin-app-mark{border-radius:12px;object-fit:contain;box-shadow:var(--ak-shadow)}
+
+.business-review-panel{min-width:0}
+.business-review-counts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:14px 0}
+.business-review-counts .admin-kpi{min-width:0;min-height:90px;white-space:normal;overflow-wrap:anywhere;padding:10px 6px}
+.business-review-counts .admin-kpi strong{font-size:1.6rem}
+.business-review-counts button[aria-pressed=true]{outline:2px solid #419767;outline-offset:-2px}
+.business-review-counts [data-business-filter=pending] strong{color:#946817}
+.business-review-counts [data-business-filter=approved] strong{color:#28784f}
+.business-review-counts [data-business-filter=rejected] strong{color:#ab4545}
+.business-review-filters{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}
+.business-review-filters button[aria-pressed=true]{outline:2px solid #419767;outline-offset:-2px}
+.business-review-panel input[type=search]{display:block;width:100%;box-sizing:border-box;min-width:0;margin:12px 0}
+.business-review-card{padding:16px;border:1px solid #cad8ce;border-radius:15px;margin:12px 0;background:#f8fbf8;overflow-wrap:anywhere;min-width:0}
+.business-review-head{display:flex;align-items:start;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.business-review-head strong{font-size:1.06rem}
+.business-review-status{font-size:.8rem;padding:4px 8px;background:#e6ece7;color:#45634f;border-radius:20px}
+.business-review-status.pending{background:#f7ebce;color:#825712}.business-review-status.approved{background:#dceee0;color:#206a40}.business-review-status.rejected{background:#f6dddd;color:#963939}
+.business-review-card p{margin:8px 0}.business-review-card .business-number{font-weight:650;font-variant-numeric:tabular-nums}
+.business-review-card a{display:inline-block;margin:8px 0;padding:9px 12px;border:1px solid #a8c3b1;border-radius:9px}
+.business-review-card textarea{display:block;box-sizing:border-box;width:100%;min-width:0;max-width:100%;margin:12px 0;resize:vertical}
+.business-review-actions{display:flex;flex-wrap:wrap;gap:8px}.business-review-actions button{flex:1 1 135px;min-height:44px;white-space:normal}.business-review-actions .reject-business{background:#963f3f;color:#fff;border-color:#963f3f}.business-review-actions button:disabled{opacity:.55;cursor:not-allowed}
+.business-review-error{color:#a22d30}
+html[data-theme=dark] .business-review-card{background:#24312a;border-color:#42584a}
+html[data-theme=dark] .business-review-status.pending{background:#5d492a;color:#ffe0a1}
+html[data-theme=dark] .business-review-status.approved{background:#30543b;color:#b9e6c9}
+html[data-theme=dark] .business-review-status.rejected{background:#633c3c;color:#ffc3c3}
+html[data-theme=dark] .business-review-counts [data-business-filter=pending] strong{color:#e8bd71}html[data-theme=dark] .business-review-counts [data-business-filter=approved] strong{color:#92d5ac}html[data-theme=dark] .business-review-counts [data-business-filter=rejected] strong{color:#e69a9a}
+@media(max-width:350px){.business-review-counts{gap:4px}.business-review-counts .admin-kpi span{font-size:.7rem}.business-review-card{padding:11px}}
+
 </style><header><div><img class="admin-app-mark" width="44" height="44" src="/admin-icon.svg" alt=""><div class="admin-brand"><strong>Apukaveri</strong><small id="adminRole">Admin</small></div><div class="header-settings"><div class="compact-setting"><button type="button" id="themeButton" class="header-icon-button" aria-controls="themeMenu" aria-expanded="false" aria-label="Ulkoasu"><svg class="theme-icon theme-auto" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v2M3 12h2M5.6 5.6 7 7M5.6 18.4 7 17M12 19v2M12 7a5 5 0 0 0 0 10"/><path d="M15 3a9 9 0 1 0 6 14A8 8 0 0 1 15 3Z"/></svg><svg class="theme-icon theme-light" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M19 5l-1.5 1.5m-11 11L5 19"/></svg><svg class="theme-icon theme-dark" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 14.2A9 9 0 0 1 9.8 3.2a9 9 0 1 0 11 11Z"/></svg></button><div id="themeMenu" class="compact-menu" hidden></div></div><div class="compact-setting"><button type="button" id="languageButton" class="header-icon-button language-code" aria-controls="languageMenu" aria-expanded="false" aria-label="Kieli">FI</button><div id="languageMenu" class="compact-menu" hidden></div></div><select id="adminTheme" hidden aria-hidden="true" tabindex="-1"><option value="auto">Automaattinen</option><option value="light">Vaalea</option><option value="dark">Tumma</option></select><select id="lang" hidden aria-hidden="true" tabindex="-1"><option value="fi">Suomi</option><option value="en">English</option><option value="ru">Русский</option></select></div></div></header><div id="adminToast" role="status" hidden></div><nav id="adminSidebar" aria-label="Admin"></nav><main id="panel"></main><nav id="adminMore" hidden aria-label="More"></nav><nav id="adminBottom" aria-label="Admin"></nav><script type="module" src="/owner.mjs"></script></html>
