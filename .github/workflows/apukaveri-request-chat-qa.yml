@@ -32,3 +32,7 @@ jobs:
           JS
       - name: API and security tests
         run: node --test tests/request-chat.test.mjs tests/account-management.test.mjs tests/paid-dispute-upgrade.test.mjs
+      - name: Browser dependencies
+        run: npm install --no-save --no-package-lock playwright && npx playwright install --with-deps chromium webkit
+      - name: Request and chat browser smoke
+        run: node tests/request-chat-browser.mjs
