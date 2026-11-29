@@ -48,6 +48,7 @@ export async function finance(path, post, b, user, sql, db, json, url, requireTe
       kind,
       detail,
     );
+  if(path==="/api/admin/users"&&!post)return json((await sql("SELECT a.id,a.pilot_role,a.verified,p.alias,p.city,p.available,(SELECT COUNT(*) FROM orders o WHERE o.deleted_at IS NULL AND (o.customer=a.id OR o.provider=a.id)) orders_count FROM accounts a LEFT JOIN profiles p ON p.user=a.id WHERE a.owner=0 ORDER BY a.id DESC LIMIT 500").all()).results);
   if (path === "/api/admin/release-test-payment" && post) {
     const result = await sql(
       `UPDATE orders SET cancelled=? WHERE id=? AND cancelled=0
@@ -195,7 +196,7 @@ export async function finance(path, post, b, user, sql, db, json, url, requireTe
     const where = parts.length ? " WHERE " + parts.join(" AND ") : "";
     const rows = (
       await sql(
-        "SELECT o.*,(SELECT CASE WHEN status='reserved' AND expires<=unixepoch() THEN 'expired' ELSE status END FROM test_card_payments WHERE order_id=o.id) card_status,(o.end < (unixepoch()-86400)*1000) review_overdue,EXISTS(SELECT 1 FROM events WHERE order_id=o.id AND kind='completion_confirmed') completed,EXISTS(SELECT 1 FROM events WHERE order_id=o.id AND kind='disputed') disputed FROM orders o" +
+        "SELECT o.*,(SELECT CASE WHEN status='reserved' AND expires<=unixepoch() THEN 'expired' ELSE status END FROM test_card_payments WHERE order_id=o.id) card_status,(o.end < (unixepoch()-86400)*1000) review_overdue,EXISTS(SELECT 1 FROM events WHERE order_id=o.id AND kind='completion_confirmed') completed,CASE WHEN EXISTS(SELECT 1 FROM order_disputes d WHERE d.order_id=o.id) THEN EXISTS(SELECT 1 FROM order_disputes d WHERE d.order_id=o.id AND d.status='open' AND d.escalated=1) ELSE EXISTS(SELECT 1 FROM events WHERE order_id=o.id AND kind='disputed') END disputed,(SELECT status FROM order_disputes d WHERE d.order_id=o.id AND d.escalated=1) dispute_status FROM orders o" +
           where +
           " ORDER BY o.id DESC",
         ...args,

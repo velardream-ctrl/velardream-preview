@@ -1,3 +1,4 @@
+import {initTheme} from "./theme.mjs";
 const words = [
   ["Omistajan näkymä", "Панель владельца", "Owner dashboard"],
   ["Rekisteröityneet", "Зарегистрированы", "Registered"],
@@ -286,7 +287,7 @@ async function refreshSupport(force=false){
  const section=el("supportCenter");if(!section||supportBusy)return;
  supportBusy=true;
  try{
- const items=await api("chat/support-list"),w=supportWords[lang],next=JSON.stringify(items);
+ const items=await api("chat/support-list"),w=supportWords[lang],next=JSON.stringify(items);adminSupportCount(items);
  const ids=new Set(items.filter(x=>x.status==="new").map(x=>x.seq));
  if(supportSeen&&[...ids].some(x=>!supportSeen.has(x)))supportNotice(w.newNotice);
  supportSeen=ids;
@@ -296,12 +297,6 @@ async function refreshSupport(force=false){
  section.replaceChildren();
  const heading=document.createElement("h2");heading.textContent=w.title+" · "+items.filter(x=>x.status!=="resolved").length;section.append(heading);
  const summary=document.createElement("div");summary.className="support-summary";for(const key of ["new","viewed","resolved"]){const tag=document.createElement("span");tag.textContent=w[key]+": "+items.filter(x=>x.status===key).length;summary.append(tag);}section.append(summary);
- const controls=document.createElement("div");controls.className="row";
- const push=document.createElement("button");push.id="adminPush";push.type="button";paintAdminPush(push);
- push.onclick=async e=>{e.stopPropagation();push.disabled=true;try{if(!await syncAdminPush(true))supportNotice(w.error);}catch{supportNotice(w.error);}finally{push.disabled=false;}};
- syncAdminPush().catch(()=>{});
- const logout=document.createElement("button");logout.textContent=w.logout;logout.type="button";logout.onclick=async e=>{e.stopPropagation();try{await api("admin/logout",{});location.replace("/admin");}catch{supportNotice(w.error);}};
- controls.append(push,logout);section.append(controls);
  if(!items.length){const empty=document.createElement("p");empty.textContent=w.empty;section.append(empty);}
  for(const item of items){
   const row=document.createElement("article");row.className="support-card";row.dataset.order=String(item.id);row.dataset.supportOpen="false";
@@ -328,14 +323,62 @@ async function refreshSupport(force=false){
 }
 window.addEventListener("focus",()=>{refreshSupport().catch(()=>{});syncAdminPush().catch(()=>{});});
 setInterval(()=>{if(!document.hidden)refreshSupport().catch(()=>{})},5000);
-if("serviceWorker" in navigator)navigator.serviceWorker.addEventListener("message",event=>{if(event.data?.type==="apukaveri-changed")refreshSupport().catch(()=>{})});
+if("serviceWorker" in navigator)navigator.serviceWorker.addEventListener("message",event=>{if(event.data?.type==="apukaveri-changed")refreshSupport().catch(()=>{});if(event.data?.type==="apukaveri-admin-open")goAdmin("disputes")});
+const adminNavWords={"ru":["Обзор","Пользователи","Заказы","Споры и поддержка","Финансы","Услуги и категории","Статистика","Журнал событий","Настройки","Ещё","Администратор","Требуют внимания","Активные заказы","Срок истёк","Ожидает исполнителя","Согласован","Выполнен","Отменён","Спор решён","Просмотр аккаунтов. Проверка личности и блокировки — следующий этап.","Обновить данные","Сначала сохраните изменения.","Имя","Роль","Заказчик","Исполнитель","Обе роли"],"fi":["Yleiskatsaus","Käyttäjät","Tilaukset","Riidat ja tuki","Talous","Palvelut ja luokat","Tilastot","Tapahtumaloki","Asetukset","Lisää","Ylläpito","Vaatii huomiota","Aktiiviset tilaukset","Aika päättyi","Odottaa auttajaa","Sovittu","Valmis","Peruttu","Riita ratkaistu","Tilien katselu. Henkilöllisyyden tarkistus ja estot myöhemmin.","Päivitä tiedot","Tallenna muutokset ensin.","Nimi","Rooli","Tilaaja","Auttaja","Molemmat"],"en":["Overview","Users","Orders","Disputes and support","Finance","Services and categories","Analytics","Event log","Settings","More","Administrator","Needs attention","Active orders","Expired","Waiting for helper","Agreed","Completed","Cancelled","Dispute resolved","View accounts. Identity checks and blocking will follow.","Refresh data","Save changes first.","Name","Role","Customer","Helper","Both roles"]};
+const adminPages=["overview","users","orders","disputes","finance","services","analytics","logs","settings"],adminGlyph=["⌂","♙","▣","⚖","€","▤","▥","≡","⚙","☰"];
+let adminPage=adminPages.includes(location.hash.slice(1))?location.hash.slice(1):"overview",adminMore=false;
+const adminTheme=initTheme({select:el("adminTheme")});
+let lastAdminUsers=null,dirtyAdminFields=new Map(),lastSupportCount=0;
+function goAdmin(key,changeHash=true){
+ if(!adminPages.includes(key))key="overview";adminPage=key;adminMore=false;el("adminMore").hidden=true;
+ for(const page of document.querySelectorAll("[data-admin-screen]"))page.hidden=page.dataset.adminScreen!==key;
+ for(const b of document.querySelectorAll("[data-admin-page]")){if(b.dataset.adminPage===key)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current");if(b.dataset.adminPage==="more")b.setAttribute("aria-expanded","false");}
+ if(changeHash&&location.hash!=="#"+key)history.pushState(null,"","#"+key);window.scrollTo(0,0);
+}
+function adminSupportCount(items){
+ lastSupportCount=items.filter(x=>x.status!=="resolved").length;
+ for(const b of document.querySelectorAll(".admin-nav-badge,[data-open-disputes]")){b.textContent=String(lastSupportCount);if(b.classList.contains("admin-nav-badge"))b.hidden=!lastSupportCount;}
+}
+function drawAdminNavigation(){
+ const w=adminNavWords[lang];
+ const make=key=>{const i=key==="more"?9:adminPages.indexOf(key),b=document.createElement("button");b.type="button";b.dataset.adminPage=key;const icon=document.createElement("span");icon.className="admin-nav-icon";icon.textContent=adminGlyph[i];const name=document.createElement("span");name.textContent=w[i];b.append(icon,name);if(key==="disputes"){const badge=document.createElement("span");badge.className="admin-nav-badge";badge.textContent=String(lastSupportCount);badge.hidden=!lastSupportCount;b.append(badge);}b.onclick=()=>{if(key==="more"){adminMore=!adminMore;el("adminMore").hidden=!adminMore;b.setAttribute("aria-expanded",String(adminMore));}else goAdmin(key);};return b;};
+ for(const [id,keys] of [["adminSidebar",adminPages],["adminBottom",["overview","orders","disputes","finance","more"]],["adminMore",["users","services","analytics","logs","settings"]]])el(id).replaceChildren(...keys.map(make));
+ el("adminRole").textContent=w[10];adminTheme.translate(lang);
+}
+function adminTable(rows,headers){
+ const section=document.createElement("section"),scroll=document.createElement("div");scroll.className="scroll";const table=document.createElement("table"),tr=table.createTHead().insertRow();for(const h of headers){const th=document.createElement("th");th.textContent=h;tr.append(th);}for(const row of rows){const tr=table.insertRow();for(const v of row)tr.insertCell().textContent=v??"—";}if(!rows.length){const p=document.createElement("p");p.textContent=t(18);section.append(p);}else{scroll.append(table);section.append(scroll);}return section;
+}
+function organizeAdmin(r,review){
+ const panel=el("panel"),w=adminNavWords[lang],sections=Object.fromEntries(adminPages.map((key,i)=>{const page=document.createElement("div");page.dataset.adminScreen=key;page.hidden=true;const h=document.createElement("h1");h.textContent=w[i];page.append(h);return [key,page];}));
+ const keep=(id,key)=>{const target=el(id);if(target){const section=target.closest("section");if(section)sections[key].append(section);}};
+ const overview=document.createElement("div");overview.className="cards";
+ for(const [key,label,value] of [["disputes",w[11],lastSupportCount],["users",w[1],r.users.registered],["orders",w[12],r.orders.filter(x=>x.provider&&!x.cancelled&&!x.completed&&!x.disputed).length],["finance",t(7),money(r.totals.accrual||0)]]){const card=document.createElement("button");card.type="button";card.className="admin-kpi";const title=document.createElement("span");title.textContent=label;const amount=document.createElement("strong");amount.textContent=String(value);if(key==="disputes")amount.dataset.openDisputes="1";card.append(title,amount);card.onclick=()=>goAdmin(key);overview.append(card);}sections.overview.append(overview);
+ const hint=document.createElement("p");hint.textContent=w[19];sections.users.append(hint);
+ if(lastAdminUsers)sections.users.append(adminTable(lastAdminUsers.map(u=>["#"+u.id,u.alias,w[u.pilot_role==="customer"?24:u.pilot_role==="helper"?25:26],u.city,u.orders_count]),["ID",w[22],w[23],t(19),w[2]]));else{const p=document.createElement("p");p.textContent=supportWords[lang].error;sections.users.append(p);}
+ keep("filter","orders");
+ const status=x=>x.disputed?w[3]:x.dispute_status==="resolved"?w[18]:x.cancelled?w[17]:x.completed?w[16]:x.provider?w[15]:x.start<=Date.now()?w[13]:w[14];
+ sections.orders.append(adminTable(r.orders.filter(x=>!x.deleted_at).map(x=>["#"+x.id,cats.find(c=>c.id===x.category)?.[lang],x.city,new Date(x.start).toLocaleString(lang,{timeZone:"Europe/Helsinki"}),status(x)]),[t(32),t(20),t(19),t(38),w[2]]));
+ keep("supportCenter","disputes");if(review.children.length>1)sections.finance.append(review);
+ for(const id of ["rate","customer-fee-result","who","order","ledger","invoices"])keep(id,"finance");
+ keep("cat","services");keep("helpers","analytics");keep("events","logs");
+ const all=panel.querySelector(".cards");if(all)sections.analytics.append(all);
+ const note=document.createElement("p");note.textContent=paymentStatus[lang];sections.finance.append(note);
+ const settings=document.createElement("section"),push=document.createElement("button");push.type="button";push.id="adminPush";paintAdminPush(push);push.onclick=async()=>{push.disabled=true;try{if(!await syncAdminPush(true))supportNotice(supportWords[lang].error);}catch{supportNotice(supportWords[lang].error);}finally{push.disabled=false;}};
+ const logout=document.createElement("button");logout.type="button";logout.textContent=supportWords[lang].logout;logout.onclick=async()=>{try{await api("admin/logout",{});location.replace("/admin");}catch{supportNotice(supportWords[lang].error);}};
+ const refresh=document.createElement("button");refresh.type="button";refresh.textContent=w[20];refresh.onclick=()=>{if(dirtyAdminFields.size){supportNotice(w[21]);return;}render().catch(()=>supportNotice(supportWords[lang].error));};settings.append(push,refresh,logout);sections.settings.append(settings);
+ const output=el("status");panel.replaceChildren(...adminPages.map(k=>sections[k]),output);drawAdminNavigation();goAdmin(adminPage,false);syncAdminPush().catch(()=>{});
+}
+window.addEventListener("hashchange",()=>goAdmin(location.hash.slice(1),false));
+window.addEventListener("popstate",()=>goAdmin(location.hash.slice(1),false));
+function recordAdminDraft(event){const node=event.target;if(node.id&&node.matches("input,select,textarea")){dirtyAdminFields.set(node.id,{value:node.value,checked:node.checked});if(node.id==="cat")for(const id of ["name-fi","name-ru","name-en","percent"]){const input=el(id);if(input)dirtyAdminFields.set(id,{value:input.value,checked:input.checked});}}}
+el("panel").addEventListener("input",recordAdminDraft);el("panel").addEventListener("change",recordAdminDraft);
 async function render() {
   document.documentElement.lang = lang;
   el("lang").value = lang;
-  const [r, c] = await Promise.all([
+  const [r, c, users] = await Promise.all([
     api("admin/report?" + filters),
-    api("categories"),
-  ]);
+    api("categories"),api("admin/users").catch(()=>null),
+  ]);lastAdminUsers=users;
   cats = c;
   const done = r.orders.filter((o) => o.completed),
     sum = (arr, f) => arr.reduce((n, x) => n + f(x), 0);
@@ -506,8 +549,11 @@ async function render() {
     ]),
     [49, 48, 32, 50, 34],
   );
+  organizeAdmin(r,review);
+  for(const [id,value] of dirtyAdminFields){const node=el(id);if(node){node.value=value.value;if(node.type==="checkbox")node.checked=value.checked;}}
 }
 el("lang").onchange = () => {
+  if(dirtyAdminFields.size){el("lang").value=lang;supportNotice(adminNavWords[lang][21]);return;}
   lang = el("lang").value;
   localStorage.setItem(key, lang);
   render();
@@ -576,6 +622,7 @@ el("panel").onclick = async (e) => {
         reason: el("reason").value,
         ref: crypto.randomUUID(),
       });
+    for(const field of ({filter:["city","category","helper","from","to"],policy:["rate","cash","split"],savecat:["cat","name-fi","name-en","name-ru","percent"],savehelper:["who","custom"],entry:["order","kind","amount","reason"]}[id]||[]))dirtyAdminFields.delete(field);
     await render();
     if (id !== "filter") el("status").textContent = t(25);
   } catch (err) {
