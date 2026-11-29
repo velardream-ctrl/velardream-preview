@@ -558,7 +558,7 @@ function homeMarkup(){
     (!helper?'<button type="button" class="home-primary" data-screen-link="create">'+w.create+'<span>'+w.createHint+'</span></button>':'')+'</section>'+
     '<div class="home-grid">'+tile("orders",helper?w.incoming:w.pending,w.ordersHint,helper?"incoming":"pending")+
     tile("orders",w.active,w.ordersHint,"active")+tile("chat",n[2],w.chatHint,"unread")+
-    tile("balance",n[3],w.balanceHint)+tile("profile",n[4],w.profileHint)+'</div>';
+    tile("balance",n[3],w.balanceHint)+'</div>';
 }
 function organizeScreens(){
   const app=el("app"), nav=el("bottomNav"), wallet=el("walletPanel"), chat=el("chatCenter"), orders=el("customerOrders"), profile=el("providerProfile"), customerProfile=el("customerProfile");
