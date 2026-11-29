@@ -101,6 +101,7 @@ test("synthetic account, permissions, persistence, concurrent claims and reset",
     );
   const start = Math.ceil(Date.now() / 60000) * 60000 + 3600000,
     order = {
+      description: "Synthetic test task with clear instructions",
       kind: "urgent",
       city: "Kitee",
       category: 3,
