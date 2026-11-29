@@ -35,7 +35,7 @@ export async function preliminaryChat({path,post,b,user,sql,json,now,env,url,cov
   if(!Number.isSafeInteger(b.message)||b.message<=0||body!==null&&(!body||body.length>2000))return json({},400);
   const r=await sql("INSERT INTO chat_text_revisions(source,message_id,actor,body,created) SELECT 'pre',m.id,?,?,? FROM visible_pre_messages m JOIN orders o ON o.id=m.order_id WHERE m.id=? AND m.order_id=? AND m.helper=? AND m.sender=? AND m.deleted=0 AND m.revision_id IS ? AND o.provider IS NOT ? AND o.deleted_at IS NULL",user.id,body,now,b.message,id,helper,user.id,b.revision??null,helper).run();
   if(r.meta.changes&&env.queuePush)env.queuePush(notifyUser(sql,other,url.origin));
-  return json(r.meta.changes?{}:{error:"order_locked"},r.meta.changes?200:409);
+  return json(r.meta.changes?{revision:r.meta.last_row_id}:{error:"order_locked"},r.meta.changes?200:409);
  }
  if(path==="/api/chat/pre/send"&&post){
   const body=typeof b.text==="string"?b.text.trim():"";
