@@ -1,0 +1,73 @@
+import { chromium } from "playwright";
+import { createServer } from "node:http";
+import { readFile } from "node:fs/promises";
+import assert from "node:assert/strict";
+import { database } from "../server/local.mjs";
+import worker,{password} from "../server/worker.mjs";
+import {adminIconResponse} from "../server/admin-icons.mjs";
+const db=database(),secret="qa-owner-secret-not-a-real-password-1234",pass="qa-staff-password-1234",env={MODE:"synthetic",DB:db,invitationPilot:true,PILOT_ADMIN_PASSWORD:secret};
+const run=(q,...a)=>db.prepare(q).bind(...a).run();
+run("INSERT INTO accounts(id,email,password,verified,pilot_role) VALUES(101,'demo-browserqa@example.invalid',?,1,'helper')",await password(pass,"qa-browser"));
+run("INSERT INTO profiles(user,alias,available,city) VALUES(101,'Browser QA',1,'Joensuu')");
+const root=new URL("../server-build/",import.meta.url);
+let base;
+const server=createServer(async(req,res)=>{
+ try{
+  const url=new URL(req.url,base);let response;
+  if(url.pathname.startsWith("/api/")){
+   const chunks=[];for await(const chunk of req)chunks.push(chunk);
+   const body=Buffer.concat(chunks);response=await worker.fetch(new Request(url,{method:req.method,headers:req.headers,...(body.length?{body}: {})}),env);
+  }else if(["/admin-icon.svg","/admin-icon192.png"].includes(url.pathname))response=adminIconResponse(url.pathname);
+  else {
+   const file=url.pathname==="/admin"?"admin.html":url.pathname.slice(1);
+   if(!/^[a-zA-Z0-9._-]+$/.test(file))throw Error("invalid asset");
+   const data=await readFile(new URL(file,root));
+   const mime=file.endsWith(".html")?"text/html; charset=utf-8":file.endsWith(".mjs")||file.endsWith(".js")?"text/javascript":file.endsWith(".svg")?"image/svg+xml":file.endsWith(".png")?"image/png":"application/json";
+   response=new Response(data,{headers:{"Content-Type":mime}});
+  }
+  res.writeHead(response.status,Object.fromEntries(response.headers));res.end(Buffer.from(await response.arrayBuffer()));
+ }catch(e){res.writeHead(404).end(String(e));}
+});
+await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));base="http://127.0.0.1:"+server.address().port;
+const browser=await chromium.launch({headless:true});
+try{
+ const context=await browser.newContext({viewport:{width:390,height:844},colorScheme:"dark"});
+ await context.addInitScript(()=>localStorage.setItem("apukaveri-demo-language","ru"));
+ const auth=await context.request.post(base+"/api/admin/login",{headers:{Origin:base},data:{password:secret}});
+ assert.equal(auth.status(),200,await auth.text());
+ await context.addCookies([{name:"ak_admin_session",value:auth.headers()["set-cookie"].match(/ak_admin_session=([^;]+)/)[1],url:base,httpOnly:true,sameSite:"Strict"}]);
+ const page=await context.newPage();const errors=[];page.on("pageerror",e=>errors.push(String(e)));
+ await page.goto(base+"/admin#users");
+ await page.locator('.user-card').filter({hasText:"Browser QA"}).waitFor();
+ for(const width of [320,390,768,1440]){
+  await page.setViewportSize({width,height:900});
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,"overflow "+width);
+ }
+ await page.setViewportSize({width:390,height:844});
+ const card=page.locator('.user-card').filter({hasText:"Browser QA"});
+ await card.getByRole("button",{name:"Управление"}).click();
+ await card.locator('select').selectOption("moderator");
+ await card.locator('textarea').fill("Browser role test");
+ page.once("dialog",d=>d.accept());
+ await card.getByRole("button",{name:"Подтвердить",exact:true}).click();
+ await card.locator('.user-role').filter({hasText:"Модератор"}).waitFor();
+ await card.getByRole("button",{name:"Управление"}).click();
+ await card.locator('select').selectOption("block");
+ await card.locator('textarea').fill("Browser block test");
+ page.once("dialog",d=>d.accept());
+ await card.getByRole("button",{name:"Подтвердить",exact:true}).click();
+ await card.locator('.user-state.blocked').waitFor();
+ await page.locator('[data-user-filter="blocked"]').click();
+ assert.equal(await page.locator('.user-card').count(),1);
+ await page.locator('[data-user-filter="all"]').click();
+ await page.locator('#themeButton').click();
+ await page.locator('#themeMenu button').nth(1).click();
+ await page.locator('#languageButton').click();
+ await page.locator('#languageMenu button').filter({hasText:"English"}).click();
+ await page.getByRole("heading",{name:"Users",exact:true}).waitFor();
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+ assert.equal(await page.locator('header .admin-app-mark').evaluate(img=>img.complete&&img.naturalWidth>0),true);
+ assert.equal(await page.evaluate(async()=>{const img=new Image();img.src="/admin-icon192.png";await img.decode();return img.naturalWidth===192&&img.naturalHeight===192;}),true);
+ assert.deepEqual(errors,[]);
+ console.log("PASS browser: mobile and desktop widths, owner role appointment, block, filters, theme, language and admin icons");
+}finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
