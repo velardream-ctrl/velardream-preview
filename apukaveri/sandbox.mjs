@@ -187,6 +187,7 @@ function setOffline(value){
  document.documentElement.classList.toggle("app-offline",value);
  const badge=el("offlineIndicator");
  if(badge){badge.hidden=!value;badge.textContent=offlineWords().status;badge.title=offlineWords().last;}
+ const note=el("walletDataNote");if(note)note.textContent=value?offlineWords().last:displayCopy[locale].test;
 }
 function offlineRead(name,error){
  setOffline(true);
@@ -196,7 +197,7 @@ function offlineRead(name,error){
  if(name==="avatar")return {};
  if(name==="inbox")return {unread:0};
  if(!offlineReads.has(name)||!(name in snapshot.data))throw error;
- return structuredClone(snapshot.data[name]);
+ return JSON.parse(JSON.stringify(snapshot.data[name]));
 }
 let pendingWrites=0;
 async function api(name, data) {
@@ -432,6 +433,7 @@ function applyRelease(){
 }
 async function checkRelease(manual=false){
   if(document.hidden&&!manual)return;
+  if(offlineMode||navigator.onLine===false){if(manual)noticeToast(offlineWords().blocked,{error:true});return;}
   if(installedRelease==="dev"){
     if(manual){requestLiveSync();noticeToast(releaseWords().dev);}
     return;
@@ -526,7 +528,7 @@ function observeChats(rows){
 }
 function walletPanel() {
   const copy = walletCopy[locale], d = displayCopy[locale];
-  return '<article id="walletPanel" class="wallet-top"><div class="wallet-counter"><div><span class="wallet-label">'+d.balance+'</span><strong id="walletBalance" role="status">'+d.load+'</strong><small>'+d.test+'</small></div>'+uiIcon("wallet")+'</div>'+
+  return '<article id="walletPanel" class="wallet-top"><div class="wallet-counter"><div><span class="wallet-label">'+d.balance+'</span><strong id="walletBalance" role="status">'+d.load+'</strong><small id="walletDataNote">'+(offlineMode?offlineWords().last:d.test)+'</small></div>'+uiIcon("wallet")+'</div>'+
     '<details class="wallet-details"><summary>'+d.money+'</summary>'+
     '<label>' + copy[1] + '<input id="walletAmount" type="number" min="0.01" max="1000" step="0.01" value="40"></label>' +
     '<div class="actions"><button data-wallet="topup">' + copy[2] +
@@ -1711,7 +1713,7 @@ async function restoreConnection(){
       if(!me){await refresh();return;}
       const current=await api("me");
       if(offlineMode)return;
-      if(current.id!==me.id||current.pilot_role!==me.pilot_role){clearToasts();await refresh();return;}
+      if(current.id!==me.id||current.pilot_role!==me.pilot_role){clearToasts();orderSnapshot="";await refresh();return;}
       me=current;showCurrentRole();ensureLiveConnection();requestLiveSync();checkRelease();
     }catch(error){
       if(error.status===401){clearOfflineSnapshot();setOffline(false);me=null;stopLiveConnection();render();noticeToast(offlineWords().expired,{error:true});}
@@ -1729,7 +1731,7 @@ try {
 checkRelease();
 
 if("serviceWorker" in navigator){
-  if(location.protocol==="https:"&&location.hostname.endsWith(".workers.dev")){
+  if(location.protocol==="https:"){
     navigator.serviceWorker.register("/pilot-push.js").then(()=>navigator.serviceWorker.ready).then(registration=>{
       registration.active?.postMessage({type:"apukaveri-warm-shell",version:installedRelease});
     }).catch(()=>{});
