@@ -185,12 +185,31 @@ test("synthetic account, permissions, persistence, concurrent claims and reset",
   assert.equal(edited.start,editTime.start);
   assert.equal(edited.revision,1);
   assert.equal(edited.labour,editSlot.labour??0);
+  // Available work is visible in chat before any claim; pair identity is private.
+  const preList=(await (await api("chat/list",null,p)).json());
+  assert.ok(preList.some(x=>x.id===editId&&x.helper===2&&x.preliminary&&x.can_write));
+  assert.equal((await api("chat/pre/thread?id="+editId+"&helper=2",null,otherCustomer)).status,404);
+  assert.equal((await api("chat/pre/send",{id:editId,helper:2,text:"Can I bring my own supplies?"},p)).status,201);
+  const preThread=await (await api("chat/pre/thread?id="+editId+"&helper=2",null,customer)).json();
+  assert.equal(preThread.messages.at(-1).body,"Can I bring my own supplies?");
+  assert.equal(preThread.can_propose,false);
+  assert.equal((await api("chat/pre/thread?id="+editId+"&helper=2",null,q)).status,404);
+  assert.equal((await api("chat/pre/read",{id:editId,helper:2,last:preThread.messages.at(-1).id},customer)).status,200);
+  assert.equal((await api("chat/pre/send",{id:editId,helper:2,text:"Yes, thank you."},customer)).status,201);
+  const stillOpen=(await (await api("orders",null,customer)).json()).find(o=>o.id===editId);
+  assert.equal(stillOpen.provider,null);
+  assert.equal(stillOpen.candidate,null);
   assert.equal((await api("claim",{id:editId,revision:0},p)).status,409);
   assert.equal((await api("claim",{id:editId,revision:1},p)).status,200);
   assert.equal((await api("orders/delete",{id:editId,revision:1},customer)).status,409);
   assert.equal((await api("orders/reschedule",{...editTime,revision:1},customer)).status,409);
   assert.equal((await api("offers/decision",{id:editId,candidate:2,decision:"approve"},customer)).status,200);
   assert.equal((await api("orders/delete",{id:editId,revision:1},customer)).status,409);
+  assert.equal((await (await api("chat/pre/thread?id="+editId+"&helper=2",null,p)).json()).promoted,true);
+  const promoted=(await (await api("chat/thread?id="+editId,null,p)).json());
+  assert.deepEqual(promoted.messages.map(m=>m.body),["Can I bring my own supplies?","Yes, thank you."]);
+  assert.ok(!(await (await api("chat/list",null,p)).json()).some(x=>x.id===editId&&x.preliminary));
+  assert.equal((await api("chat/pre/send",{id:editId,helper:2,text:"duplicate"},p)).status,409);
   // Chat belongs only to actual participants.
   assert.equal((await api("chat/thread?id="+editId,null,q)).status,404);
   assert.equal((await api("chat/send",{id:editId,text:"outsider"},q)).status,404);
