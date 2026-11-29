@@ -32,3 +32,7 @@ jobs:
           JS
       - name: Account management and paid-dispute regression
         run: node --test tests/account-management.test.mjs tests/paid-dispute-upgrade.test.mjs
+      - name: Install browser test dependencies
+        run: npm install --no-save --no-package-lock playwright && npx playwright install --with-deps chromium
+      - name: Admin mobile and desktop browser smoke test
+        run: node tests/admin-browser.mjs
