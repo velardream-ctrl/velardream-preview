@@ -365,18 +365,86 @@ const navIcons={
   balance:'<rect x="3" y="6" width="18" height="15" rx="2"/><path d="m3 8 14-5v3m4 6h-6a2.5 2.5 0 0 0 0 5h6"/><circle cx="16" cy="14.5" r=".5"/>',
   profile:'<circle cx="12" cy="7" r="4"/><path d="M4 22v-2a8 8 0 0 1 16 0v2"/>'
 };
-let activeNav="home";
-function selectNav(key){
-  activeNav=key;
-  for(const b of document.querySelectorAll("#bottomNav button")) {
-    if(b.dataset.nav===key)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current");
+const screenCopy={
+  ru:{welcome:"Чем можем помочь?",helperWelcome:"Готовы помочь?",create:"Создать заявку",createHint:"Выберите услугу и удобное время",ordersHint:"Предложения, активные заказы и история",chatHint:"Переписка и договорённости",profileHint:"Личные данные, услуги и расписание",balanceHint:"Пополнение, вывод и операции",active:"Активные заказы",pending:"Ожидают решения",incoming:"Новые предложения",unread:"Непрочитанные сообщения",back:"К заказам"},
+  fi:{welcome:"Miten voimme auttaa?",helperWelcome:"Valmis auttamaan?",create:"Luo pyyntö",createHint:"Valitse palvelu ja sopiva aika",ordersHint:"Tarjoukset, tilaukset ja historia",chatHint:"Viestit ja sopimukset",profileHint:"Tiedot, palvelut ja aikataulu",balanceHint:"Lisäys, nosto ja tapahtumat",active:"Aktiiviset tilaukset",pending:"Odottaa päätöstä",incoming:"Uudet tarjoukset",unread:"Lukemattomat viestit",back:"Takaisin tilauksiin"},
+  en:{welcome:"How can we help?",helperWelcome:"Ready to help?",create:"Create a request",createHint:"Choose a service and time",ordersHint:"Offers, active orders and history",chatHint:"Messages and agreements",profileHint:"Details, services and schedule",balanceHint:"Top up, withdraw and transactions",active:"Active orders",pending:"Awaiting decision",incoming:"New offers",unread:"Unread messages",back:"Back to orders"}
+};
+const screenKeys=["home","orders","chat","balance","profile","create"];
+let activeNav="home",activeScreen="home",chatUnread=0,homeCounts={active:0,pending:0,incoming:0};
+function allowedScreen(key,role){
+  return screenKeys.includes(key)&&!(key==="create"&&role==="helper")?key:"home";
+}
+function screenFromLocation(){return allowedScreen(location.hash.slice(1),me?.pilot_role);}
+function updateHomeCounts(){
+  for(const [key,count] of Object.entries({...homeCounts,unread:chatUnread})){
+    const item=el("homeCount-"+key);if(item)item.textContent=String(count);
   }
+}
+function selectNav(key){
+  activeNav=key==="create"?"orders":key;
+  for(const b of document.querySelectorAll("#bottomNav button")) {
+    if(b.dataset.nav===activeNav)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current");
+  }
+}
+function navigateScreen(key,{historyMode="push",resetScroll=true}={}){
+  if(!me)return;
+  key=allowedScreen(key,me.pilot_role);
+  const changed=activeScreen!==key;
+  activeScreen=key;
+  for(const section of document.querySelectorAll("[data-app-screen]"))section.hidden=section.dataset.appScreen!==key;
+  selectNav(key);
+  const hash="#"+key;
+  if(historyMode==="push"&&location.hash!==hash)history.pushState(null,"",hash);
+  if(historyMode==="replace"&&location.hash!==hash)history.replaceState(null,"",hash);
+  if(resetScroll&&changed)window.scrollTo(0,0);
+  if(key==="chat")chatUI.showScreen();
+  else chatUI.hideScreen();
+}
+function homeMarkup(){
+  const w=screenCopy[locale],n=navCopy[locale],helper=me.pilot_role==="helper";
+  const tile=(key,title,hint,count)=>'<button type="button" class="home-tile" data-screen-link="'+key+'"><span class="home-tile-title">'+title+(count?'<strong id="homeCount-'+count+'" class="home-count">0</strong>':'')+'</span><span class="home-tile-hint">'+hint+'</span></button>';
+  return '<section class="home-welcome"><h2>'+(helper?w.helperWelcome:w.welcome)+'</h2>'+
+    (!helper?'<button type="button" class="home-primary" data-screen-link="create">'+w.create+'<span>'+w.createHint+'</span></button>':'')+'</section>'+
+    '<div class="home-grid">'+tile("orders",helper?w.incoming:w.pending,w.ordersHint,helper?"incoming":"pending")+
+    tile("orders",w.active,w.ordersHint,"active")+tile("chat",n[2],w.chatHint,"unread")+
+    tile("balance",n[3],w.balanceHint)+tile("profile",n[4],w.profileHint)+'</div>';
+}
+function organizeScreens(){
+  const app=el("app"), nav=el("bottomNav"), wallet=el("walletPanel"), chat=el("chatCenter"), orders=el("customerOrders"), profile=el("providerProfile"), customerProfile=el("customerProfile");
+  const historyPanel=el("orderHistory"), creation=el("createOrderFields"), push=el("enablePush"), offer=el("offerNotice");
+  const walletDetails=wallet.querySelector(".wallet-details");
+  const wrap=(key,title)=>{const section=document.createElement("section");section.dataset.appScreen=key;section.className="app-screen";section.hidden=true;const heading=document.createElement("h1");heading.className="screen-title";heading.textContent=title;section.append(heading);return section;};
+  const n=navCopy[locale],w=screenCopy[locale];
+  const pages=Object.fromEntries(screenKeys.map((key,i)=>[key,wrap(key,key==="create"?w.create:n[i])]));
+  pages.home.innerHTML=homeMarkup();
+  if(offer)pages.home.append(offer);
+  const orderArticle=document.createElement("article");orderArticle.id="orderListPanel";
+  if(me.pilot_role!=="helper"){
+    const create=document.createElement("button");create.type="button";create.className="home-primary";create.dataset.screenLink="create";create.textContent=w.create;pages.orders.append(create);
+  }
+  orderArticle.append(historyPanel);pages.orders.append(orderArticle);
+  if(me.pilot_role!=="helper"){
+    const back=document.createElement("button");back.type="button";back.className="screen-back";back.dataset.screenLink="orders";back.textContent="‹ "+w.back;
+    creation.hidden=false;pages.create.append(back,creation);
+  }else pages.create.append(creation);
+  pages.chat.append(chat);
+  const walletArticle=document.createElement("article");walletArticle.className="wallet-page";walletDetails.open=true;walletArticle.append(walletDetails);pages.balance.append(walletArticle);
+  pages.profile.append(me.pilot_role==="customer"?customerProfile:profile);
+  if(me.pilot_role==="customer")pages.profile.append(profile); // keep hidden helper fields for existing initialization
+  if(push)pages.profile.append(push);
+  const logout=el("accountLogout");if(logout)pages.profile.append(logout);
+  const owner=el("accountOwnerLink");if(owner)pages.profile.append(owner);
+  // Remove the original long layout while keeping existing form nodes and event listeners.
+  app.replaceChildren(wallet,...screenKeys.map(key=>pages[key]),nav);
+  updateHomeCounts();
+  navigateScreen(screenFromLocation(),{historyMode:"replace",resetScroll:false});
 }
 function navMarkup(){
   const words=navCopy[locale]||navCopy.fi;
   return '<nav id="bottomNav" aria-label="'+words[5]+'">'+Object.keys(navIcons).map((key,i)=>'<button type="button" data-nav="'+key+'"'+(key===activeNav?' aria-current="page"':'')+'><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+navIcons[key]+'</svg>'+(key==="chat"?'<span id="navChatBadge" class="nav-badge" hidden>0</span>':'')+'</span><span>'+words[i]+'</span></button>').join("")+'</nav>';
 }
-const chatUI=createOrderChat({api,getLocale:()=>locale,getUser:()=>me,getCategories:()=>cats,resolveHelsinki,helsinkiDate,onChanged:()=>orders(),onUnread:count=>{const badge=el("navChatBadge");if(badge){badge.hidden=!count;badge.textContent=count>99?"99+":String(count);}}});
+const chatUI=createOrderChat({api,getLocale:()=>locale,getUser:()=>me,getCategories:()=>cats,resolveHelsinki,helsinkiDate,onChanged:()=>orders(),onUnread:count=>{chatUnread=count;updateHomeCounts();const badge=el("navChatBadge");if(badge){badge.hidden=!count;badge.textContent=count>99?"99+":String(count);}}});
 const themeController = initTheme();
 function render() {
   repeatTarget = null;
@@ -388,14 +456,10 @@ function render() {
   const w = workflow[locale];
   let html = "<h1>" + (me?.pilot_role ? w[Number(me.pilot_role === "helper")] : t(0)) + "</h1>";
   if (!pilot) html += '<a href="/">' + t(27) + "</a> ";
-  if (me?.owner) html += ownerLink;
+  if (me?.owner) html += '<div id="accountOwnerLink">'+ownerLink+'</div>';
   const [findHelp, offerHelp, orderMunicipality] = roleCopy[locale];
   if (me) html += walletPanel()+'<article id="chatCenter"></article>';
-  if (me) html += '<div class="actions">' +
-    (me.pilot_role !== "helper" ? '<a href="#customerOrders">' + findHelp + '</a>' : "") +
-    (me.pilot_role !== "customer" ? '<a href="#providerProfile">' + offerHelp + '</a>' : "") +
-    (me.pilot_role === "customer" ? ' <a href="#orderHistory">' + w[4] + '</a>' : "") +
-    '</div>';
+  // Signed-in navigation is rendered as separate screens below.
   if (me?.pilot_role) html += '<p id="offerNotice" role="status" hidden></p><button type="button" id="enablePush">' + pushCopy[locale][0] + '</button>';
   if (!me && pilotRole) {
     const title = pilotRegistration[locale][pilotRole === "helper" ? 1 : 0];
@@ -447,7 +511,7 @@ function render() {
       button(52) +
       '</article><article id="customerOrders"><h2>' +
       (me.pilot_role === "helper" ? w[3] : w[2]) +
-      '</h2><div'  + (me.pilot_role === 'helper' ? ' hidden' : '') + '><p>' + w[9] + '</p><label><span id="orderMunicipalityLabel">' + orderMunicipality + '</span><select id="orderMunicipality" required></select></label>' +
+      '</h2><div id="createOrderFields"'  + (me.pilot_role === 'helper' ? ' hidden' : '') + '><p>' + w[9] + '</p><label><span id="orderMunicipalityLabel">' + orderMunicipality + '</span><select id="orderMunicipality" required></select></label>' +
       field(13, '<select id="orderCity" required></select>') +
       field(14, '<select id="orderCategory"></select>') +
       '<label><strong>' + priceLabels[locale][0] + '</strong><input id="labour" inputmode="decimal" required placeholder="25"></label>' +
@@ -481,28 +545,14 @@ function render() {
       '<div id="orderHistory">' + (me.pilot_role === "helper" ? "" : "<h2>" + w[4] + "</h2>") +
       '<p id="sentNotice" role="status" hidden></p><div class="actions">' + button(19) +
       '<span id="unread" role="status" aria-live="polite" aria-atomic="true"></span></div><ul id="orders"></ul></div></article>' +
-      (pilotRole ? '<a href="/cdn-cgi/access/logout">' + t(21) + "</a>" : button(21));
+      '<div id="accountLogout">'+(pilotRole ? '<a href="/cdn-cgi/access/logout">' + t(21) + "</a>" : button(21))+'</div>';
   if(me && me.pilot_role==="customer") html+='<article id="customerProfile"><h2>'+navCopy[locale][4]+'</h2><div class="helper-card-header">'+uiIcon("person")+'<div><strong id="customerProfileName"></strong><p id="customerProfileCity"></p></div></div></article>';
   if(me)html+=navMarkup();
   document.body.classList.toggle("has-bottom-nav",!!me);
   el("app").innerHTML = html;
   if(el("customerProfileName")){el("customerProfileName").textContent=me.alias||("Demo "+me.id);el("customerProfileCity").textContent=me.city||"";}
   chatUI.mount(el("chatCenter"));
-  if(me){
-    el("bottomNav").addEventListener("click",async event=>{
-      const button=event.target.closest("button[data-nav]");if(!button)return;
-      event.stopPropagation();
-      const key=button.dataset.nav;selectNav(key);
-      if(key==="home"){window.scrollTo({top:0,behavior:"smooth"});return;}
-      if(key==="chat"){await chatUI.openCenter();return;}
-      const id=key==="orders"?"orderHistory":key==="balance"?"walletPanel":me.pilot_role==="customer"?"customerProfile":"providerProfile";
-      const section=el(id);if(key==="balance"){const detail=section?.querySelector("details");if(detail)detail.open=true;}
-      section?.scrollIntoView({block:"start",behavior:"smooth"});
-    });
-    chatUI.refresh();
-  }
   if (me) {
-    if (me.pilot_role === "helper") el("customerOrders").after(el("providerProfile"));
     el("orderDate").value = helsinkiDate(Date.now() + 86400000);
     for (const id of ["orderMunicipality","orderCity","orderCategory","orderDate","orderStart","orderEnd","fold"]) {
       el(id).addEventListener("change", () => el("matches").replaceChildren());
@@ -560,6 +610,8 @@ function render() {
     });
     el("orderMunicipalityLabel").textContent = orderMunicipality;
     el("available").checked = !!me.available;
+    organizeScreens();
+    chatUI.refresh();
   }
 }
 function slotKey() {
@@ -626,8 +678,8 @@ function openOrderDraft(order, target) {
   const panel = el("repeatOrder");
   panel.hidden = !target;
   panel.querySelector("p").textContent = repeatCopy[locale][1];
+  navigateScreen("create");
   el("orderDate").focus();
-  el("orderDate").scrollIntoView({block: "center"});
 }
 
 let orderSnapshot="", orderRequest=0;
@@ -655,6 +707,10 @@ async function orders(onlyIfChanged=false) {
   }
   const isCompleted = row => row.confirmations.some(c =>
     c.actor === row.customer && c.topic === "completion" && c.answer === "yes");
+  homeCounts={active:rows.filter(r=>!r.cancelled&&r.provider&&!isCompleted(r)).length,
+    pending:rows.filter(r=>!r.cancelled&&!r.provider&&r.start>Date.now()&&(r.customer===me.id||r.candidate===me.id)).length,
+    incoming:rows.filter(r=>r.can_claim).length};
+  updateHomeCounts();
   const priority = row => row.can_claim ? 0 : row.cancelled || isCompleted(row) ? 3 :
     row.provider ? 1 : 2;
   rows.sort((a,b) => priority(a)-priority(b) || a.start-b.start || b.id-a.id);
@@ -900,6 +956,8 @@ el("lang").onchange = async (e) => {
   if (me) await orders();
 };
 el("app").onclick = async (e) => {
+  const navButton=e.target.closest("button[data-nav],button[data-screen-link]");
+  if(navButton){navigateScreen(navButton.dataset.nav||navButton.dataset.screenLink);return;}
   if (!e.target.matches("button")) return;
   const i = Number(e.target.dataset.action),
     val = (id) => el(id).value;
@@ -939,7 +997,7 @@ el("app").onclick = async (e) => {
       const id = Number(e.target.dataset.rateOrder);
       await api("rating", { id, stars: Number(val("stars-" + id)) });
     }
-    if(e.target.dataset.chatOrder){selectNav("chat");await chatUI.openOrder(Number(e.target.dataset.chatOrder),e.target.dataset.chatKind);return;}
+    if(e.target.dataset.chatOrder){navigateScreen("chat");await chatUI.openOrder(Number(e.target.dataset.chatOrder),e.target.dataset.chatKind);return;}
     if(e.target.dataset.editTime || e.target.dataset.closeTime){
       const panel=e.target.closest(".order-card").querySelector(".order-time-editor");
       panel.hidden=!!e.target.dataset.closeTime;
@@ -1173,7 +1231,7 @@ el("app").onclick = async (e) => {
           const notice = el("sentNotice");
           notice.textContent = workflow[locale][8] + " № " + created.id;
           notice.hidden = false;
-          el("orderHistory").scrollIntoView({block:"start"});
+          navigateScreen("orders");
           repeatTarget = null;
           el("repeatOrder").hidden = true;
           el("matches").replaceChildren();
@@ -1183,6 +1241,7 @@ el("app").onclick = async (e) => {
             const notice = el("sentNotice");
             notice.textContent = message;
             notice.hidden = false;
+            el("status").textContent=message;
             const input = el("orderStart");
             input.focus();
             input.setCustomValidity(message);
@@ -1213,6 +1272,8 @@ el("app").onclick = async (e) => {
     if (i === 21) {
       await api("logout", {});
       me = null;
+      activeScreen=activeNav="home";chatUnread=0;homeCounts={active:0,pending:0,incoming:0};
+      history.replaceState(null,"",location.pathname+location.search);
       render();
     }
     if (me) await orders();
@@ -1221,6 +1282,8 @@ el("app").onclick = async (e) => {
     el("status").textContent = t(23) + " (" + err.message + ")";
   }
 };
+window.addEventListener("popstate",()=>{if(me)navigateScreen(screenFromLocation(),{historyMode:"none"});});
+window.addEventListener("hashchange",()=>{if(me&&activeScreen!==screenFromLocation())navigateScreen(screenFromLocation(),{historyMode:"none"});});
 render();
 try {
   if (location.protocol === "https:") {
