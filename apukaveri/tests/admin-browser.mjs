@@ -47,7 +47,7 @@ try{
  await page.setViewportSize({width:390,height:844});
  await page.goto(base+"/admin#business");
  const review=page.locator('.business-review-card[data-business-id="101"]');
- await review.waitFor();assert.match(await review.innerText(),/1234567-1/);assert.match(await review.innerText(),/Synthetic Review QA/);
+ await review.waitFor();assert.equal(await review.locator("input.business-number").inputValue(),"1234567-1");assert.equal(await review.locator("a").getAttribute("href"),"https://www.ytj.fi/index.html");assert.equal(await review.locator("a").getAttribute("target"),"_blank");await page.evaluate(()=>{Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:async v=>{window.__qaCopied=v;}}});});await review.locator("[data-copy-ytj]").click();assert.equal(await page.evaluate(()=>window.__qaCopied),"1234567-1");await review.locator(".business-copy-status").filter({hasText:"Y-tunnus скопирован"}).waitFor();assert.match(await review.innerText(),/Synthetic Review QA/);
  assert.equal(await page.locator('[data-business-filter="pending"] strong').innerText(),"1");
  for(const width of [320,390,768,1440]){await page.setViewportSize({width,height:900});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));}
  await page.setViewportSize({width:390,height:844});
