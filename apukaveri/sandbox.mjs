@@ -958,7 +958,8 @@ function organizeScreens(){
     save:async(schedule,available)=>{
       const clean=formBaselines.services===formFingerprint("services");
       const r=await api("profile/availability",{schedule,available:Boolean(available),expectedSchedule:me.schedule||"{}",expectedAvailable:Boolean(me.available)});
-      me.schedule=r.schedule;me.available=Number(r.available);draft=JSON.parse(r.schedule);el("available").checked=!!me.available;
+      me.schedule=r.schedule;me.available=Number(r.available);draft=JSON.parse(r.schedule);
+      const checkbox=el("available");if(checkbox)checkbox.checked=!!me.available;
       if(clean)markFormSaved("services");
     },onSaved:message=>{noticeToast(message,{dest:"calendar"});orders().catch(()=>{});}
   });
