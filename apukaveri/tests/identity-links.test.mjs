@@ -11,8 +11,9 @@ test("linked accounts never receive their own offers; independent users still ca
  const schedule=JSON.stringify({weekly:Object.fromEntries(Array.from({length:7},(_,i)=>[i,[{start:"00:00",end:"24:00"}]]))});
  for(const [id,role] of [[101,"customer"],[102,"helper"],[103,"helper"],[104,"customer"]]){
   run("INSERT INTO accounts(id,email,password,verified,pilot_role) VALUES(?,?,?,1,?)",id,"demo-link"+id+"@example.invalid",await password(pass,"test-"+id),role);
-  run("INSERT INTO profiles(user,alias,city,category,schedule,available) VALUES(?,?,?,?,?,?)",id,"QA "+id,"Kitee",3,schedule,Number(role==="helper"));
+  run("INSERT INTO profiles(user,alias,city,category,schedule,available,helper_bio,helper_experience) VALUES(?,?,?,?,?,?,'Synthetic helper introduction for browser and API tests','Synthetic test experience')",id,"QA "+id,"Kitee",3,schedule,Number(role==="helper"));
  }
+ for(const id of [102,103])run("INSERT INTO helper_business(helper,business_id,business_name,status) VALUES(?,'0000000-0','Synthetic QA','test_approved')",id);
  const [buyer,helper,other,otherBuyer]=await Promise.all([101,102,103,104].map(id=>login("login",{email:"demo-link"+id+"@example.invalid",password:pass})));
  const owner=await login("admin/login",{password:secret}),link={customer:101,helper:102,reason:"Confirmed both synthetic accounts belong to one tester",confirmed:true};
  assert.equal((await call("admin/users/link-identity",link,buyer)).status,401);
