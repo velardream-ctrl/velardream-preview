@@ -1,3 +1,4 @@
+import {mountCalendar,calendarTitle} from "./availability-calendar.mjs";
 import {specialtyAxes,validSpecialty,specialtyLabel,volunteerIcon} from "./service-categories.mjs";
 import { createOrderChat, disputeStage, paidDisputeDetails } from "./order-chat-ui.mjs";
 import { initTheme } from "./theme.mjs";
@@ -451,7 +452,7 @@ function formFingerprint(key){
 function markFormSaved(key){formBaselines[key]=formFingerprint(key);}
 function unsavedForms(){
  if(!me)return false;
- return Object.keys(formBaselines).some(key=>formBaselines[key]!==formFingerprint(key))||
+ return !!calendarController?.dirty()||Object.keys(formBaselines).some(key=>formBaselines[key]!==formFingerprint(key))||
  !!document.querySelector(".order-time-editor:not([hidden])")||
  !!document.querySelector("#orders select[id^='stars-'] option:checked:not([value=''])")||
  chatUI.hasDraft();
@@ -754,10 +755,11 @@ const screenCopy={
   fi:{welcome:"Miten voimme auttaa?",helperWelcome:"Valmis auttamaan?",create:"Luo pyyntö",createHint:"Valitse palvelu ja sopiva aika",ordersHint:"Tarjoukset, tilaukset ja historia",chatHint:"Viestit ja sopimukset",profileHint:"Tiedot, palvelut ja aikataulu",balanceHint:"Lisäys, nosto ja tapahtumat",active:"Aktiiviset tilaukset",pending:"Odottaa päätöstä",incoming:"Uudet tarjoukset",unread:"Lukemattomat viestit",back:"Takaisin tilauksiin"},
   en:{welcome:"How can we help?",helperWelcome:"Ready to help?",create:"Create a request",createHint:"Choose a service and time",ordersHint:"Offers, active orders and history",chatHint:"Messages and agreements",profileHint:"Details, services and schedule",balanceHint:"Top up, withdraw and transactions",active:"Active orders",pending:"Awaiting decision",incoming:"New offers",unread:"Unread messages",back:"Back to orders"}
 };
-const screenKeys=["home","orders","chat","balance","profile","create"];
+let calendarController=null;
+const screenKeys=["home","orders","chat","balance","profile","create","calendar"];
 let activeNav="home",activeScreen="home",chatUnread=0,homeCounts={active:0,pending:0,incoming:0};
 function allowedScreen(key,role){
-  return screenKeys.includes(key)&&!(key==="create"&&role==="helper")?key:"home";
+  return screenKeys.includes(key)&&!(key==="create"&&role==="helper")&&!(key==="calendar"&&role!=="helper")?key:"home";
 }
 function screenFromLocation(){return allowedScreen(location.hash.slice(1),me?.pilot_role);}
 function updateHomeCounts(){
@@ -767,7 +769,7 @@ function updateHomeCounts(){
   }
 }
 function selectNav(key){
-  activeNav=key==="create"?"orders":key;
+  activeNav=key==="create"?"orders":key==="calendar"?"profile":key;
   for(const b of document.querySelectorAll("#bottomNav button,#brandMenu button")) {
     if(b.dataset.nav===activeNav)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current");
   }
@@ -848,6 +850,7 @@ function navigateScreen(key,{historyMode="push",resetScroll=true}={}){
   if(historyMode==="push"&&location.hash!==hash)history.pushState(null,"",hash);
   if(historyMode==="replace"&&location.hash!==hash)history.replaceState(null,"",hash);
   if(resetScroll&&changed)window.scrollTo(0,0);
+  if(key==="calendar")calendarController?.refresh();
   if(key==="chat")chatUI.showScreen();
   else chatUI.hideScreen();
 }
@@ -906,7 +909,7 @@ const roleMenuCopy={
 function roleMenuMarkup(){
  const role=me.pilot_role,w=roleMenuCopy[locale],names=currentRoleCopy[locale];
  const cards=["customer","helper"].map(r=>'<button type="button" class="role-choice '+r+'" data-switch-role="'+r+'" aria-pressed="'+(r===role)+'">'+uiIcon(r==="customer"?"taskList":"helpingHand")+'<strong>'+names[r]+'</strong><small>'+(r===role?'✓ '+w.active:me.linked_account?w.switch:w.activate)+'</small></button>').join("");
- const destinations=role==="helper"?[["orders","incoming","taskList","incoming"],["profile","","calendar","","helperSettings"],["orders","active","taskList","active"],["chat","","people","unread"],["balance","","wallet"],["profile","","person","","helperCv"]]:[["create","","taskList","","orderCatalogue","paid"],["create","","helpingHand","","orderCatalogue","free"],["orders","pending","calendar","pending"],["chat","","people","unread"],["balance","","wallet"],["profile","","person"]];
+ const destinations=role==="helper"?[["orders","incoming","taskList","incoming"],["calendar","","calendar"],["orders","active","taskList","active"],["chat","","people","unread"],["balance","","wallet"],["profile","","person","","helperCv"]]:[["create","","taskList","","orderCatalogue","paid"],["create","","helpingHand","","orderCatalogue","free"],["orders","pending","calendar","pending"],["chat","","people","unread"],["balance","","wallet"],["profile","","person"]];
  return '<section class="role-menu"><p class="role-menu-label">'+names.label+'</p><div class="role-choices">'+cards+'</div><div class="role-links '+role+'">'+destinations.map(([screen,tab,icon,count,focus,mode],i)=>'<button type="button" data-screen-link="'+screen+'"'+(tab?' data-target-tab="'+tab+'"':'')+(focus?' data-focus-field="'+focus+'"':'')+(mode?' data-catalogue-open="'+mode+'"':'')+'>'+(mode==="free"?volunteerIcon:uiIcon(icon))+'<span>'+w[role][i]+(mode?'<small class="role-link-hint">'+catalogueCopy[locale][mode==="paid"?"paidHint":"freeHint"]+'</small>':'')+(count?' <strong id="homeCount-'+count+'" class="home-count">0</strong>':'')+'</span><span aria-hidden="true">›</span></button>').join("")+'</div></section>';
 }
 function homeMarkup(){
@@ -926,7 +929,7 @@ function organizeScreens(){
   const walletDetails=wallet.querySelector(".wallet-details");
   const wrap=(key,title)=>{const section=document.createElement("section");section.dataset.appScreen=key;section.className="app-screen";section.hidden=true;const heading=document.createElement("h1");heading.className="screen-title";heading.textContent=title;section.append(heading);return section;};
   const n=navCopy[locale],w=screenCopy[locale];
-  const pages=Object.fromEntries(screenKeys.map((key,i)=>[key,wrap(key,key==="create"?w.create:n[i])]));
+  const pages=Object.fromEntries(screenKeys.map((key,i)=>[key,wrap(key,key==="create"?w.create:key==="calendar"?calendarTitle(locale):n[i])]));
   pages.home.innerHTML=homeMarkup();
   if(offer)pages.home.append(offer);
   const orderArticle=document.createElement("article");orderArticle.id="orderListPanel";
@@ -942,12 +945,23 @@ function organizeScreens(){
   pages.chat.append(chat);
   const walletArticle=document.createElement("article");walletArticle.className="wallet-page";walletDetails.open=true;walletArticle.append(walletDetails);pages.balance.append(walletArticle);
   pages.profile.append(profile);
+  if(me.pilot_role==="helper"){const calendar=document.createElement("article");calendar.id="availabilityCalendar";pages.calendar.append(calendar);}
   if(push)pages.profile.append(push);
   pages.profile.append(makeReleasePanel());
   const logout=el("accountLogout");if(logout)pages.profile.append(logout);
   const owner=el("accountOwnerLink");if(owner)pages.profile.append(owner);
   // Remove the original long layout while keeping existing form nodes and event listeners.
   app.replaceChildren(wallet,...screenKeys.map(key=>pages[key]),nav);
+  calendarController=null;
+  if(me.pilot_role==="helper")calendarController=mountCalendar(el("availabilityCalendar"),{
+    locale,getAccount:()=>me,getBookings:()=>lastOrderRows,today:()=>helsinkiDate(Date.now()),resolve:resolveHelsinki,
+    save:async(schedule,available)=>{
+      const clean=formBaselines.services===formFingerprint("services");
+      const r=await api("profile/availability",{schedule,available:Boolean(available),expectedSchedule:me.schedule||"{}",expectedAvailable:Boolean(me.available)});
+      me.schedule=r.schedule;me.available=Number(r.available);draft=JSON.parse(r.schedule);el("available").checked=!!me.available;
+      if(clean)markFormSaved("services");
+    },onSaved:message=>{noticeToast(message,{dest:"calendar"});orders().catch(()=>{});}
+  });
   updateReleasePanel();
   paintPhonePush();
   updateHomeCounts();
@@ -1041,7 +1055,7 @@ function render() {
       field(51,'<input id="photo" type="file" accept="image/png,image/jpeg,image/webp">')+button(52)+'</div>'+
       '<div id="helperSettings"'+(me.pilot_role==="customer"?" hidden":"")+'><hr><h2>'+personalCopy[locale].services+'</h2>'+(me.pilot_role==="helper"?helperSteps()+'<div class="helper-dashboard"><div class="helper-main">'+cvMarkup()+businessMarkup()+'</div><div class="helper-side">':"")+
       '<fieldset class="service-fieldset" id="serviceFieldset"><legend>'+panelCopy[locale].categories+'</legend><p class="service-hint">'+panelCopy[locale].access+'</p><p class="service-hint">'+servicesCopy[locale].hint+'</p><div id="serviceChoices" class="service-choices"></div><div id="profileSpecialties"></div><p id="serviceCount" aria-live="polite"></p><button id="saveServices" data-action="16" type="button">'+servicesCopy[locale].save+'</button><p id="serviceNotice" role="status"></p></fieldset>' +
-      (me.pilot_role==="helper"?'<section class="helper-cv" id="helperReview"><h3>'+panelCopy[locale].review+'</h3><p>'+panelCopy[locale].reviewHint+'</p><p class="pilot-policy-note">'+panelCopy[locale].draft+'</p>':"")+field(15, '<input id="available" type="checkbox">') +
+      (me.pilot_role==="helper"?'<section class="helper-cv" id="helperReview"><h3>'+panelCopy[locale].review+'</h3><p>'+panelCopy[locale].reviewHint+'</p><p class="pilot-policy-note">'+panelCopy[locale].draft+'</p>':"")+(me.pilot_role==="helper"?'<button type="button" data-screen-link="calendar">'+calendarTitle(locale)+' ›</button>':"")+'<div '+(me.pilot_role==="helper"?"hidden":"")+'>'+field(15, '<input id="available" type="checkbox">') +
       "<details><summary>" +
       t(53) +
       '</summary><select id="day"></select><input type="date" id="date"><div class="actions"><input type="time" id="begin" value="09:00"><input type="time" id="end" value="17:00">' +
@@ -1049,7 +1063,7 @@ function render() {
       button(55) +
       button(56) +
       '</div><p id="intervals"></p></details>' +
-      button(16) + (me.pilot_role==="helper"?"</section></div></div>":"")+
+      button(16) + '</div>' + (me.pilot_role==="helper"?"</section></div></div>":"")+
       '</div></article><article id="customerOrders"><h2>' +
       (me.pilot_role === "helper" ? w[3] : w[2]) +
       '</h2><div id="createOrderFields"'  + (me.pilot_role === 'helper' ? ' hidden' : '') + '>'+catalogueMarkup()+'<p>' + w[9] + '</p><label><span id="orderMunicipalityLabel">' + orderMunicipality + '</span><select id="orderMunicipality" required></select></label>' +
@@ -1288,7 +1302,7 @@ async function orders(onlyIfChanged=false) {
   const consent = consentCopy[locale];
   const helper = me.pilot_role === "helper";
   const sections = {},words=orderWords[locale],tabs=el("orderTabs");
-  tabs.replaceChildren();lastOrderRows=rows;
+  tabs.replaceChildren();lastOrderRows=rows;if(activeScreen==="calendar")calendarController?.refresh();
   for (const key of ["incoming","pending","active","disputes","history"]) {
     const label=words[key];
     if (!helper && key==="incoming" && me.pilot_role==="customer") continue;
@@ -1800,7 +1814,7 @@ el("app").onclick = async (e) => {
           services,specialties,
           available: el("available").checked,
           languages: JSON.parse(me.languages || "[]"),
-          schedule: draft,
+          schedule: draft,keepAvailability:me.pilot_role==="helper",
         });
         me=await api("me");
         showSavedServices();markFormSaved("services");
