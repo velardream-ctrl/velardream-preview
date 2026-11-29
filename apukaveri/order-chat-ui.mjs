@@ -9,9 +9,11 @@ const disputeCopy={
  fi:{open:"Avaa riita",title:"Tilausta koskeva riita",why:"Riidan syy",description:"Kuvaile tapahtunutta.",request:"Toivottu ratkaisu",submit:"Lähetä riita ylläpidolle",sent:"Riita avattu. Molemmille ilmoitettu.",active:"Riita käsittelyssä",resolved:"Riita ratkaistu",frozen:"Maksu ja työn vahvistus keskeytetään riidan ajaksi. Ylläpito näkee keskustelun.",admin:"Apukaverin ylläpito",not_done:"Työtä ei tehty",quality:"Puutteellinen laatu",no_show:"Osapuoli ei saapunut",payment:"Maksuongelma",conditions:"Sopimusta rikottu",conduct:"Sopimaton käytös",other:"Muu",full_refund:"Täysi palautus",partial_refund:"Osittainen palautus",payment_request:"Maksu tehdystä työstä",other_request:"Muu ratkaisu",refund:"Palautus tilaajalle",earning:"Maksu auttajalle",fee:"Palvelumaksu",test:"Testivarat"},
  en:{open:"Open dispute",title:"Order dispute",why:"Reason for dispute",description:"Describe what happened.",request:"Requested outcome",submit:"Submit dispute to administrator",sent:"Dispute opened. Both parties notified.",active:"Dispute under review",resolved:"Dispute resolved",frozen:"Payment and completion are paused during the dispute. The administrator can read the conversation.",admin:"Apukaveri administration",not_done:"Work not performed",quality:"Unsatisfactory quality",no_show:"Party did not arrive",payment:"Payment problem",conditions:"Agreement not followed",conduct:"Inappropriate conduct",other:"Other",full_refund:"Full refund",partial_refund:"Partial refund",payment_request:"Payment for completed work",other_request:"Other outcome",refund:"Refund to customer",earning:"Payment to helper",fee:"Service fee",test:"Test funds"}
 };
+const negotiationCopy={"ru":{"submit":"Отправить предложение","sent":"Предложение отправлено другой стороне.","frozen":"Оплата и завершение приостановлены до согласия сторон.","requestedAmount":"Сумма возврата, €","paidAmount":"Оплачено или зарезервировано","invalidAmount":"Введите допустимую сумму с точностью до цента.","noPayment":"Электронная оплата не зарегистрирована. Опишите требование словами.","negotiating":"Переговоры между сторонами","escalated":"Передано администрации","round":"Попытка","waiting":"Ожидается ответ другой стороны","accept":"Принять предложение","reject":"Отклонить","counter":"Встречное предложение","sendCounter":"Отправить встречное предложение","rejectLast":"Отклонить и передать администратору","accepted":"Принято","rejected":"Отклонено","pending":"Ожидает ответа","noMoney":"Без автоматических финансовых действий","notAvailable":"Автоматическое распределение этих средств недоступно. Можно предложить другое решение.","confirmAccept":"Принять предложение и завершить спор на этих условиях?","confirmReject":"Отклонить предложение?","mutual":"Спор решён по взаимному согласию","negotiationHint":"До трёх предложений. После третьего отказа спор автоматически передаётся администратору.","note":"Обоснование предложения","decision":"Предложение","you":"Вы","otherSide":"Другая сторона"},"fi":{"submit":"Lähetä ehdotus","sent":"Ehdotus lähetetty toiselle osapuolelle.","frozen":"Maksu ja työn vahvistus keskeytetään sopimukseen asti.","requestedAmount":"Palautussumma, €","paidAmount":"Maksettu tai varattu","invalidAmount":"Anna sallittu summa sentin tarkkuudella.","noPayment":"Sähköistä maksua ei ole kirjattu. Kuvaile pyyntö.","negotiating":"Osapuolten neuvottelu","escalated":"Siirretty ylläpidolle","round":"Kierros","waiting":"Odotetaan toisen osapuolen vastausta","accept":"Hyväksy ehdotus","reject":"Hylkää","counter":"Vastaehdotus","sendCounter":"Lähetä vastaehdotus","rejectLast":"Hylkää ja siirrä ylläpidolle","accepted":"Hyväksytty","rejected":"Hylätty","pending":"Odottaa vastausta","noMoney":"Ei automaattisia maksutoimia","notAvailable":"Automaattinen maksujako ei ole mahdollinen. Ehdota muuta ratkaisua.","confirmAccept":"Hyväksytäänkö ehdotus ja ratkaistaanko riita?","confirmReject":"Hylätäänkö ehdotus?","mutual":"Riita ratkaistu yhteisymmärryksessä","negotiationHint":"Enintään kolme ehdotusta. Kolmannen hylkäyksen jälkeen riita siirtyy ylläpidolle.","note":"Ehdotuksen perustelu","decision":"Ehdotus","you":"Sinä","otherSide":"Toinen osapuoli"},"en":{"submit":"Send proposal","sent":"Proposal sent to the other party.","frozen":"Payment and completion are paused until agreement.","requestedAmount":"Refund amount, €","paidAmount":"Paid or reserved","invalidAmount":"Enter a valid amount to the nearest cent.","noPayment":"No electronic payment recorded. Describe your request.","negotiating":"Negotiation between parties","escalated":"Escalated to administration","round":"Attempt","waiting":"Awaiting the other party's reply","accept":"Accept proposal","reject":"Reject","counter":"Counteroffer","sendCounter":"Send counteroffer","rejectLast":"Reject and escalate to admin","accepted":"Accepted","rejected":"Rejected","pending":"Awaiting reply","noMoney":"No automatic financial action","notAvailable":"Automatic settlement is unavailable. Propose another outcome.","confirmAccept":"Accept the proposal and resolve the dispute on these terms?","confirmReject":"Reject the proposal?","mutual":"Resolved by mutual agreement","negotiationHint":"Up to three proposals. After the third rejection the case goes to administration.","note":"Reason for proposal","decision":"Proposal","you":"You","otherSide":"Other party"}};
+const centsInput=value=>{const s=String(value).trim().replace(",",".");if(!/^\d+(?:\.\d{1,2})?$/.test(s))return null;const n=Math.round(Number(s)*100);return Number.isSafeInteger(n)?n:null;};
 export function createOrderChat({api,getLocale,getUser,getCategories,resolveHelsinki,helsinkiDate,onChanged,onUnread,onList,onNotice}){
   let active=null, host=null, thread=null, list=[], snapshot="", busy=false, generation=0, older=[], lastVisible=0, visible=false;
-  const lang=()=>getLocale(), t=key=>(copy[lang()]||copy.fi)[key],d=key=>(disputeCopy[lang()]||disputeCopy.fi)[key];
+  const lang=()=>getLocale(), t=key=>(copy[lang()]||copy.fi)[key],d=key=>(negotiationCopy[lang()]||negotiationCopy.fi)[key]??(disputeCopy[lang()]||disputeCopy.fi)[key];
   const node=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n;};
   const btn=(text,fn,cls="")=>{const b=node("button",cls,text);b.type="button";b.addEventListener("click",event=>{event.stopPropagation();fn(b);});return b;};
   const fmt=ms=>new Intl.DateTimeFormat(lang(),{timeZone:"Europe/Helsinki",dateStyle:"medium",timeStyle:"short"}).format(ms);
@@ -121,14 +123,17 @@ export function createOrderChat({api,getLocale,getUser,getCategories,resolveHels
     else{
       const info=node("div","chat-proposal dispute-info");
       const q=thread.dispute;
-      info.append(node("strong","",d(q.status==="open"?"active":"resolved")),node("p","",d(q.reason)),node("p","chat-muted",d("request")+": "+d(q.requested==="payment"?"payment_request":q.requested==="other"?"other_request":q.requested)));
+      info.append(node("strong","",d(q.status==="open"?(q.escalated?"escalated":"negotiating"):(q.escalated?"resolved":"mutual"))),node("p","",d(q.reason)),node("p","chat-muted",d("request")+": "+d(q.requested==="payment"?"payment_request":q.requested==="other"?"other_request":q.requested)));
+      const money=x=>new Intl.NumberFormat(lang(),{style:"currency",currency:"EUR"}).format(x/100);
+      if(q.requested_refund_cents!=null)info.append(node("p","",d("requestedAmount")+": "+money(q.requested_refund_cents)));
       if(q.status==="open")info.append(node("p","chat-muted",d("frozen")));
+      if(thread.negotiation?.length)renderNegotiation(info,q);
       if(q.resolution)info.append(node("p","",q.resolution));
       if(q.settlement_total!=null){const money=x=>new Intl.NumberFormat(lang(),{style:"currency",currency:"EUR"}).format(x/100);info.append(node("p","chat-muted",d("test")),node("p","",d("refund")+": "+money(q.settlement_refund)),node("p","",d("earning")+": "+money(q.settlement_helper)),node("p","",d("fee")+": "+money(q.settlement_fee)));}
       command.append(info);
     }
     const formRoot=shell.querySelector(".chat-proposal-form");
-    if((!thread.can_propose||pending)&&!formRoot.querySelector(".dispute-form")||thread.dispute)formRoot.replaceChildren();
+    if((!thread.can_propose||pending)&&!formRoot.querySelector(".dispute-form")||thread.dispute&&!formRoot.querySelector(".negotiation-form"))formRoot.replaceChildren();
     const messages=shell.querySelector(".chat-messages"),atBottom=messages.scrollHeight-messages.scrollTop-messages.clientHeight<60;
     messages.replaceChildren();
     const all=[...older,...thread.messages];
@@ -154,17 +159,50 @@ export function createOrderChat({api,getLocale,getUser,getCategories,resolveHels
     finally{busy=false;await refresh();}
     return true;
   }
+  function renderNegotiation(info,q){
+    const offers=thread.negotiation,last=offers.at(-1),my=getUser().id;
+    const money=x=>new Intl.NumberFormat(lang(),{style:"currency",currency:"EUR"}).format(x/100);
+    for(const offer of offers){
+      const item=node("div","chat-proposal");item.append(node("strong","",d("round")+" "+offer.round+"/3 · "+d(offer.status)),node("p","",d(offer.proposer===my?"you":"otherSide")+" · "+(offer.refund_cents===null?d("noMoney"):d("refund")+": "+money(offer.refund_cents))),node("p","chat-muted",offer.note));info.append(item);
+    }
+    if(q.status!=="open"||q.escalated)return;
+    info.append(node("p","chat-muted",d("negotiationHint")));
+    if(last.status==="pending"&&last.proposer!==my){
+      const available=last.refund_cents===null||(thread.unsettled?.total===last.total&&(!thread.unsettled.expired_hold||last.refund_cents===last.total));
+      const actions=node("div","decision-actions");
+      const accept=btn(d("accept"),async b=>{if(!confirm(d("confirmAccept")))return;b.disabled=true;await mutate("chat/dispute/decision",{offerId:last.id,decision:"accepted"});b.disabled=false;});
+      accept.disabled=!available;actions.append(accept,btn(d(last.round===3?"rejectLast":"reject"),async b=>{if(!confirm(d("confirmReject")))return;b.disabled=true;await mutate("chat/dispute/decision",{offerId:last.id,decision:"rejected"});b.disabled=false;},"secondary-action"));info.append(actions);
+      if(!available)info.append(node("p","chat-muted",d("notAvailable")));
+    }else if(last.status==="rejected"&&last.decided_by===my&&last.round<3){
+      info.append(btn(d("counter"),()=>showCounter(last),"secondary-action"));
+    }else info.append(node("p","chat-muted",d("waiting")));
+  }
+  function showCounter(last){
+    const root=host.querySelector(".chat-proposal-form");root.replaceChildren();
+    const form=node("div","chat-proposal negotiation-form"),limit=thread.order.refundable_cents||0;
+    form.append(node("strong","",d("round")+" "+(last.round+1)+"/3"));
+    const mode=node("select","");for(const [value,label] of [["none",d("noMoney")],...(limit>0?[["amount",d("requestedAmount")]]:[])]){const o=node("option","",label);o.value=value;mode.append(o);}form.append(mode);
+    const amount=node("input","");amount.type="text";amount.inputMode="decimal";amount.placeholder="0,00";amount.setAttribute("aria-label",d("requestedAmount"));amount.hidden=true;form.append(amount);mode.onchange=()=>amount.hidden=mode.value!=="amount";
+    const note=node("textarea","");note.rows=3;note.maxLength=1200;note.placeholder=d("note");form.append(note);
+    form.append(btn(d("sendCounter"),async b=>{const cents=mode.value==="none"?null:centsInput(amount.value);if(mode.value==="amount"&&(cents===null||cents<0||cents>limit)){onNotice?.(d("invalidAmount"),true);return;}if(note.value.trim().length<3){note.focus();return;}b.disabled=true;await mutate("chat/dispute/offer",{offerId:last.id,refundCents:cents,note:note.value.trim()},()=>root.replaceChildren());b.disabled=false;}),btn(t("close"),()=>root.replaceChildren(),"secondary-action"));root.append(form);
+  }
   function showDisputeForm(){
     if(!thread||thread.preliminary||thread.dispute)return;
     const root=host.querySelector(".chat-proposal-form");root.replaceChildren();
     const form=node("div","chat-proposal dispute-form");form.append(node("strong","",d("title")),node("p","chat-muted",d("frozen")));
     function choice(label,keys,labels=keys){const l=node("label","",d(label)),s=node("select","");for(let i=0;i<keys.length;i++){const o=node("option","",d(labels[i]));o.value=keys[i];s.append(o);}l.append(s);form.append(l);return s;}
     const reason=choice("why",["not_done","quality","no_show","payment","conditions","conduct","other"]);
-    const request=choice("request",["full_refund","partial_refund","payment","other"],["full_refund","partial_refund","payment_request","other_request"]);
+    const limit=thread.order.refundable_cents||0;
+    const request=limit>0?choice("request",["full_refund","partial_refund","payment","other"],["full_refund","partial_refund","payment_request","other_request"]):choice("request",["payment","other"],["payment_request","other_request"]);
+    if(limit>0)form.append(node("p","chat-muted",d("paidAmount")+": "+new Intl.NumberFormat(lang(),{style:"currency",currency:"EUR"}).format(limit/100)));
+    else form.append(node("p","chat-muted",d("noPayment")));
+    const amountLabel=node("label","",d("requestedAmount")),amount=node("input","");amount.type="text";amount.inputMode="decimal";amount.placeholder="0,00";amountLabel.append(amount);form.append(amountLabel);
+    const toggle=()=>{amountLabel.hidden=request.value!=="partial_refund";};request.addEventListener("change",toggle);
     if(thread.order&&getUser()?.pilot_role==="helper"){reason.value="payment";request.value="payment";}
+    toggle();form.append(node("p","chat-muted",d("negotiationHint")));
     const description=node("textarea","");description.rows=4;description.maxLength=1500;description.placeholder=d("description");description.setAttribute("aria-label",d("description"));form.append(description);
     const actions=node("div","decision-actions");
-    actions.append(btn(d("submit"),async b=>{if(description.value.trim().length<3){description.focus();return;}b.disabled=true;const ok=await mutate("chat/dispute/open",{reason:reason.value,requested:request.value,description:description.value.trim()},()=>root.replaceChildren());if(ok)onNotice?.(d("sent"));b.disabled=false;}),btn(t("close"),()=>root.replaceChildren(),"secondary-action"));form.append(actions);root.append(form);
+    actions.append(btn(d("submit"),async b=>{if(description.value.trim().length<3){description.focus();return;}const cents=request.value==="partial_refund"?centsInput(amount.value):null;if(request.value==="partial_refund"&&(cents===null||cents<=0||cents>=limit)){onNotice?.(d("invalidAmount"),true);amount.focus();return;}b.disabled=true;const ok=await mutate("chat/dispute/open",{reason:reason.value,requested:request.value,description:description.value.trim(),requestedRefundCents:cents},()=>root.replaceChildren());if(ok)onNotice?.(d("sent"));b.disabled=false;}),btn(t("close"),()=>root.replaceChildren(),"secondary-action"));form.append(actions);root.append(form);
   }
   async function decide(proposal,decision){await mutate("chat/decide",{proposal,decision});}
   function showProposalForm(kind){
