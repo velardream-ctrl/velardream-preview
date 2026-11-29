@@ -348,22 +348,16 @@ function render() {
           t(50) +
           "</option></select>",
       ) +
-      field(
-        39,
-        '<select id="audience"><option value="all">' +
-          t(32) +
-          '</option><option value="favourites">' +
-          t(33) +
-          '</option><option value="first">' +
-          t(34) +
-          "</option></select>",
-      ) +
+      '<input id="audience" type="hidden" value="all">' +
       field(61, '<input id="fold" type="checkbox">') +
       '</details><div id="repeatOrder" hidden><p role="status"></p><div class="actions">' +
       '<button data-send-repeat="1">' + repeatCopy[locale][2] + '</button>' +
       '<button data-search-alternatives="1">' + repeatCopy[locale][3] + '</button></div></div>' +
-      '<div class="actions">' + button(31) + '</div><div id="matches" aria-live="polite"></div>' +
-      '<details><summary>' + w[6] + '</summary>' + button(38) + button(18) + '</details></div>' +
+      '<div class="booking-modes"><div><strong>' + {fi:"1. Valitse auttaja",en:"1. Choose a helper",ru:"1. Выбрать исполнителя"}[locale] +
+      '</strong><p>' + {fi:"Pyyntö lähetetään vain valitsemallesi auttajalle.",en:"Only the chosen helper receives your request.",ru:"Заявка поступит только выбранному исполнителю."}[locale] +
+      '</p>' + button(31) + '</div><div><strong>' + {fi:"2. Avoin pyyntö",en:"2. Open request",ru:"2. Открытая заявка"}[locale] +
+      '</strong><p>' + {fi:"Kaikki sopivat auttajat saavat pyynnön. Hyväksyt ensimmäisen vastaajan.",en:"All matching helpers receive it. You approve the first responder.",ru:"Все подходящие исполнители получат предложение. Вы одобряете первого откликнувшегося."}[locale] +
+      '</p><button data-action="18">' + {fi:"Julkaise avoin pyyntö",en:"Publish open request",ru:"Разослать открытую заявку"}[locale] + '</button></div></div><div id="matches" aria-live="polite"></div></div>' +
       '<div id="orderHistory">' + (me.pilot_role === "helper" ? "" : "<h2>" + w[4] + "</h2>") +
       '<p id="sentNotice" role="status" hidden></p><div class="actions">' + button(19) +
       '<span id="unread" role="status" aria-live="polite" aria-atomic="true"></span></div><ul id="orders"></ul></div></article>' +
