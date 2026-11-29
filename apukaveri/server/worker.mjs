@@ -264,6 +264,7 @@ export default {
         }
         if (
           !a?.verified || a.account_state!=="active" || Boolean(a.pilot_role) !== Boolean(env.invitationPilot) ||
+          (b.role!==undefined&&(!["customer","helper"].includes(b.role)||a.pilot_role!==b.role)) ||
           (await password(b.password, a.password.split(".")[0])) !== a.password
         )
           return json({}, 401);
