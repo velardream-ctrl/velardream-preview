@@ -272,6 +272,7 @@ function disputeControls(item){
  if(item.negotiation_round)p(w.rounds+": "+item.negotiation_round+"/3");
  if(item.last_offer_cents!=null)p(w.lastAmount+": "+money(item.last_offer_cents));
  if(item.original_payment_total!=null)p(review.payment+": "+money(item.original_payment_total));
+ if(item.order_fee!=null)p(w.fee+": "+money(item.order_fee));
  p(review.history);
  let offers=[];try{offers=JSON.parse(item.negotiation_history||"[]");}catch{}
  if(!offers.length)p(review.legacy);
@@ -300,7 +301,7 @@ function disputeControls(item){
  p(review.review);p(w.notice);
  if(!(item.unsettled_total>0))p(review.unavailable);else p(review.available+": "+money(item.unsettled_total));
  const reason=input(w.decision,"reason",1200);
- const choice=document.createElement("select");const placeholder=new Option(review.choose,"");placeholder.disabled=true;choice.add(placeholder);choice.add(new Option(w.noMoney,"none"));
+ const choice=document.createElement("select");choice.setAttribute("aria-label",review.choose);const placeholder=new Option(review.choose,"");placeholder.disabled=true;choice.add(placeholder);choice.add(new Option(w.noMoney,"none"));
  const total=item.unsettled_total,allowed=value=>Number.isSafeInteger(value)&&value>=0&&value<=total&&(!item.expired_hold||value===total);
  if(total>0){
   choice.add(new Option(w.full_refund,"full"));
@@ -318,6 +319,8 @@ function disputeControls(item){
  const fee=Math.round((total-value)*Math.min(item.order_fee,total)/total);summary.textContent=[w.total+": "+money(total),w.returned+": "+money(value),w.helper+": "+money(total-value-fee),w.fee+": "+money(fee)].join(" · ");return value;};
  choice.onchange=calc;amount.oninput=calc;calc();
  button(w.resolve,async()=>{if(!choice.value){choice.focus();return;}if(reason.value.trim().length<3)return reason.focus();const refundCents=calc();if(choice.value!=="none"&&refundCents===null){amount.focus();supportNotice(supportWords[lang].error);return;}if(!confirm((choice.value==="none"?review.confirmNoMoney:w.confirm)+"\n"+summary.textContent))return;await api("admin/disputes/resolve",{id:item.id,reason:reason.value.trim(),refundCents,expectedTotal:total});supportDrafts.delete(item.id);supportNotice(w.saved);await refreshSupport(true).catch(()=>{});await render().catch(()=>{});});
+ const clearLabel={ru:"Очистить черновик",fi:"Tyhjennä luonnos",en:"Clear draft"}[lang];
+ button(clearLabel,async()=>{if(!confirm(clearLabel+"?"))return;draft.reply="";draft.reason="";draft.amount="";draft.choice="";reply.value="";reason.value="";choice.value="";amount.value="";calc();});
  return root;
 }
 function supportNotice(text){
