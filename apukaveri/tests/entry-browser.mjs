@@ -12,7 +12,7 @@ import {adminIconResponse} from "../server/admin-icons.mjs";
 const db=database(),secret="qa-owner-secret-not-a-real-password-1234",pass="qa-staff-password-1234",env={MODE:"synthetic",DB:db,invitationPilot:true,PILOT_ADMIN_PASSWORD:secret};
 const run=(q,...a)=>db.prepare(q).bind(...a).run();
 run("INSERT INTO accounts(id,email,password,verified,pilot_role) VALUES(101,'demo-browserqa@example.invalid',?,1,'helper')",await password(pass,"qa-browser"));
-run("INSERT INTO profiles(user,alias,available,city,helper_bio,helper_experience) VALUES(101,'Browser QA',1,'Joensuu','Synthetic helper introduction for browser and API tests','Synthetic test experience')");
+run("INSERT INTO profiles(user,alias,available,city,category,helper_bio,helper_experience) VALUES(101,'Browser QA',1,'Joensuu',3,'Synthetic helper introduction for browser and API tests','Synthetic test experience')");
 run("INSERT INTO accounts(id,email,password,verified,pilot_role) VALUES(102,'demo-browsercustomer@example.invalid',?,1,'customer')",await password(pass,"qa-customer"));
 run("INSERT INTO profiles(user,alias,available,city,helper_bio,helper_experience) VALUES(102,'Browser Customer',0,'Joensuu','Synthetic helper introduction for browser and API tests','Synthetic test experience')");
 const temp=mkdtempSync(join(tmpdir(),"ak-entry-"));
@@ -127,7 +127,7 @@ try{
    await calendar.locator('[data-cal-time="day:0:start"]').fill("09:00");await calendar.locator('[data-cal-time="day:0:end"]').fill("12:00");
    await calendar.locator('[data-cal-action="addDay"]').click();
    await calendar.locator('[data-cal-time="day:1:start"]').fill("15:00");await calendar.locator('[data-cal-time="day:1:end"]').fill("19:00");
-   await calendar.locator('[data-cal-action="saveDay"]').click();await calendar.locator(".cal-status").filter({hasText:"График сохранён"}).waitFor();
+   const [savedCalendar]=await Promise.all([page.waitForResponse(r=>r.url().endsWith("/api/profile/availability")),calendar.locator('[data-cal-action="saveDay"]').click()]);assert.equal(savedCalendar.status(),200,await savedCalendar.text());await calendar.locator(".cal-status").filter({hasText:"График сохранён"}).waitFor();
    const stored=await (await context.request.get(base+"/api/me")).json();
    assert.deepEqual(JSON.parse(stored.schedule).overrides[date],[{start:"09:00",end:"12:00"},{start:"15:00",end:"19:00"}]);
    await Promise.all([page.waitForResponse(r=>r.url().endsWith("/api/profile/availability")),calendar.locator('[data-cal-action="offDay"]').click()]);
