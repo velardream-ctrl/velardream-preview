@@ -11,7 +11,7 @@ test("staff roles, protected owner, block, unblock and archival removal",async()
  const cookie=async(path,body)=>{const r=await call(path,body);assert.equal(r.status,200,await r.clone().text());return r.headers.get("Set-Cookie").split(";")[0];};
  for(let i=101;i<=105;i++){
   run("INSERT INTO accounts(id,email,password,verified,pilot_role) VALUES(?,?,?,1,'helper')",i,"demo-staff"+i+"@example.invalid",await password(pass,"test-"+i));
-  run("INSERT INTO profiles(user,alias,available) VALUES(?,?,1)",i,"Test "+i);
+  run("INSERT INTO profiles(user,alias,available,helper_bio,helper_experience) VALUES(?,?,1,'Synthetic helper introduction for browser and API tests','Synthetic test experience')",i,"Test "+i);
  }
  const owner=await cookie("admin/login",{password:secret}),access=await (await call("admin/access",undefined,owner)).json();
  assert.equal(access.role,"owner");
