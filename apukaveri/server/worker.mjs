@@ -132,7 +132,7 @@ export default {
         : pilot
         ? await sql("SELECT id,owner,pilot_role,staff_role FROM accounts WHERE email=? AND pilot_role=? AND account_state='active'", pilot.email, pilot.role).first()
         : await sql(
-          "SELECT a.id,a.owner,a.pilot_role,a.staff_role FROM accounts a JOIN tokens t ON a.id=t.user WHERE t.hash=? AND purpose='session' AND expires>? AND a.account_state='active' AND (a.pilot_role IS NOT NULL)=?",
+          "SELECT a.id,a.owner,a.pilot_role,a.staff_role FROM accounts a JOIN tokens t ON a.id=t.user WHERE t.hash=? AND purpose='session' AND expires>? AND a.account_state='active' AND (a.pilot_role IS NOT NULL)=? AND NOT EXISTS(SELECT 1 FROM same_person_accounts l JOIN accounts other ON other.id=l.related_id WHERE l.account_id=a.id AND other.account_state<>'active')",
           session,
           now,
           Number(Boolean(env.invitationPilot)),
@@ -164,6 +164,26 @@ export default {
           now + ttl,
         ).run();
         return code;
+      }
+      async function workspaceFor(account,role,create=false){
+        if(!["customer","helper"].includes(role)||!account?.pilot_role||account.owner||account.account_state==="blocked"||account.account_state==="deleted")return null;
+        const linked=await sql("SELECT a.id,a.pilot_role,a.account_state,a.verified FROM same_person_accounts s JOIN accounts a ON a.id=s.related_id WHERE s.account_id=?",account.id).first();
+        if(linked&&(linked.account_state!=="active"||!linked.verified))return null;
+        if(account.pilot_role===role)return account.id;
+        if(linked)return linked.pilot_role===role?linked.id:null;
+        if(!create||!env.invitationPilot)return null;
+        const email="demo-w"+crypto.randomUUID().replaceAll("-","").slice(0,20)+"@example.invalid";
+        try{
+          await env.DB.batch([
+            sql("INSERT INTO accounts(email,password,verified,pilot_role) VALUES(?,?,1,?)",email,"disabled-workspace-"+crypto.randomUUID(),role),
+            sql("INSERT INTO profiles(user,alias,city,languages,available) SELECT a.id,p.alias,p.city,p.languages,0 FROM accounts a JOIN profiles p ON p.user=? WHERE a.email=?",account.id,email),
+            sql("INSERT INTO pilot_workspace_origins(primary_account,workspace) SELECT ?,id FROM accounts WHERE email=?",account.id,email)
+          ]);
+        }catch{
+          // A simultaneous activation may already have created the same person's workspace.
+        }
+        const result=await sql("SELECT a.id FROM same_person_accounts s JOIN accounts a ON a.id=s.related_id WHERE s.account_id=? AND a.pilot_role=? AND a.account_state='active' AND a.verified=1",account.id,role).first();
+        return result?.id??null;
       }
       if(adminMode&&path==="/api/admin/login"&&post){
         if(!adminEnabled)return json({error:"owner_not_configured"},503);
@@ -264,12 +284,14 @@ export default {
         }
         if (
           !a?.verified || a.account_state!=="active" || Boolean(a.pilot_role) !== Boolean(env.invitationPilot) ||
-          (b.role!==undefined&&(!["customer","helper"].includes(b.role)||a.pilot_role!==b.role)) ||
+          (b.role!==undefined&&!["customer","helper"].includes(b.role)) ||
           (await password(b.password, a.password.split(".")[0])) !== a.password
         )
           return json({}, 401);
+        const selected=env.invitationPilot?await workspaceFor(a,b.role??a.pilot_role,b.enableRole===true):a.id;
+        if(!selected)return json({},401);
         const ttl = (b.remember ? 30 : 1) * 86400000;
-        const token = await issue(a.id, "session", ttl);
+        const token = await issue(selected, "session", ttl);
         return json({ ok: true }, 200, {
           "Set-Cookie":
             cookie +
@@ -328,6 +350,22 @@ export default {
       // Explicit route allowlist: delegated roles cannot reach finance, policy, dispute decisions or owner secrets.
       const staff=adminMode&&user.owner!==1&&["admin","moderator"].includes(user.staff_role);
       if(staff&&!["/api/admin","/api/admin/access","/api/admin/users","/api/admin/users/manage"].includes(path))return json({},403);
+      if(path==="/api/workspace/switch"&&post){
+        if(!env.invitationPilot||adminMode||!user.pilot_role||!["customer","helper"].includes(b.role))return json({},403);
+        const old=await sql("SELECT expires FROM tokens WHERE hash=? AND user=? AND purpose='session' AND expires>?",session,user.id,now).first();
+        if(!old)return json({},401);
+        const selected=await workspaceFor(user,b.role,b.enableRole===true);
+        if(!selected)return json({error:"workspace_unavailable"},409);
+        if(selected===user.id)return json({ok:true,role:b.role});
+        const token=crypto.randomUUID(),hash=await digest(token);
+        const result=await env.DB.batch([
+          sql("INSERT INTO tokens(hash,user,purpose,expires) SELECT ?,?,'session',expires FROM tokens WHERE hash=? AND user=? AND expires>?",hash,selected,session,user.id,now),
+          sql("UPDATE pilot_push_devices SET session=? WHERE session=? AND EXISTS(SELECT 1 FROM tokens WHERE hash=?)",hash,session,hash),
+          sql("DELETE FROM tokens WHERE hash=? AND user=? AND EXISTS(SELECT 1 FROM tokens WHERE hash=?)",session,user.id,hash)
+        ]);
+        if(!result[0].meta.changes)return json({},409);
+        return json({ok:true,role:b.role},200,{"Set-Cookie":cookie+"="+token+"; HttpOnly; SameSite=Strict; Path=/"+(url.protocol==="https:"?"; Secure":"")+(old.expires-now>86400000?"; Max-Age="+Math.floor((old.expires-now)/1000):"")});
+      }
       if(path==="/api/admin/access"&&!post){
         if(!user.owner&&!staff)return json({},403);
         return json({role:user.owner?"owner":user.staff_role,id:user.id});
