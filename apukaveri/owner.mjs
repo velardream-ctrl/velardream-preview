@@ -540,6 +540,30 @@ function drawAdminNavigation(){
 function adminTable(rows,headers){
  const section=document.createElement("section"),scroll=document.createElement("div");scroll.className="scroll";const table=document.createElement("table"),tr=table.createTHead().insertRow();for(const h of headers){const th=document.createElement("th");th.textContent=h;tr.append(th);}for(const row of rows){const tr=table.insertRow();for(const v of row)tr.insertCell().textContent=v??"—";}if(!rows.length){const p=document.createElement("p");p.textContent=t(18);section.append(p);}else{scroll.append(table);section.append(scroll);}return section;
 }
+function helperAccessPanel(){
+ const section=document.createElement("section"),w={
+ ru:{title:"Допуск к услугам",free:"Бесплатная помощь",paid:"Платно: проверенный бизнес",save:"Сохранить",limit:"Проект лимита частного исполнителя, €/месяц",limitHint:"Платные услуги без Y-tunnus отключены. Это внутренний проект лимита, а не налоговая льгота.",business:"Проверка исполнителей",note:"Проверьте Y-tunnus, право представлять предприятие, необходимые реестры и разрешения в YTJ. Тестовый допуск не означает проверку бизнеса.",reason:"Основание решения",approved:"Подтвердить бизнес",rejected:"Отклонить / отозвать",test:"Только тестовый допуск",error:"Не удалось сохранить.",saved:"Сохранено"},
+ fi:{title:"Palveluoikeudet",free:"Maksuton apu",paid:"Maksullinen: tarkistettu yritys",save:"Tallenna",limit:"Yksityisen tekijän suunniteltu kuukausiraja, €",limitHint:"Maksullinen yksityistyö ei ole käytössä. Raja on luonnos, ei verovapaus.",business:"Auttajien tarkistus",note:"Tarkista YTJ, edustusoikeus, rekisterit ja luvat. Testilupa ei ole yrityksen tarkistus.",reason:"Peruste",approved:"Hyväksy yritys",rejected:"Hylkää / peru",test:"Vain testilupa",error:"Tallennus epäonnistui.",saved:"Tallennettu"},
+ en:{title:"Service eligibility",free:"Free help",paid:"Paid: verified business",save:"Save",limit:"Proposed private helper limit, €/month",limitHint:"Paid private work is disabled. This is a draft internal limit, not a tax exemption.",business:"Helper verification",note:"Check YTJ, authority to represent the business, registrations and licences. Test permission is not business verification.",reason:"Reason for decision",approved:"Approve business",rejected:"Reject / revoke",test:"Test permission only",error:"Save failed.",saved:"Saved"}
+ }[lang];
+ const n=(tag,text)=>{const x=document.createElement(tag);if(text!=null)x.textContent=text;return x;};
+ section.id="helperAccessPanel";section.append(n("h2",w.title),n("p",w.note));const content=n("div");section.append(content);
+ async function load(){
+  const data=await api("admin/helper-access");content.replaceChildren();
+  const limit=n("input");limit.type="number";limit.min="0";limit.max="10000";limit.step=".01";limit.value=data.policy.proposed_monthly_cents/100;const ll=n("label",w.limit);ll.append(limit);
+  const lb=n("button",w.save);lb.type="button";lb.onclick=async()=>{try{if(!limit.reportValidity())return;await api("admin/helper-access",{action:"draft-limit",cents:Math.round(Number(limit.value)*100)});supportNotice(w.saved);}catch{supportNotice(w.error);}};
+  content.append(ll,n("p",w.limitHint),lb);
+  for(const row of data.rules){
+   const item=n("div"),title=n("strong",row[lang]);item.className="user-card";const free=n("input"),paid=n("input");free.type=paid.type="checkbox";free.checked=!!row.free_allowed;paid.checked=!!row.business_paid;free.disabled=!!row.restricted;paid.disabled=!!row.restricted||row.id===13;
+   const fl=n("label",w.free),pl=n("label",w.paid);fl.prepend(free);pl.prepend(paid);const save=n("button",w.save);save.type="button";save.disabled=!!row.restricted;save.onclick=async()=>{save.disabled=true;try{await api("admin/helper-access",{action:"rule",category:row.id,free:free.checked,paid:paid.checked});supportNotice(w.saved);}catch{supportNotice(w.error);}finally{save.disabled=!!row.restricted;}};item.append(title,fl,pl,save);content.append(item);
+  }
+  content.append(n("h3",w.business));for(const row of data.businesses){
+   const item=n("div");item.className="user-card";item.append(n("strong","#"+row.id+" · "+(row.alias||"—")),n("p",(row.business_id==="0000000-0"?"":row.business_id||"")+" "+(row.business_id==="0000000-0"?"":row.business_name||"")+" · "+row.status));
+   const reason=n("textarea");reason.placeholder=w.reason;reason.maxLength=500;reason.rows=2;const select=n("select");select.add(new Option(w.test,"test_approved"));if(row.status==="pending"&&row.business_id!=="0000000-0")select.add(new Option(w.approved,"approved"));if(row.status!=="none")select.add(new Option(w.rejected,"rejected"));const save=n("button",w.save);save.type="button";save.onclick=async()=>{if(reason.value.trim().length<3||!confirm(select.options[select.selectedIndex].text+" #"+row.id+"?"))return;save.disabled=true;try{await api("admin/helper-access",{action:"review",id:row.id,status:select.value,reason:reason.value.trim()});supportNotice(w.saved);await load();}catch{supportNotice(w.error);save.disabled=false;}};item.append(select,reason,save);content.append(item);
+  }
+ }
+ load().catch(()=>{content.textContent=w.error;});return section;
+}
 function organizeAdmin(r,review){
  const panel=el("panel"),w=adminNavWords[lang],sections=Object.fromEntries(adminPages.map((key,i)=>{const page=document.createElement("div");page.dataset.adminScreen=key;page.hidden=true;const h=document.createElement("h1");h.textContent=w[i];page.append(h);return [key,page];}));
  const keep=(id,key)=>{const target=el(id);if(target){const section=target.closest("section");if(section)sections[key].append(section);}};
@@ -552,7 +576,7 @@ function organizeAdmin(r,review){
  sections.orders.append(adminTable(r.orders.filter(x=>!x.deleted_at).map(x=>["#"+x.id,cats.find(c=>c.id===x.category)?.[lang],x.city,new Date(x.start).toLocaleString(lang,{timeZone:"Europe/Helsinki"}),status(x)]),[t(32),t(20),t(19),t(38),w[2]]));
  keep("supportCenter","disputes");if(review.children.length>1)sections.finance.append(review);
  for(const id of ["rate","customer-fee-result","who","order","ledger","invoices"])keep(id,"finance");
- keep("cat","services");keep("helpers","analytics");keep("events","logs");
+ keep("cat","services");sections.services.append(helperAccessPanel());keep("helpers","analytics");keep("events","logs");
  const all=panel.querySelector(".cards");if(all)sections.analytics.append(all);
  const note=document.createElement("p");note.textContent=paymentStatus[lang];sections.finance.append(note);
  const settings=document.createElement("section"),push=document.createElement("button");push.type="button";push.id="adminPush";paintAdminPush(push);push.onclick=async()=>{push.disabled=true;try{if(!await syncAdminPush(true))supportNotice(supportWords[lang].error);}catch{supportNotice(supportWords[lang].error);}finally{push.disabled=false;}};
