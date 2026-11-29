@@ -561,6 +561,15 @@ function helperAccessPanel(){
  }
  load().catch(()=>{content.textContent=w.error;});return section;
 }
+const ytjCopy={
+ ru:{copy:"Скопировать Y-tunnus",check:"Копировать и открыть YTJ",copied:"Y-tunnus скопирован. Вставьте его в поле поиска YTJ.",manual:"Не удалось скопировать автоматически. Выделите номер и скопируйте вручную."},
+ fi:{copy:"Kopioi Y-tunnus",check:"Kopioi ja avaa YTJ",copied:"Y-tunnus kopioitu. Liitä se YTJ:n hakukenttään.",manual:"Automaattinen kopiointi ei onnistunut. Kopioi valittu tunnus käsin."},
+ en:{copy:"Copy Business ID",check:"Copy and open YTJ",copied:"Business ID copied. Paste it into the YTJ search field.",manual:"Automatic copying failed. Copy the selected number manually."}
+};
+async function copyBusinessId(field){
+ try{if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(field.value);return true;}}catch{}
+ try{field.focus();field.select();field.setSelectionRange(0,field.value.length);return document.execCommand("copy");}catch{return false;}
+}
 const businessReviewCopy={
  ru:{title:"Проверка предприятий",pending:"Ожидают проверки",approved:"Подтверждены",rejected:"Отклонены",test_approved:"Тестовый допуск",none:"Без заявки",all:"Все",refresh:"Обновить",empty:"В этой группе нет заявок.",reason:"Основание решения",approve:"Подтвердить",reject:"Отклонить / отозвать",test:"Только тестовый допуск",check:"Проверить в YTJ",note:"Проверьте регистрацию, полномочия представителя, необходимые разрешения и страхование. Тестовый допуск не означает проверку предприятия.",saved:"Решение сохранено",error:"Не удалось загрузить или сохранить. Обновите очередь.",new:"Новая заявка на проверку предприятия",confirm:"Подтвердить решение?",search:"Поиск по названию, имени или Y-tunnus",helper:"Исполнитель",draft:"Сначала завершите редактирование решения."},
  fi:{title:"Yritysten tarkistus",pending:"Odottaa tarkistusta",approved:"Hyväksytty",rejected:"Hylätty",test_approved:"Testilupa",none:"Ei hakemusta",all:"Kaikki",refresh:"Päivitä",empty:"Ei hakemuksia tässä ryhmässä.",reason:"Päätöksen peruste",approve:"Hyväksy",reject:"Hylkää / peru",test:"Vain testilupa",check:"Tarkista YTJ:stä",note:"Tarkista rekisteröinti, edustusoikeus, luvat ja vakuutus. Testilupa ei ole yrityksen tarkistus.",saved:"Päätös tallennettu",error:"Lataus tai tallennus epäonnistui. Päivitä jono.",new:"Uusi yrityksen tarkistuspyyntö",confirm:"Vahvista päätös?",search:"Hae nimellä tai Y-tunnuksella",helper:"Auttaja",draft:"Viimeistele päätös ensin."},
@@ -591,7 +600,16 @@ function drawBusinessReviews(panel){
  const rows=businessRows.filter(x=>(businessFilter==="all"||x.status===businessFilter)&&[x.business_id,x.business_name,x.alias,String(x.id)].some(v=>String(v??"").toLocaleLowerCase().includes(businessSearch.toLocaleLowerCase()))).sort((a,b)=>Number(b.status==="pending")-Number(a.status==="pending")||b.id-a.id);
  for(const row of rows){
  const card=n("article",null,"business-review-card");card.dataset.businessId=String(row.id);const head=n("div",null,"business-review-head");head.append(n("strong",row.business_name&&row.business_id!=="0000000-0"?row.business_name:row.alias||"#"+row.id),n("span",w[row.status],"business-review-status "+row.status));card.append(head,n("p",w.helper+" #"+row.id+" · "+(row.alias||"—")));
- if(row.business_id&&row.business_id!=="0000000-0"){card.append(n("p","Y-tunnus: "+row.business_id,"business-number"));const link=n("a",w.check);link.href="https://www.ytj.fi/index/yrityshaku.html";link.target="_blank";link.rel="noopener noreferrer";card.append(link);}
+ if(row.business_id&&row.business_id!=="0000000-0"){
+ const c=ytjCopy[lang],tools=n("div",null,"business-ytj-actions"),number=n("input");
+ number.type="text";number.value=row.business_id;number.readOnly=true;number.setAttribute("aria-label","Y-tunnus");number.className="business-number";number.addEventListener("click",()=>number.select());
+ const copy=n("button",c.copy);copy.type="button";copy.dataset.copyYtj="1";
+ const status=n("p",null,"business-copy-status");status.setAttribute("role","status");
+ const copyId=async()=>{const ok=await copyBusinessId(number);status.textContent=ok?c.copied:c.manual;if(!ok)number.select();return ok;};
+ copy.onclick=()=>{void copyId();};
+ const link=n("a",c.check);link.href="https://www.ytj.fi/index.html";link.target="_blank";link.rel="noopener noreferrer";link.addEventListener("click",()=>{void copyId();});
+ tools.append(copy,link);card.append(number,tools,status);
+ }
  if(row.review_reason)card.append(n("p",w.reason+": "+row.review_reason));
  const reason=n("textarea");reason.placeholder=w.reason;reason.setAttribute("aria-label",w.reason);reason.maxLength=500;reason.rows=2;
  const actions=n("div",null,"business-review-actions");const choices=row.status==="pending"?[["approved",w.approve],["rejected",w.reject]]:row.status==="approved"?[["rejected",w.reject]]:row.status==="none"?[["test_approved",w.test]]:row.status==="test_approved"?[["rejected",w.reject]]:[];
