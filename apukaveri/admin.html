@@ -38,4 +38,81 @@ html[data-theme="dark"] .compact-menu button{color:#f0f4f1}
 html[data-theme="dark"] .compact-menu button[aria-pressed="true"]{background:#243f2d;color:#8ce2a6}
 @media(max-width:360px){header>div{gap:4px}header .header-settings{gap:0}}
 header .header-settings{display:flex;align-items:center}header>div>img{flex:0 0 auto}.admin-brand strong,.admin-brand small{overflow-wrap:anywhere}
+
+/* Administrative design system, preserving Apukaveri's approved green palette. */
+html{--ak-bg:#f6f4ea;--ak-surface:#fff;--ak-soft:#edf4ee;--ak-line:#d4dfd2;--ak-text:#213a2e;--ak-muted:#587266;--ak-accent:#225d42;--ak-active:#e1efe5;--ak-ink:#214e39;--ak-info:#315e88;--ak-info-bg:#e7f0f9;--ak-warn:#925021;--ak-warn-bg:#f8eadb;--ak-danger:#a33d36;--ak-shadow:0 4px 18px #183e3009;color-scheme:light}
+html[data-theme=dark]{--ak-bg:#141a16;--ak-surface:#1e2822;--ak-soft:#25342b;--ak-line:#405248;--ak-text:#ecf4ee;--ak-muted:#aec3b5;--ak-accent:#276749;--ak-active:#294333;--ak-ink:#a5ddb7;--ak-info:#b5d8fa;--ak-info-bg:#263b4c;--ak-warn:#ffcd9a;--ak-warn-bg:#473528;--ak-danger:#f2a39d;--ak-shadow:0 4px 18px #0002;color-scheme:dark}
+body{font-size:15px;line-height:1.55;background:var(--ak-bg);color:var(--ak-text);overflow-x:hidden}
+header{position:sticky;top:0;z-index:60;background:var(--ak-bg);border-bottom:1px solid var(--ak-line)}
+header>div{padding:12px 20px;min-height:72px;gap:10px}
+.admin-brand strong{font-size:1.16rem;letter-spacing:-.025em}
+.admin-brand small{font-size:.78rem;letter-spacing:.015em;color:var(--ak-info)}
+main{padding:22px 18px 28px;max-width:1180px}
+h1{font-size:clamp(1.65rem,3vw,2.2rem);line-height:1.18;letter-spacing:-.045em;font-weight:720;margin:4px 0 12px}
+h2{font-size:1.15rem;letter-spacing:-.025em;font-weight:690}
+.admin-subtitle{color:var(--ak-muted);margin:0 0 20px;font-size:.92rem}
+section,.card,.admin-kpi{box-shadow:var(--ak-shadow);border-radius:17px}
+section{padding:18px;margin:16px 0}
+.cards{gap:12px}
+.admin-kpi{min-height:120px;padding:18px;align-content:space-between;background:var(--ak-surface);border-color:var(--ak-line);color:var(--ak-text)}
+.admin-kpi:first-child{border-color:var(--ak-line)}
+.admin-kpi>span{font-size:.86rem;color:var(--ak-muted);font-weight:550}
+.admin-kpi strong{font-size:clamp(1.45rem,3.4vw,2.1rem);line-height:1.1;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+.admin-kpi:hover,.user-manage:hover{border-color:var(--ak-accent)}
+input,select,textarea,button{font:inherit}
+input,select,textarea{min-height:44px;border-radius:10px;padding:10px 12px;border:1px solid var(--ak-line);background:var(--ak-surface);color:var(--ak-text)}
+button{min-height:44px;border-radius:10px;padding:9px 14px;line-height:1.35;font-weight:650}
+button:disabled{opacity:.5;cursor:not-allowed}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--ak-info);outline-offset:2px}
+td,th{padding:12px 10px;vertical-align:top;border-color:var(--ak-line)}
+th{font-size:.76rem;letter-spacing:.025em;color:var(--ak-muted);background:var(--ak-soft);font-weight:650;white-space:nowrap}
+tr:hover td{background:var(--ak-soft)}
+.admin-nav-icon{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;flex:0 0 24px;line-height:1}
+.admin-nav-icon svg{width:100%;height:100%}
+#adminBottom{background:var(--ak-surface);border-color:var(--ak-line);padding:8px 8px calc(8px + env(safe-area-inset-bottom));box-shadow:0 -4px 18px #183e300a}
+#adminBottom button,#adminSidebar button{border-radius:12px;min-height:50px}
+#adminBottom button[aria-current=page],#adminSidebar button[aria-current=page]{background:var(--ak-active);color:var(--ak-ink)}
+#adminMore{background:var(--ak-surface);border-color:var(--ak-line);border-radius:18px}
+#adminMore button:hover,#adminSidebar button:hover{background:var(--ak-soft)}
+.staff-mode #adminBottom{grid-template-columns:repeat(2,minmax(0,1fr))}
+.support-card{background:var(--ak-surface);border-color:var(--ak-line);border-radius:16px;padding:18px}
+.support-dispute{border-color:var(--ak-line);gap:12px;padding-top:16px}
+.support-dispute textarea,.support-dispute select,.support-dispute input{background:var(--ak-bg);color:var(--ak-text);border-color:var(--ak-line)}
+.support-dispute p{font-size:.94rem}
+.support-state{background:var(--ak-info-bg);color:var(--ak-info);border-radius:99px;padding:5px 10px;font-weight:650}
+.support-state.new{background:var(--ak-warn-bg);color:var(--ak-warn)}
+.support-state.resolved{background:var(--ak-active);color:var(--ak-ink)}
+.user-counts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin-bottom:18px}
+.user-count{display:grid;gap:7px;align-content:space-between;min-height:93px;padding:12px;border:1px solid var(--ak-line);border-radius:14px;background:var(--ak-surface);box-shadow:var(--ak-shadow)}
+.user-count span{font-size:.78rem;line-height:1.35;overflow-wrap:anywhere;color:var(--ak-muted)}
+.user-count strong{font-size:1.65rem;line-height:1.15;letter-spacing:-.04em}
+.user-count.active strong{color:var(--ak-ink)}.user-count.blocked strong{color:var(--ak-warn)}.user-count.staff strong{color:var(--ak-info)}
+.user-toolbar{display:grid;gap:10px;margin-bottom:16px}
+.user-toolbar input{width:100%;padding:12px 14px;background:var(--ak-surface)}
+.user-filters{display:flex;gap:6px;overflow-x:auto;padding:2px 0 5px;scrollbar-width:thin}
+.user-filters button{flex:0 0 auto;min-height:36px;padding:7px 12px;background:var(--ak-surface);color:var(--ak-muted);border:1px solid var(--ak-line);font-size:.82rem;border-radius:99px}
+.user-filters button[aria-pressed=true]{background:var(--ak-active);color:var(--ak-ink);border-color:var(--ak-ink)}
+.user-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,325px),1fr));gap:12px;align-items:start}
+.user-card{min-width:0;background:var(--ak-surface);border:1px solid var(--ak-line);border-radius:17px;padding:15px;display:grid;gap:12px;box-shadow:var(--ak-shadow)}
+.user-card-top{display:grid;grid-template-columns:42px minmax(0,1fr) auto;align-items:center;gap:10px}
+.user-avatar{width:42px;height:42px;border-radius:14px;background:var(--ak-active);color:var(--ak-ink);display:grid;place-items:center}
+.user-names{min-width:0;display:grid;gap:3px}
+.user-names strong{font-size:1rem;line-height:1.3;overflow-wrap:anywhere}
+.user-names small{font-size:.75rem;color:var(--ak-muted);overflow-wrap:anywhere}
+.user-state{font-size:.7rem;line-height:1.25;max-width:95px;text-align:center;padding:5px 8px;border-radius:99px;background:var(--ak-active);color:var(--ak-ink);font-weight:650;overflow-wrap:anywhere}
+.user-state.blocked{background:var(--ak-warn-bg);color:var(--ak-warn)}.user-state.deleted{background:var(--ak-soft);color:var(--ak-muted)}
+.user-meta{display:flex;gap:7px 12px;align-items:center;flex-wrap:wrap;font-size:.78rem;color:var(--ak-muted)}
+.user-role{font-weight:650;border-radius:7px;background:var(--ak-soft);padding:4px 8px;color:var(--ak-text)}
+.user-role.admin,.user-role.moderator{background:var(--ak-info-bg);color:var(--ak-info)}
+.user-reason,.user-action-hint{margin:0;font-size:.82rem;color:var(--ak-muted);overflow-wrap:anywhere}
+.user-manage{background:transparent;color:var(--ak-ink);border-color:var(--ak-line);min-height:42px;width:100%}
+.user-action-form{display:grid;gap:10px;border-top:1px solid var(--ak-line);padding-top:14px}
+.user-action-form select,.user-action-form textarea{width:100%;min-width:0}
+.user-action-buttons{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.user-cancel{background:var(--ak-soft);color:var(--ak-text);border-color:var(--ak-line)}
+.user-confirm.danger{background:#963c36;color:#fff;border-color:#963c36}
+.user-empty{color:var(--ak-muted);padding:20px;text-align:center}
+@media(min-width:1100px){#adminSidebar{background:var(--ak-surface);border-color:var(--ak-line);padding:22px 13px}header>div{padding-left:25px;padding-right:25px}main{padding:28px 24px}.user-counts{gap:14px}.user-count{padding:16px}.user-toolbar{grid-template-columns:minmax(230px,1fr) auto;align-items:center}.user-filters{padding:0}.user-card{padding:18px}}
+@media(max-width:380px){main{padding-left:12px;padding-right:12px}.user-count{padding:9px}.user-card-top{gap:7px;grid-template-columns:36px minmax(0,1fr) auto}.user-avatar{width:36px;height:36px}.user-state{max-width:78px;font-size:.67rem}.user-card{padding:12px}}
+
 </style><header><div><img width="44" src="/logo.svg" alt=""><div class="admin-brand"><strong>Apukaveri</strong><small id="adminRole">Admin</small></div><div class="header-settings"><div class="compact-setting"><button type="button" id="themeButton" class="header-icon-button" aria-controls="themeMenu" aria-expanded="false" aria-label="Ulkoasu"><svg class="theme-icon theme-auto" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v2M3 12h2M5.6 5.6 7 7M5.6 18.4 7 17M12 19v2M12 7a5 5 0 0 0 0 10"/><path d="M15 3a9 9 0 1 0 6 14A8 8 0 0 1 15 3Z"/></svg><svg class="theme-icon theme-light" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M19 5l-1.5 1.5m-11 11L5 19"/></svg><svg class="theme-icon theme-dark" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 14.2A9 9 0 0 1 9.8 3.2a9 9 0 1 0 11 11Z"/></svg></button><div id="themeMenu" class="compact-menu" hidden></div></div><div class="compact-setting"><button type="button" id="languageButton" class="header-icon-button language-code" aria-controls="languageMenu" aria-expanded="false" aria-label="Kieli">FI</button><div id="languageMenu" class="compact-menu" hidden></div></div><select id="adminTheme" hidden aria-hidden="true" tabindex="-1"><option value="auto">Automaattinen</option><option value="light">Vaalea</option><option value="dark">Tumma</option></select><select id="lang" hidden aria-hidden="true" tabindex="-1"><option value="fi">Suomi</option><option value="en">English</option><option value="ru">Русский</option></select></div></div></header><div id="adminToast" role="status" hidden></div><nav id="adminSidebar" aria-label="Admin"></nav><main id="panel"></main><nav id="adminMore" hidden aria-label="More"></nav><nav id="adminBottom" aria-label="Admin"></nav><script type="module" src="/owner.mjs"></script></html>
