@@ -453,5 +453,69 @@ html[data-theme=dark] .helper-cv textarea{background:#242b26;color:#f0f4f1;borde
 html[data-theme=dark] .cv-status{color:#f1c581}
 html[data-theme=dark] .cv-status.ready{color:#a0d8b0}
 
+
+/* Approved role dashboard, with a compact mobile layout and coordinated desktop panels. */
+.role-menu-label{font-size:.98rem;font-weight:700}
+.role-choices{gap:12px}
+.role-choice{min-height:124px;border-radius:18px;box-shadow:0 4px 14px #183e300b}
+.role-links button{min-height:55px;font-weight:550}
+.volunteer-icon{display:inline-block;flex:none;width:1.65rem;height:1.65rem;vertical-align:middle}
+.volunteer-card{display:flex;align-items:center;gap:16px;padding:19px;border:1px solid #b9d8c2;border-radius:18px;background:linear-gradient(135deg,#eef9ef,#f2f7f4);margin:16px 0;min-width:0}
+.volunteer-card>.volunteer-icon{width:clamp(66px,18vw,108px);height:auto}
+.volunteer-card div{min-width:0}
+.volunteer-card h2{font-size:1.16rem;margin:0 0 4px}
+.volunteer-card p{font-size:.88rem;margin:0 0 12px;overflow-wrap:anywhere}
+.volunteer-card button{min-height:44px;white-space:normal}
+.helper-steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin:18px 0}
+.helper-steps button{display:flex;flex-direction:column;align-items:center;gap:6px;position:relative;min-width:0;border:0;padding:5px 1px;background:transparent;color:inherit;white-space:normal;text-align:center}
+.helper-steps button span{display:grid;place-items:center;border-radius:100%;width:36px;height:36px;border:1px solid #b7c9bb;background:#e8efe9;font-weight:700;color:#496253}
+.helper-steps button[aria-current=step] span{background:#238354;color:#fff;border-color:#238354}
+.helper-steps button small{font-size:.76rem;line-height:1.2;overflow-wrap:anywhere}
+.helper-dashboard{display:grid;gap:14px;min-width:0;align-items:start}
+.helper-main,.helper-side{min-width:0}
+.helper-dashboard .helper-cv,.helper-dashboard .service-fieldset{margin:0 0 14px;scroll-margin-top:14px}
+.helper-dashboard .helper-cv{padding:16px;background:#fbfdfb;border-radius:16px}
+.helper-dashboard .helper-cv h3,.helper-dashboard .service-fieldset legend{font-size:1.06rem;font-weight:700}
+.helper-dashboard .helper-cv>p{font-size:.9rem}
+.helper-dashboard .helper-cv label{font-size:.88rem;font-weight:650}
+.helper-dashboard .helper-cv input,.helper-dashboard .helper-cv textarea{width:100%;min-width:0;box-sizing:border-box}
+.helper-dashboard .helper-cv textarea{min-height:94px;margin-top:5px}
+.business-status-cards{display:grid;gap:8px;margin:12px 0}
+.status-card{display:flex;gap:10px;align-items:center;padding:13px;border:1px solid #c8d8cc;background:#f3f7f3;border-radius:13px;min-width:0}
+.status-card.selected{border-color:#39935c;background:#e4f2e7}
+.status-card>.volunteer-icon,.status-card>.ui-icon{width:32px;height:32px;flex:none}
+.status-card strong,.status-card small{display:block;overflow-wrap:anywhere}
+.status-card small{font-size:.78rem;color:#52685b;margin-top:3px}
+.helper-dashboard .service-choices{display:grid;grid-template-columns:minmax(0,1fr);gap:0;border:1px solid #d6e0d8;border-radius:13px;overflow:hidden}
+.helper-dashboard .service-tile-content{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:8px;align-items:center;min-height:60px;height:auto;border:0;border-bottom:1px solid #e1e9e3;border-radius:0;padding:10px;background:transparent}
+.helper-dashboard .service-tile:last-child .service-tile-content{border-bottom:0}
+.helper-dashboard .service-tile-top{display:contents}
+.helper-dashboard .service-tile-icon{grid-column:1;grid-row:1;font-size:1.25rem}
+.helper-dashboard .service-tile-name{grid-column:2;grid-row:1;font-size:.88rem}
+.helper-dashboard .service-tile-check{grid-column:3;grid-row:1;width:22px;height:22px}
+.service-access-badges{grid-column:2 / 4;display:flex;gap:4px;flex-wrap:wrap}
+.service-access-badges small{padding:3px 7px;border-radius:99px;font-size:.68rem;line-height:1.3;overflow-wrap:anywhere;max-width:100%}
+.access-free{background:#dceee1;color:#286341}.access-paid{background:#e0edf4;color:#31566f}.access-locked{background:#e9eae6;color:#5b615b}
+.service-locked{cursor:not-allowed}
+.service-locked .service-tile-name{color:#6b786f}
+.pilot-policy-note{padding:10px 12px;border:1px solid #c5d6df;background:#eaf3f7;color:#31566f;border-radius:10px;font-size:.83rem;overflow-wrap:anywhere}
+html[data-theme=dark] .volunteer-card{background:linear-gradient(135deg,#163b2b,#1c2824);border-color:#37674c}
+html[data-theme=dark] .helper-steps button span{background:#293c31;color:#b9d7c4;border-color:#496052}
+html[data-theme=dark] .helper-steps button[aria-current=step] span{background:#238354;color:#fff}
+html[data-theme=dark] .helper-dashboard .helper-cv{background:#1d2823;border-color:#3b5345}
+html[data-theme=dark] .status-card{background:#222f29;border-color:#3d5145}
+html[data-theme=dark] .status-card.selected{background:#244b36;border-color:#65b98a}
+html[data-theme=dark] .status-card small{color:#b8c9bf}
+html[data-theme=dark] .helper-dashboard .service-choices{border-color:#41564a}
+html[data-theme=dark] .helper-dashboard .service-tile-content{background:#202a25;border-color:#384b40}
+html[data-theme=dark] .helper-dashboard .service-tile input:checked+.service-tile-content{background:#284638}
+html[data-theme=dark] .access-free{background:#315943;color:#c0edce}
+html[data-theme=dark] .access-paid{background:#2d4858;color:#c3e2f1}
+html[data-theme=dark] .access-locked{background:#38433e;color:#c5cbc7}
+html[data-theme=dark] .service-locked .service-tile-name{color:#a9b4ae}
+html[data-theme=dark] .pilot-policy-note{background:#243c49;border-color:#476777;color:#c2ddeb}
+@media(min-width:760px){.helper-dashboard{grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr)}}
+@media(max-width:350px){.volunteer-card{padding:12px;gap:10px}.volunteer-card>.volunteer-icon{width:62px}.helper-dashboard .helper-cv{padding:11px}.helper-steps button small{font-size:.69rem}}
+
 </style>
 <header><div class="brand-menu-wrap"><button type="button" id="brandMenuButton" class="brand-link" aria-expanded="false" aria-controls="brandMenu" disabled><img src="logo.svg" alt="" width="54" height="54"><span class="brand-title-stack"><span>Apukaveri</span><span class="role-line"><span id="currentRole" class="current-role" hidden></span><span id="offlineIndicator" class="offline-indicator" role="status" hidden></span></span></span><svg class="brand-chevron" aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m4 6 4 4 4-4"/></svg></button><nav id="brandMenu" class="brand-menu" hidden></nav></div><div class="header-settings"><div class="compact-setting"><button type="button" id="themeButton" class="header-icon-button" aria-controls="themeMenu" aria-expanded="false" aria-label="Ulkoasu"><svg class="theme-icon theme-auto" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v2M3 12h2M5.6 5.6 7 7M5.6 18.4 7 17M12 19v2M12 7a5 5 0 0 0 0 10"/><path d="M15 3a9 9 0 1 0 6 14A8 8 0 0 1 15 3Z"/></svg><svg class="theme-icon theme-light" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M19 5l-1.5 1.5m-11 11L5 19"/></svg><svg class="theme-icon theme-dark" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 14.2A9 9 0 0 1 9.8 3.2a9 9 0 1 0 11 11Z"/></svg></button><div id="themeMenu" class="compact-menu" hidden></div></div><div class="compact-setting"><button type="button" id="languageButton" class="header-icon-button language-code" aria-controls="languageMenu" aria-expanded="false" aria-label="Kieli">FI</button><div id="languageMenu" class="compact-menu" hidden></div></div><select id="themeMode" hidden aria-hidden="true" tabindex="-1"><option value="auto">Automaattinen</option><option value="light">Vaalea</option><option value="dark">Tumma</option></select><select id="lang" hidden aria-hidden="true" tabindex="-1"><option value="fi">Suomi</option><option value="en">English</option><option value="ru">Русский</option></select></div></header><main id="app"></main><output id="status" hidden></output><div id="toastArea"></div><script type="module" src="sandbox.mjs"></script></html>
