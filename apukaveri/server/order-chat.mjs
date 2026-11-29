@@ -1,0 +1,77 @@
+import { notifyUser } from "./pilot-push.mjs";
+
+// All reads and mutations are scoped to the final participants, not provisional candidates.
+export async function orderChat({path,post,b,user,sql,json,now,env,url,covers}) {
+  if (!path.startsWith("/api/chat")) return;
+  const tell = id => { if(env.queuePush) env.queuePush(notifyUser(sql,id,url.origin)); };
+  const mine = "o.provider IS NOT NULL AND o.deleted_at IS NULL AND (o.customer=? OR o.provider=?)";
+  if(path==="/api/chat/list"&&!post){
+    const {results}=await sql("SELECT o.id,o.category,o.start,o.end,o.cancelled,o.customer,o.provider,COALESCE(p.alias,'Demo '||CASE WHEN o.customer=? THEN o.provider ELSE o.customer END) alias,(SELECT body FROM order_messages WHERE order_id=o.id ORDER BY id DESC LIMIT 1) last_body,(SELECT kind FROM order_messages WHERE order_id=o.id ORDER BY id DESC LIMIT 1) last_kind,(SELECT MAX(created) FROM order_messages WHERE order_id=o.id) last_at,(SELECT COUNT(*) FROM order_messages m WHERE m.order_id=o.id AND m.sender<>? AND m.id>COALESCE((SELECT last_id FROM order_chat_reads WHERE order_id=o.id AND reader=?),0)) unread FROM orders o LEFT JOIN profiles p ON p.user=CASE WHEN o.customer=? THEN o.provider ELSE o.customer END WHERE "+mine+" ORDER BY COALESCE(last_at,0) DESC,o.start DESC",user.id,user.id,user.id,user.id,user.id,user.id).all();
+    return json(results);
+  }
+  const id=post?b.id:Number(url.searchParams.get("id"));
+  if(!Number.isSafeInteger(id)||id<=0)return json({},400);
+  const order=await sql("SELECT o.*,COALESCE(p.alias,'Demo '||CASE WHEN o.customer=? THEN o.provider ELSE o.customer END) alias FROM orders o LEFT JOIN profiles p ON p.user=CASE WHEN o.customer=? THEN o.provider ELSE o.customer END WHERE o.id=? AND "+mine,user.id,user.id,id,user.id,user.id).first();
+  if(!order)return json({},404);
+  const other=order.customer===user.id?order.provider:order.customer;
+  const open=await sql("SELECT 1 FROM orders o WHERE o.id=? AND o.cancelled=0 AND o.start>? AND NOT EXISTS(SELECT 1 FROM confirmations WHERE order_id=o.id) AND NOT EXISTS(SELECT 1 FROM ledger WHERE order_id=o.id) AND NOT EXISTS(SELECT 1 FROM test_card_payments WHERE order_id=o.id AND status='captured') AND NOT EXISTS(SELECT 1 FROM test_wallet_entries WHERE order_id=o.id AND kind IN ('earning','refund'))",id,now).first();
+  const writable=await sql("SELECT 1 FROM orders o WHERE o.id=? AND o.cancelled=0 AND NOT EXISTS(SELECT 1 FROM events WHERE order_id=o.id AND kind='completion_confirmed')",id).first();
+  await sql("UPDATE order_proposals SET status='expired',decided_at=? WHERE order_id=? AND status='pending' AND expires<=?",now,id,now).run();
+  if(path==="/api/chat/thread"&&!post){
+    const before=Number(url.searchParams.get("before")||Number.MAX_SAFE_INTEGER);
+    if(!Number.isSafeInteger(before)||before<=0)return json({},400);
+    const {results}=await sql("SELECT m.*,p.proposer,p.kind proposal_kind,p.reason,p.new_start,p.new_end,p.status,p.expires,p.decided_by FROM order_messages m LEFT JOIN order_proposals p ON p.id=m.proposal_id WHERE m.order_id=? AND m.id<? ORDER BY m.id DESC LIMIT 100",id,before).all();
+    return json({order:{id,alias:order.alias,category:order.category,start:order.start,end:order.end,cancelled:order.cancelled,revision:order.revision},messages:results.reverse(),can_propose:!!open,can_write:!!writable});
+  }
+  if(path==="/api/chat/read"&&post){
+    if(!Number.isSafeInteger(b.last)||b.last<0)return json({},400);
+    await sql("INSERT INTO order_chat_reads(order_id,reader,last_id) SELECT ?,?,COALESCE(MAX(id),0) FROM order_messages WHERE order_id=? AND id<=? ON CONFLICT(order_id,reader) DO UPDATE SET last_id=MAX(last_id,excluded.last_id)",id,user.id,id,b.last).run();
+    return json({});
+  }
+  if(path==="/api/chat/send"&&post){
+    const body=typeof b.text==="string"?b.text.trim():"";
+    if(!body||body.length>2000)return json({},400);
+    const r=await sql("INSERT INTO order_messages(order_id,sender,kind,body,created) SELECT id,?,'text',?,? FROM orders o WHERE id=? AND cancelled=0 AND NOT EXISTS(SELECT 1 FROM events WHERE order_id=o.id AND kind='completion_confirmed')",user.id,body,now,id).run();
+    if(r.meta.changes)tell(other);
+    return json({},r.meta.changes?201:409);
+  }
+  async function validateMove(start,end){
+    if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start%60000||end%60000||start<=now||end<=start||end-start>86400000||end>now+366*86400000)return "invalid_time";
+    const p=await sql("SELECT schedule FROM profiles WHERE user=?",order.provider).first();
+    if(!p||!covers(JSON.parse(p.schedule),start,end))return "helper_unavailable";
+    const conflict=await sql("SELECT id FROM orders x WHERE x.id<>? AND x.cancelled=0 AND x.start<? AND x.end>? AND (x.provider=? OR (x.candidate=? AND x.candidate_until>?) OR (x.customer=? AND (x.category=? OR COALESCE(x.provider,x.target)=?))) LIMIT 1",id,end,start,order.provider,order.provider,now,order.customer,order.category,order.provider).first();
+    if(conflict)return "customer_occupied";
+    if(await sql("SELECT 1 FROM test_card_payments WHERE order_id=? AND status='reserved' AND expires>? AND expires*1000<=?",id,Math.floor(now/1000),end).first())return "hold_too_short";
+    return {schedule:p.schedule};
+  }
+  if(path==="/api/chat/propose"&&post){
+    if(!open)return json({error:"order_locked"},409);
+    if(!["move","cancel"].includes(b.kind)||typeof b.reason!=="string"||b.reason.length>1000||b.revision!==order.revision)return json({},400);
+    if(b.kind==="move"){
+      const check=await validateMove(b.start,b.end);
+      if(typeof check==="string")return json({error:check},409);
+      if(b.start===order.start&&b.end===order.end)return json({error:"invalid_time"},400);
+    }
+    const r=await sql("INSERT INTO order_proposals(order_id,proposer,kind,reason,new_start,new_end,base_revision,created,expires) SELECT id,?,?,?,?,?,revision,?,? FROM orders o WHERE id=? AND revision=? AND cancelled=0 AND start>? AND NOT EXISTS(SELECT 1 FROM confirmations WHERE order_id=o.id) AND NOT EXISTS(SELECT 1 FROM order_proposals WHERE order_id=o.id AND status='pending')",user.id,b.kind,b.reason.trim(),b.kind==="move"?b.start:null,b.kind==="move"?b.end:null,now,Math.min(order.start,now+86400000,b.kind==="move"?b.start:Number.MAX_SAFE_INTEGER),id,b.revision,now).run();
+    if(r.meta.changes)tell(other);
+    return json({},r.meta.changes?201:409);
+  }
+  if(path==="/api/chat/decide"&&post){
+    if(!["accepted","rejected","withdrawn"].includes(b.decision)||!Number.isSafeInteger(b.proposal))return json({},400);
+    const p=await sql("SELECT * FROM order_proposals WHERE id=? AND order_id=? AND status='pending'",b.proposal,id).first();
+    if(!p||p.expires<=now||(b.decision==="withdrawn"?p.proposer!==user.id:p.proposer===user.id))return json({error:"order_locked"},409);
+    let schedule=null;
+    if(b.decision==="accepted"){
+      if(!open||p.base_revision!==order.revision)return json({error:"order_locked"},409);
+      if(p.kind==="move"){
+        const check=await validateMove(p.new_start,p.new_end);
+        if(typeof check==="string")return json({error:check},409);
+        schedule=check.schedule;
+      }
+    }
+    const r=await sql("UPDATE order_proposals SET status=?,decided_by=?,decided_at=? WHERE id=? AND order_id=? AND status='pending' AND expires>? AND (? IS NULL OR EXISTS(SELECT 1 FROM profiles WHERE user=? AND schedule=?))",b.decision,user.id,now,p.id,id,now,schedule,order.provider,schedule).run();
+    if(r.meta.changes)tell(other);
+    return json({},r.meta.changes?200:409);
+  }
+  return json({},404);
+}
