@@ -28,6 +28,20 @@ test("one credential switches roles; résumé and free/business admission",async
  assert.equal((await call("profile",profile,helper)).status,409);
  await success(await call("profile/cv",{bio:"A careful helper with experience assisting neighbours.",experience:"Starting out with dog walking.",qualifications:"",references:""},helper));
  await success(await call("profile",profile,helper));
+ const stored=await (await call("me",undefined,helper)).json();
+ const calendarSchedule={weekly:{...schedule.weekly},overrides:{"2027-01-01":[],"2027-01-02":[{start:"09:00",end:"12:00"},{start:"15:00",end:"19:00"}]}};
+ const write={schedule:calendarSchedule,available:false,expectedSchedule:stored.schedule,expectedAvailable:true};
+ const saved=await (await success(await call("profile/availability",write,helper))).json();
+ assert.deepEqual(JSON.parse(saved.schedule),calendarSchedule);assert.equal(saved.available,false);
+ assert.equal((await call("profile/availability",write,helper)).status,409);
+ assert.equal((await call("profile/availability",{...write,expectedSchedule:saved.schedule,expectedAvailable:false,schedule:{weekly:{"8":[]},overrides:{}}},helper)).status,400);
+ assert.equal((await call("profile/availability",write,buyer)).status,403);
+ const enabled=await (await success(await call("profile/availability",{schedule:calendarSchedule,available:true,expectedSchedule:saved.schedule,expectedAvailable:false},helper))).json();
+ assert.equal(enabled.available,true);
+ await success(await call("profile",{...profile,keepAvailability:true,schedule},helper));
+ assert.deepEqual(JSON.parse((await (await call("me",undefined,helper)).json()).schedule),calendarSchedule);
+ // Restore original schedule for the booking scenarios below.
+ await success(await call("profile/availability",{schedule:{weekly:schedule.weekly,overrides:{}},available:true,expectedSchedule:enabled.schedule,expectedAvailable:true},helper));
  const start=Math.ceil(Date.now()/60000)*60000+86400000,slot={kind:"planned",target:me.id,city:"Kitee",category:3,start,end:start+3600000,description:"Walk the dog for an hour",labour:2500};
  assert.equal((await call("orders",slot,buyer)).status,409);
  assert.equal((await (await call("search",slot,buyer)).json()).some(x=>x.user===me.id),false);
