@@ -567,7 +567,7 @@ export default {
           const services=JSON.parse(profile.service_categories||JSON.stringify([profile.category]));
           const eligible=(await sql("SELECT category FROM helper_category_access WHERE helper=? AND (free_allowed=1 OR paid_allowed=1)",user.id).all()).results;
           if(!eligible.some(x=>services.includes(x.category)))return json({error:"helper_access_denied"},409);
-          if(!Object.values(schedule.weekly).concat(Object.values(schedule.overrides)).some(x=>x.length))return json({error:"invalid_schedule"},400);
+          // Empty unconfigured schedule is 24/7; explicit closed days remain closed.
         }
         const saved=JSON.stringify(schedule);
         const result=await sql("UPDATE profiles SET schedule=?,available=? WHERE user=? AND schedule=? AND available=?",saved,Number(b.available),user.id,profile.schedule,profile.available).run();
