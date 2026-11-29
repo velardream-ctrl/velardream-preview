@@ -24,7 +24,7 @@ export function validEndpoint(value) {
 }
 
 export async function notifyOffers(sql,order,origin,eligible=null) {
-  const devices = (await sql("SELECT DISTINCT d.endpoint,t.user FROM pilot_push_devices d JOIN tokens t ON t.hash=d.session JOIN offers f ON f.helper=t.user JOIN orders o ON o.id=f.order_id JOIN profiles p ON p.user=f.helper WHERE p.available=1 AND p.city=o.city AND EXISTS(SELECT 1 FROM json_each(COALESCE(p.service_categories,json_array(p.category))) s JOIN categories allowed ON allowed.id=s.value AND allowed.restricted=0 WHERE s.value=o.category) AND o.id=? AND o.cancelled=0 AND o.provider IS NULL AND o.candidate IS NULL AND f.declined_at IS NULL AND f.seen IS NULL AND (o.target IS NULL OR o.target=f.helper) AND t.expires>? AND t.purpose='session'",order,Date.now()).all()).results;
+  const devices = (await sql("SELECT DISTINCT d.endpoint,t.user FROM pilot_push_devices d JOIN tokens t ON t.hash=d.session JOIN offers f ON f.helper=t.user JOIN orders o ON o.id=f.order_id JOIN profiles p ON p.user=f.helper WHERE p.available=1 AND p.city=o.city AND EXISTS(SELECT 1 FROM json_each(COALESCE(p.service_categories,json_array(p.category))) s JOIN categories allowed ON allowed.id=s.value AND allowed.restricted=0 WHERE s.value=o.category) AND (o.specialty IS NULL OR EXISTS(SELECT 1 FROM json_each(p.specialties) j WHERE j.value=o.specialty)) AND o.id=? AND o.cancelled=0 AND o.provider IS NULL AND o.candidate IS NULL AND f.declined_at IS NULL AND f.seen IS NULL AND (o.target IS NULL OR o.target=f.helper) AND t.expires>? AND t.purpose='session'",order,Date.now()).all()).results;
   return deliverPush(sql,eligible===null?devices:devices.filter(d=>eligible.includes(d.user)),origin);
 }
 export async function notifyUser(sql,user,origin) {
@@ -49,7 +49,7 @@ export const pushWorker = `
 
 // Cache only the public application shell, never authenticated API responses.
 const SHELL_PREFIX="apukaveri-shell-";
-const SHELL_FILES=["sandbox.mjs","order-chat-ui.mjs","theme.mjs","registration-terms.mjs","profile-languages.mjs","location-select.mjs","helsinki.mjs","profile-tools.mjs","availability.mjs","logo.svg","icon192.png","icon512.png","manifest.webmanifest"];
+const SHELL_FILES=["sandbox.mjs","order-chat-ui.mjs","theme.mjs","registration-terms.mjs","profile-languages.mjs","location-select.mjs","helsinki.mjs","profile-tools.mjs","service-categories.mjs","availability.mjs","logo.svg","icon192.png","icon512.png","manifest.webmanifest"];
 let warming=null;
 async function warmShell(expected){
   if(warming)return warming;

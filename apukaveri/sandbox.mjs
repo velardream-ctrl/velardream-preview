@@ -1,3 +1,4 @@
+import {specialtyAxes,validSpecialty,specialtyLabel} from "./service-categories.mjs";
 import { createOrderChat } from "./order-chat-ui.mjs";
 import { initTheme } from "./theme.mjs";
 import { termsVersion, privacyVersion, registrationCopy } from "./registration-terms.mjs";
@@ -172,12 +173,12 @@ function saveOfflineRead(name,value){
   const old=offlineSnapshot||loadOfflineSnapshot();
   offlineSnapshot=old?.account===value.id?old:{account:value.id,data:{}};
   offlineSnapshot.verifiedAt=Date.now();
-  const {id,pilot_role,alias,city,category,services,schedule,available,languages}=value;
-  offlineSnapshot.data.me={id,pilot_role,alias,city,category,services,schedule,available,languages,owner:0};
+  const {id,pilot_role,alias,city,category,services,schedule,available,languages,specialties}=value;
+  offlineSnapshot.data.me={id,pilot_role,alias,city,category,services,schedule,available,languages,specialties,owner:0};
  }else if(offlineSnapshot&&me?.id===offlineSnapshot.account&&offlineReads.has(name)){
   if(name==="avatar"||name==="inbox")return; // no persistent avatar or incoming-message payload
   if(name==="orders"){
-   const keys=["id","customer","provider","candidate","target","category","city","start","end","cancelled","kind","model","labour","reimbursement","percent","fee","wallet_paid","card_status","stars","revision","can_claim","can_edit","can_repeat","can_delete","target_declined","candidate_rating"];
+   const keys=["id","customer","provider","candidate","target","category","specialty","city","start","end","cancelled","kind","model","labour","reimbursement","percent","fee","wallet_paid","card_status","stars","revision","can_claim","can_edit","can_repeat","can_delete","target_declined","candidate_rating"];
    offlineSnapshot.data.orders=value.slice(0,200).map(row=>({...Object.fromEntries(keys.map(k=>[k,row[k]])),confirmations:(row.confirmations||[]).map(({actor,topic,answer})=>({actor,topic,answer}))}));
   }else if(name==="wallet"){
    offlineSnapshot.data.wallet={balance:value.balance,entries:(value.entries||[]).slice(0,100).map(({id,order_id,kind,cents,created})=>({id,order_id,kind,cents,created}))};
@@ -586,6 +587,31 @@ const servicesCopy={
   fi:{title:"Mitä palveluja tarjoat?",hint:"Voit valita useita palveluja.",count:"Valittuja palveluja",save:"Tallenna palvelut",saved:"Palvelut tallennettu",empty:"Valitse vähintään yksi palvelu.",error:"Profiilin tallennus epäonnistui. Tarkista tiedot.",available:"Vapaa työhön",unavailable:"Ei käytettävissä",profile:"Auttajakorttini"},
   en:{title:"Which services do you offer?",hint:"You can select multiple services.",count:"Selected services",save:"Save services",saved:"Services saved",empty:"Select at least one service.",error:"Could not save your profile. Check the details.",available:"Available for work",unavailable:"Unavailable for work",profile:"My helper card"}
 };
+const specialtyCopy={"ru":{"add":"Добавить специализацию","remove":"Удалить","required":"Выберите и добавьте хотя бы одну специализацию для каждой новой услуги.","choose":"Выберите специализацию","saved":"Выбранные специализации","legal":"Тестовая категория. Квалификация юриста пока не проверяется.","forms":"Помощник объясняет, как заполнить форму. Не передавайте пароли, банковские коды или медицинские документы в чат.","remote":"Онлайн-поиск пока ограничен выбранным городом."},"fi":{"add":"Lisää erikoisala","remove":"Poista","required":"Lisää vähintään yksi erikoisala jokaiselle valitulle uudelle palvelulle.","choose":"Valitse erikoisala","saved":"Valitut erikoisalat","legal":"Testipalvelu. Juristin pätevyyttä ei vielä tarkisteta.","forms":"Opastus lomakkeiden täyttöön. Älä jaa salasanoja, pankkitunnuksia tai terveystietoja chatissa.","remote":"Etäpalvelun haku on toistaiseksi rajattu valittuun kaupunkiin."},"en":{"add":"Add specialty","remove":"Remove","required":"Add at least one specialty for each selected new service.","choose":"Choose specialty","saved":"Selected specialties","legal":"Test category. Legal qualifications are not yet verified.","forms":"Guidance with forms. Do not share passwords, banking codes or medical documents in chat.","remote":"Online search is currently limited to the selected city."}};
+let selectedSpecialties=[];
+function specialtyFields(kind,holder,preset){
+ const axes=specialtyAxes[kind];const lang={ru:0,fi:1,en:2}[locale]??0;
+ const values=String(preset||"").split(":").slice(1);
+ const selects=axes.map((axis,i)=>{const label=document.createElement("label");label.textContent=axis.label[lang];const select=document.createElement("select");select.add(new Option("— "+specialtyCopy[locale].choose+" —",""));for(const opt of axis.options)select.add(new Option(opt[lang+1],opt[0]));select.value=values[i]||"";label.append(select);holder.append(label);return select;});
+ if(["legal","forms","tutoring"].includes(kind)){const p=document.createElement("p");p.className="service-hint";p.textContent=specialtyCopy[locale][kind==="tutoring"?"remote":kind];holder.append(p);}
+ return ()=>{const key=[kind,...selects.map(s=>s.value)].join(":");return validSpecialty(kind,key)?key:null;};
+}
+function renderProfileSpecialties(){
+ const holder=el("profileSpecialties");if(!holder)return;holder.replaceChildren();
+ for(const category of cats.filter(c=>selectedServices().includes(c.id)&&c.specialty_kind)){
+  const group=document.createElement("fieldset");const legend=document.createElement("legend");legend.textContent=category.icon+" "+category[locale];group.append(legend);
+  const list=document.createElement("div");list.className="specialty-list";
+  const draw=()=>{list.replaceChildren();for(const key of selectedSpecialties.filter(k=>validSpecialty(category.specialty_kind,k))){const row=document.createElement("div");row.className="specialty-row";const label=document.createElement("span");label.textContent=specialtyLabel(key,locale);const remove=document.createElement("button");remove.type="button";remove.textContent=specialtyCopy[locale].remove;remove.onclick=()=>{selectedSpecialties=selectedSpecialties.filter(k=>k!==key);draw();};row.append(label,remove);list.append(row);}};draw();group.append(list);
+  const read=specialtyFields(category.specialty_kind,group);const add=document.createElement("button");add.type="button";add.textContent=specialtyCopy[locale].add;add.onclick=()=>{const key=read();if(!key){noticeToast(specialtyCopy[locale].required,{error:true});return;}if(!selectedSpecialties.includes(key)){selectedSpecialties.push(key);draw();}};group.append(add);holder.append(group);
+ }
+}
+let readOrderSpecialty=()=>null;
+function renderOrderSpecialty(preset){
+ const holder=el("orderSpecialty");if(!holder)return;holder.replaceChildren();
+ const kind=cats.find(c=>c.id===Number(val("orderCategory")))?.specialty_kind;
+ holder.hidden=!kind;readOrderSpecialty=kind?specialtyFields(kind,holder,preset):()=>null;
+ holder.onchange=()=>el("matches").replaceChildren();
+}
 function selectedServices(){
   return [...el("serviceChoices").querySelectorAll("input:checked")].map(input=>Number(input.value));
 }
@@ -598,6 +624,7 @@ function showServiceChoices(){
   const holder=el("serviceChoices");
   holder.replaceChildren();
   const saved=Array.isArray(me.services)?me.services:(me.category==null?[]:[me.category]);
+  try{selectedSpecialties=JSON.parse(me.specialties||"[]");}catch{selectedSpecialties=[];}
   for(const category of cats.filter(c=>!c.restricted)){
     const tile=document.createElement("label");tile.className="service-tile";
     const input=document.createElement("input");input.type="checkbox";input.value=category.id;input.checked=saved.includes(category.id);
@@ -608,9 +635,9 @@ function showServiceChoices(){
     top.append(icon,check);
     const title=document.createElement("span");title.className="service-tile-name";title.textContent=category[locale];
     content.append(top,title);tile.append(input,content);holder.append(tile);
-    input.addEventListener("change",()=>{updateServiceCount();el("serviceNotice").textContent="";});
+    input.addEventListener("change",()=>{updateServiceCount();renderProfileSpecialties();el("serviceNotice").textContent="";});
   }
-  updateServiceCount();
+  updateServiceCount();renderProfileSpecialties();
 }
 const personalCopy={
  ru:{title:"Личные данные",name:"Отображаемое имя",hint:"В тестовом режиме используйте псевдоним и вымышленные данные.",save:"Сохранить профиль",saved:"Профиль сохранён",photo:"Фото профиля",error:"Проверьте имя, город и языки. Имя должно содержать от 2 до 40 символов.",edit:"Редактировать профиль",close:"Закрыть редактирование",services:"Услуги и расписание"},
@@ -836,7 +863,7 @@ function render() {
       '<button type="button" id="savePersonal" class="profile-edit-button">'+personalCopy[locale].save+'</button>'+
       field(51,'<input id="photo" type="file" accept="image/png,image/jpeg,image/webp">')+button(52)+'</div>'+
       '<div id="helperSettings"'+(me.pilot_role==="customer"?" hidden":"")+'><hr><h2>'+personalCopy[locale].services+'</h2>'+
-      '<fieldset class="service-fieldset"><legend>'+servicesCopy[locale].title+'</legend><p class="service-hint">'+servicesCopy[locale].hint+'</p><div id="serviceChoices" class="service-choices"></div><p id="serviceCount" aria-live="polite"></p><button id="saveServices" data-action="16" type="button">'+servicesCopy[locale].save+'</button><p id="serviceNotice" role="status"></p></fieldset>' +
+      '<fieldset class="service-fieldset"><legend>'+servicesCopy[locale].title+'</legend><p class="service-hint">'+servicesCopy[locale].hint+'</p><div id="serviceChoices" class="service-choices"></div><div id="profileSpecialties"></div><p id="serviceCount" aria-live="polite"></p><button id="saveServices" data-action="16" type="button">'+servicesCopy[locale].save+'</button><p id="serviceNotice" role="status"></p></fieldset>' +
       field(15, '<input id="available" type="checkbox">') +
       "<details><summary>" +
       t(53) +
@@ -850,7 +877,7 @@ function render() {
       (me.pilot_role === "helper" ? w[3] : w[2]) +
       '</h2><div id="createOrderFields"'  + (me.pilot_role === 'helper' ? ' hidden' : '') + '><p>' + w[9] + '</p><label><span id="orderMunicipalityLabel">' + orderMunicipality + '</span><select id="orderMunicipality" required></select></label>' +
       field(13, '<select id="orderCity" required></select>') +
-      field(14, '<select id="orderCategory"></select>') +
+      field(14, '<select id="orderCategory"></select>') + '<div id="orderSpecialty" hidden></div>' +
       '<label><strong>' + priceLabels[locale][0] + '</strong><input id="labour" inputmode="decimal" required placeholder="25"></label>' +
       '<p>Europe/Helsinki</p><div class="actions">' +
       field(58, '<input type="date" id="orderDate">') +
@@ -936,6 +963,7 @@ function render() {
       el("orderCategory").add(new Option(category.icon + " " + category[locale], category.id));
     }
     el("orderCategory").value = me.category || 3;
+    renderOrderSpecialty();el("orderCategory").addEventListener("change",()=>renderOrderSpecialty());
     setLocationSelects({
       municipality: el("orderMunicipality"),
       city: el("orderCity"),
@@ -997,7 +1025,7 @@ function openOrderDraft(order, target) {
     label: el("orderMunicipalityLabel"), locations, locale,
     required: true, selectedCity: order.city,
   });
-  el("orderCategory").value = order.category;
+  el("orderCategory").value = order.category;renderOrderSpecialty(order.specialty);
   el("orderDate").value = helsinkiDate(Date.now() + 86400000);
   el("fold").checked = false;
   el("labour").value = new Intl.NumberFormat(locale, {useGrouping:false}).format(order.labour / 100);
@@ -1068,6 +1096,7 @@ async function orders(onlyIfChanged=false) {
     const state=document.createElement("span"); state.className="order-state"; state.textContent=openOffer?displayCopy[locale].new:status;
     if(openOffer)state.classList.add("new-state");
     head.append(title,state); li.append(head);
+    if(row.specialty){const p=document.createElement("p");p.className="order-hint";p.textContent=specialtyLabel(row.specialty,locale);li.append(p);}
     const meta=document.createElement("div"); meta.className="order-meta";
     const date=new Intl.DateTimeFormat(locale,{timeZone:"Europe/Helsinki",dateStyle:"long"});
     const time=new Intl.DateTimeFormat(locale,{timeZone:"Europe/Helsinki",timeStyle:"short"});
@@ -1426,7 +1455,7 @@ el("app").onclick = async (e) => {
       const id=Number(e.target.dataset.chooseHelper);
       const row=(await api("orders")).find(o=>o.id===id);
       if(!row)return;
-      const matches=await api("search",{city:row.city,category:row.category,start:row.start,end:row.end});
+      const matches=await api("search",{city:row.city,category:row.category,specialty:row.specialty,start:row.start,end:row.end});
       const parent=e.target.closest(".decision-actions");
       for(const m of matches.filter(m=>m.user!==row.target)) {
         const b=document.createElement("button");b.type="button";b.textContent=m.alias; b.dataset.reopen=id;b.dataset.target=m.user;parent.append(b);
@@ -1488,12 +1517,14 @@ el("app").onclick = async (e) => {
     if (i === 16) {
       const services=selectedServices(),notice=el("serviceNotice"),target=e.target;
       if(!services.length){noticeToast(servicesCopy[locale].empty,{error:true});return;}
+      const kinds=cats.filter(c=>services.includes(c.id)&&c.specialty_kind).map(c=>c.specialty_kind),specialties=selectedSpecialties.filter(key=>kinds.some(kind=>validSpecialty(kind,key)));
+      if(kinds.some(kind=>!specialties.some(key=>validSpecialty(kind,key)))){noticeToast(specialtyCopy[locale].required,{error:true});return;}
       target.disabled=true;
       try {
         await api("profile", {
           alias: me.alias,
           city: me.city,
-          services,
+          services,specialties,
           available: el("available").checked,
           languages: JSON.parse(me.languages || "[]"),
           schedule: draft,
@@ -1518,8 +1549,10 @@ el("app").onclick = async (e) => {
         start = stamp("orderStart"),
         end = stamp("orderEnd");
       if (!start || !end || end <= start) throw Error("Europe/Helsinki");
+      const specialty=readOrderSpecialty();
+      if(cats.find(c=>c.id===Number(val("orderCategory")))?.specialty_kind&&!specialty){noticeToast(specialtyCopy[locale].choose,{error:true});return;}
       const slot = {
-        city: val("orderCity"),
+        specialty,city: val("orderCity"),
         category: Number(val("orderCategory")),
         start,
         end,
