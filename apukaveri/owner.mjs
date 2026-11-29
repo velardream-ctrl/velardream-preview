@@ -212,6 +212,29 @@ const disputeAdminCopy={
  fi:{title:"Riidan käsittely",reason:"Syy",request:"Toivottu ratkaisu",reply:"Viesti molemmille osapuolille",send:"Lähetä ylläpidon viesti",decision:"Päätöksen perustelut",resolve:"Vahvista päätös",noMoney:"Ei maksutoimia",refund:"Palautus tilaajalle, €",acceptRequest:"Hyväksy pyydetty summa",acceptLast:"Hyväksy viimeinen ehdotus",rounds:"Neuvottelukierrokset",requestedAmount:"Pyydetty",lastAmount:"Viimeinen ehdotus",helper:"Auttajalle",fee:"Palvelumaksu",total:"Testimaksu",returned:"Tilaajalle",notice:"Vain varatut testivarat. Jo maksetut varat käsitellään erikseen.",confirm:"Vahvista päätös? Molemmat näkevät sen. Maksujakoa ei voi perua.",not_done:"Työtä ei tehty",quality:"Puutteellinen laatu",no_show:"Ei saapunut",payment:"Maksuongelma",conditions:"Sopimusta rikottu",conduct:"Sopimaton käytös",other:"Muu",full_refund:"Täysi palautus",partial_refund:"Osittainen palautus",paid:"Maksu tehdystä työstä",admin:"Ylläpito",saved:"Päätös julkaistu"},
  en:{title:"Dispute review",reason:"Reason",request:"Requested outcome",reply:"Message both parties",send:"Send as administration",decision:"Reasoned decision",resolve:"Confirm decision",noMoney:"No financial action",refund:"Customer refund, €",acceptRequest:"Accept requested amount",acceptLast:"Accept last offer",rounds:"Negotiation attempts",requestedAmount:"Requested",lastAmount:"Last offer",helper:"To helper",fee:"Platform fee",total:"Test payment",returned:"To customer",notice:"Only reserved test funds. Already paid funds require separate review.",confirm:"Confirm the decision? Both parties will see it. Settlement cannot be reversed.",not_done:"Work not performed",quality:"Unsatisfactory quality",no_show:"No show",payment:"Payment issue",conditions:"Agreement not followed",conduct:"Inappropriate conduct",other:"Other",full_refund:"Full refund",partial_refund:"Partial refund",paid:"Payment for completed work",admin:"Administration",saved:"Decision published"}
 };
+let adminPushSync=null,adminPushEnabled=false,adminPushChecked=0;
+function paintAdminPush(button=el("adminPush")){if(button){button.textContent=supportWords[lang][adminPushEnabled?"pushOn":"push"];button.setAttribute("aria-pressed",String(adminPushEnabled));}}
+async function adminRegistration(){
+ const reg=await navigator.serviceWorker.register("/admin-push.js",{scope:"/admin"});
+ if(reg.active)return reg;
+ const worker=reg.installing||reg.waiting;if(!worker)throw Error("Service worker");
+ await new Promise((resolve,reject)=>{const timeout=setTimeout(()=>reject(Error("Service worker timeout")),15000);const check=()=>{if(worker.state==="activated"){clearTimeout(timeout);resolve();}else if(worker.state==="redundant"){clearTimeout(timeout);reject(Error("Service worker"));}};worker.addEventListener("statechange",check);check();});
+ return reg;
+}
+async function syncAdminPush(interactive=false){
+ if(!("serviceWorker" in navigator&&"PushManager" in window&&"Notification" in window))return false;
+ if(interactive&&await Notification.requestPermission()!=="granted")return false;
+ if(Notification.permission!=="granted"){adminPushEnabled=false;paintAdminPush();return false;}
+ if(adminPushSync)return adminPushSync;
+ if(!interactive&&Date.now()-adminPushChecked<60000){paintAdminPush();return adminPushEnabled;}
+ adminPushSync=(async()=>{
+ const reg=await adminRegistration();let sub=await reg.pushManager.getSubscription();
+ if(!sub&&interactive){const {key}=await api("admin/push/key");const bytes=Uint8Array.from(atob(key.replace(/-/g,"+").replace(/_/g,"/").padEnd(Math.ceil(key.length/4)*4,"=")),x=>x.charCodeAt(0));sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:bytes});}
+ if(!sub){adminPushEnabled=false;return false;}
+ await api("admin/push/subscribe",{endpoint:sub.endpoint});adminPushEnabled=true;adminPushChecked=Date.now();return true;
+ })().finally(()=>{adminPushSync=null;paintAdminPush();});
+ return adminPushSync;
+}
 let supportSnapshot="",supportSeen=null,supportBusy=false;
 const supportDrafts=new Map();
 function disputeControls(item){
@@ -274,14 +297,9 @@ async function refreshSupport(force=false){
  const heading=document.createElement("h2");heading.textContent=w.title+" · "+items.filter(x=>x.status!=="resolved").length;section.append(heading);
  const summary=document.createElement("div");summary.className="support-summary";for(const key of ["new","viewed","resolved"]){const tag=document.createElement("span");tag.textContent=w[key]+": "+items.filter(x=>x.status===key).length;summary.append(tag);}section.append(summary);
  const controls=document.createElement("div");controls.className="row";
- const push=document.createElement("button");push.textContent=w.push;push.type="button";push.onclick=async e=>{e.stopPropagation();try{
-  if(!confirm({ru:"Используйте отдельный браузер или устройство для уведомлений администратора. Подключение заменит пользовательскую подписку в этом браузере.",fi:"Käytä ylläpidolle erillistä selainta tai laitetta. Tämä korvaa tämän selaimen käyttäjätilauksen.",en:"Use a separate browser or device for admin notifications. This replaces the user subscription in this browser."}[lang]))return;
-  const permission=await Notification.requestPermission();if(permission!=="granted")throw Error("permission");
-  const reg=await navigator.serviceWorker.register("/pilot-push.js");await navigator.serviceWorker.ready;
-  const {key}=await api("admin/push/key");const bytes=Uint8Array.from(atob(key.replace(/-/g,"+").replace(/_/g,"/").padEnd(Math.ceil(key.length/4)*4,"=")),x=>x.charCodeAt(0));
-  const sub=await reg.pushManager.getSubscription()||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:bytes});
-  await api("admin/push/subscribe",{endpoint:sub.endpoint});reg.active?.postMessage({type:"apukaveri-push-destination",path:"/admin"});push.textContent=w.pushOn;
- }catch{supportNotice(w.error);}};
+ const push=document.createElement("button");push.id="adminPush";push.type="button";paintAdminPush(push);
+ push.onclick=async e=>{e.stopPropagation();push.disabled=true;try{if(!await syncAdminPush(true))supportNotice(w.error);}catch{supportNotice(w.error);}finally{push.disabled=false;}};
+ syncAdminPush().catch(()=>{});
  const logout=document.createElement("button");logout.textContent=w.logout;logout.type="button";logout.onclick=async e=>{e.stopPropagation();try{await api("admin/logout",{});location.replace("/admin");}catch{supportNotice(w.error);}};
  controls.append(push,logout);section.append(controls);
  if(!items.length){const empty=document.createElement("p");empty.textContent=w.empty;section.append(empty);}
@@ -308,7 +326,7 @@ async function refreshSupport(force=false){
  }
  }finally{supportBusy=false;}
 }
-window.addEventListener("focus",()=>refreshSupport().catch(()=>{}));
+window.addEventListener("focus",()=>{refreshSupport().catch(()=>{});syncAdminPush().catch(()=>{});});
 setInterval(()=>{if(!document.hidden)refreshSupport().catch(()=>{})},5000);
 if("serviceWorker" in navigator)navigator.serviceWorker.addEventListener("message",event=>{if(event.data?.type==="apukaveri-changed")refreshSupport().catch(()=>{})});
 async function render() {

@@ -796,6 +796,7 @@ function organizeScreens(){
   // Remove the original long layout while keeping existing form nodes and event listeners.
   app.replaceChildren(wallet,...screenKeys.map(key=>pages[key]),nav);
   updateReleasePanel();
+  paintPhonePush();
   updateHomeCounts();
   navigateScreen(screenFromLocation(),{historyMode:"replace",resetScroll:false});
 }
@@ -839,7 +840,7 @@ function render() {
       "</p>" +
       field(3, '<input id="email" value="demo-1@example.invalid">') +
       field(4, '<input id="pwd" type="password" autocomplete="off">') +
-      field(5, '<input id="remember" type="checkbox">') +
+      field(5, '<input id="remember" type="checkbox" checked>') +
       (pilot ? "" : registrationTerms()) +
       '<div class="actions">' +
       (pilot
@@ -999,6 +1000,28 @@ const ratingCopy = {
   ru: ["Оцените помощника", "Отправить оценку", "Оценка", "Пока без оценок"],
   en: ["Rate helper", "Submit rating", "Rating", "No ratings yet"],
 };
+let pushSync=null,lastPushSync=0,pushAccount=null,pushEnabled=false;
+async function syncPhonePush(interactive=false){
+ if(!me?.pilot_role||offlineMode||!("serviceWorker" in navigator&&"PushManager" in window&&"Notification" in window))return false;
+ const account=me.id;
+ if(interactive&&await Notification.requestPermission()!=="granted")return false;
+ if(Notification.permission!=="granted"){pushEnabled=false;paintPhonePush();return false;}
+ if(pushSync)return pushSync;
+ if(!interactive&&pushAccount===account&&Date.now()-lastPushSync<60000){paintPhonePush();return pushEnabled;}
+ pushSync=(async()=>{
+  const registration=await navigator.serviceWorker.register("/pilot-push.js",{scope:"/"});
+  const ready=await navigator.serviceWorker.ready;
+  if(ready.scope!==registration.scope)return false;
+  let sub=await ready.pushManager.getSubscription();
+  if(!sub&&interactive){const {key}=await api("push/key");const bytes=Uint8Array.from(atob(key.replace(/-/g,"+").replace(/_/g,"/").padEnd(Math.ceil(key.length/4)*4,"=")),x=>x.charCodeAt(0));sub=await ready.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:bytes});}
+  if(!sub||me?.id!==account){pushEnabled=false;return false;}
+  await api("push/subscribe",{endpoint:sub.endpoint});
+  ready.active?.postMessage({type:"apukaveri-push-destination",path:"/#home"});
+  pushAccount=account;lastPushSync=Date.now();pushEnabled=true;return true;
+ })().finally(()=>{pushSync=null;paintPhonePush();});
+ return pushSync;
+}
+function paintPhonePush(){const b=el("enablePush");if(b){b.textContent=pushCopy[locale][pushEnabled&&pushAccount===me?.id?1:0];b.setAttribute("aria-pressed",String(pushEnabled&&pushAccount===me?.id));}}
 const pushCopy = {
   ru:["Включить уведомления на телефоне","Уведомления включены","На iPhone добавьте сайт на экран «Домой» и откройте его с иконки.","Разрешите уведомления в настройках устройства.","Новые заявки"],
   fi:["Ota ilmoitukset käyttöön","Ilmoitukset käytössä","Lisää sivusto iPhonen Koti-valikkoon ja avaa se kuvakkeesta.","Salli ilmoitukset laitteen asetuksissa.","Uudet pyynnöt"],
@@ -1318,7 +1341,7 @@ async function refresh() {
   }catch(error){me=previous;throw error;}
   render();
   await orders();
-  ensureLiveConnection();
+  ensureLiveConnection();syncPhonePush().catch(()=>{});
 }
 el("lang").onchange = async (e) => {
   if(offlineMode&&me){el("lang").value=locale;noticeToast(offlineWords().blocked,{error:true});return;}
@@ -1358,16 +1381,8 @@ el("app").onclick = async (e) => {
       if (!("serviceWorker" in navigator && "PushManager" in window && "Notification" in window)) {
         noticeToast(pushCopy[locale][2],{error:true});return;
       }
-      if (await Notification.requestPermission() !== "granted") {
-        noticeToast(pushCopy[locale][3],{error:true});return;
-      }
-      await navigator.serviceWorker.register("/pilot-push.js");
-      const registration = await navigator.serviceWorker.ready;
-      const {key} = await api("push/key");
-      const sub = await registration.pushManager.getSubscription() || await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});
-      await api("push/subscribe",{endpoint:sub.endpoint});
-      registration.active?.postMessage({type:"apukaveri-push-destination",path:"/#home"});
-      button.textContent = pushCopy[locale][1];
+      button.disabled=true;
+      try{if(!await syncPhonePush(true))noticeToast(pushCopy[locale][3],{error:true});}finally{button.disabled=false;}
       return;
     }
     if (e.target.dataset.wallet) {
@@ -1658,6 +1673,7 @@ el("app").onclick = async (e) => {
     }
     if (i === 21) {
       await api("logout", {});
+      pushEnabled=false;pushAccount=null;lastPushSync=0;
       clearOfflineSnapshot();
       offlineBoot=false;
       setOffline(false);
@@ -1800,7 +1816,7 @@ function pollUnread(){
   if(navigator.onLine===false){setOffline(true);return;}
   if(offlineMode){restoreConnection();return;}
   if(!me)return;
-  ensureLiveConnection();requestLiveSync();checkRelease();
+  ensureLiveConnection();requestLiveSync();checkRelease();syncPhonePush().catch(()=>{});
 }
 document.addEventListener("visibilitychange",pollUnread);
 window.addEventListener("focus",pollUnread);

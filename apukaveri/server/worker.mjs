@@ -176,9 +176,9 @@ export default {
         const owner=await sql("SELECT id FROM accounts WHERE email=? AND verified=1 AND owner=1 AND pilot_role IS NULL",email).first();
         if(!owner)return json({},409);
         await sql("INSERT OR IGNORE INTO profiles(user,alias) VALUES(?,'Administrator')",owner.id).run();
-        const token=crypto.randomUUID();
-        await sql("INSERT INTO tokens VALUES(?,?,?,?)",await digest(token+"."+adminSecret),owner.id,"admin_session",now+86400000).run();
-        return json({ok:true},200,{"Set-Cookie":"ak_admin_session="+token+"; HttpOnly; SameSite=Strict; Path=/; Secure; Max-Age=86400"});
+        const token=crypto.randomUUID(),ttl=(b.remember===true?30:1)*86400000;
+        await sql("INSERT INTO tokens VALUES(?,?,?,?)",await digest(token+"."+adminSecret),owner.id,"admin_session",now+ttl).run();
+        return json({ok:true},200,{"Set-Cookie":"ak_admin_session="+token+"; HttpOnly; SameSite=Strict; Path=/; Secure; Max-Age="+ttl/1000});
       }
       if(adminMode&&path==="/api/admin/logout"&&post){
         if(user)await sql("DELETE FROM tokens WHERE hash=? AND purpose='admin_session'",session).run();
