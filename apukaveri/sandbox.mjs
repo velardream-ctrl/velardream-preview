@@ -764,7 +764,11 @@ el("app").onclick = async (e) => {
         schedule: draft,
       });
     const sendRepeat = e.target.dataset.sendRepeat && repeatTarget;
-    const search = i === 31 || e.target.dataset.searchAlternatives;
+    if (e.target.dataset.nextDay) {
+      const date = el("orderDate");
+      date.stepUp();
+    }
+    const search = i === 31 || e.target.dataset.searchAlternatives || e.target.dataset.nextDay;
     if (i === 18 || i === 38 || search || e.target.dataset.book || sendRepeat) {
       const stamp = (id) =>
           resolveHelsinki(val("orderDate"), val(id), el("fold").checked),
@@ -784,7 +788,14 @@ el("app").onclick = async (e) => {
           favs = await api("favourites"),
           holder = el("matches");
         holder.replaceChildren();
-        if (!matches.length) holder.textContent = repeatCopy[locale][7];
+        if (!matches.length) {
+          holder.textContent = repeatCopy[locale][7] + " ";
+          const next = document.createElement("button");
+          next.type = "button";
+          next.dataset.nextDay = "1";
+          next.textContent = {fi:"Hae seuraavalta päivältä",en:"Search the next day",ru:"Искать на следующий день"}[locale];
+          holder.append(next);
+        }
         for (const m of matches) {
           const div = document.createElement("p");
           const score = m.rating_count
