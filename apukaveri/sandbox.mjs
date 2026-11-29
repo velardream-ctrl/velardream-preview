@@ -1,3 +1,4 @@
+import { initTheme } from "./theme.mjs";
 import { termsVersion, privacyVersion, registrationCopy } from "./registration-terms.mjs";
 import { showLanguageChoices, readLanguageChoices } from "./profile-languages.mjs";
 import { setLocationSelects } from "./location-select.mjs";
@@ -278,9 +279,11 @@ const workflow = {
   fi: ["Asiakkaan näkymä","Auttajan näkymä","Uusi pyyntö","Saapuneet tilaukset","Omat tilaukset","Lisäehdot","Muut tilaustavat","Lähetä pyyntö","Pyyntö lähetetty","Valitse palvelu, paikka ja aika. Valitse sitten hakutuloksista auttaja.","Kun asiakas valitsee sinut, näet täällä pyynnön ja Hyväksy-painikkeen."],
   en: ["Customer dashboard","Helper dashboard","New request","Incoming orders","My orders","Additional options","Other ways to post a request","Send request","Request sent","Choose a service, place and time. Then select a helper in the results.","When a customer chooses you, their request appears here with an Accept button."]
 };
+const themeController = initTheme();
 function render() {
   repeatTarget = null;
   document.documentElement.lang = locale;
+  themeController.translate(locale);
   el("lang").value = locale;
   const pilot = location.protocol === "https:";
   const ownerLink = '<a href="/admin">' + pilotCopy[locale][1] + '</a>';
