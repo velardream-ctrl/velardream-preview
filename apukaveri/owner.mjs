@@ -116,6 +116,9 @@ const terms = {
   accrual: ["Provisio ansaittu", "Начислена комиссия", "Commission accrued"],
   cash_due: ["Laskutettava provisio", "Долг по комиссии", "Commission due"],
   fee_received: ["Provisiomaksu", "Оплата комиссии", "Fee received"],
+  paid_dispute_refund: ["Riidan palautus (testi)","Возврат по спору (тест)","Dispute refund (test)"],
+  dispute_fee_credit: ["Palvelumaksun oikaisu","Корректировка комиссии","Service fee adjustment"],
+  paid_dispute_decision: ["Riidan päätös","Решение по оплаченному заказу","Paid dispute decision"],
   refund: ["Palautus", "Возврат", "Refund"],
   payout: ["Tilitys", "Выплата", "Payout"],
   request_created: ["Pyyntö luotu", "Создана заявка", "Request created"],
@@ -263,10 +266,15 @@ async function checkAdminRelease(button){
  }catch{supportNotice(w.offline);}finally{button.disabled=false;button.textContent=old;}
 }
 
+const paidReview={
+ ru:{paid:"Заказ уже оплачен",balance:"Доступный тестовый баланс исполнителя",damage:"Дополнительная компенсация ущерба",reject:"Отказать в возврате",amount:"Сумма решения",returned:"Возвращено в тестовый кошелёк",debt:"Осталось возместить",feeCredit:"Возврат комиссии",helperDebit:"За счёт исполнителя",now:"Возврат сейчас",pending:"Решение принято — возврат ожидается",done:"Возврат выполнен",denied:"В возврате отказано",collect:"Погасить задолженность из тестового баланса",confirmCollect:"Списать доступную часть тестовой задолженности?",note:"Только тестовые средства. При нехватке баланса остаток будет учтён как задолженность. Реальные списания не выполняются.",basis:"Оплата подтверждена. Корректировка будет записана отдельно.",noBasis:"Нет подтверждённых данных для финансовой корректировки.",damageHint:"Компенсация отдельно от стоимости услуги; без пересчёта комиссии.",net:"Комиссия после корректировок"},
+ fi:{paid:"Tilaus on jo maksettu",balance:"Auttajan käytettävissä oleva testisaldo",damage:"Lisäkorvaus vahingosta",reject:"Hylkää palautus",amount:"Päätöksen summa",returned:"Palautettu testilompakkoon",debt:"Korvausta jäljellä",feeCredit:"Palvelumaksun palautus",helperDebit:"Auttajan osuus",now:"Palautus nyt",pending:"Päätös tehty – palautus kesken",done:"Palautettu",denied:"Palautus hylätty",collect:"Maksa velkaa testisaldosta",confirmCollect:"Käytetäänkö saatavilla oleva testisaldo velkaan?",note:"Vain testivarat. Puuttuva saldo kirjataan velaksi. Ei oikeita veloituksia.",basis:"Maksu vahvistettu. Oikaisu kirjataan erikseen.",noBasis:"Oikaisuun ei ole vahvistettuja maksutietoja.",damageHint:"Vahingonkorvaus erillään palveluhinnasta; ei palvelumaksun oikaisua.",net:"Palvelumaksu oikaisujen jälkeen"},
+ en:{paid:"Order already paid",balance:"Available helper test balance",damage:"Additional damage compensation",reject:"Decline refund",amount:"Decision amount",returned:"Credited to test wallet",debt:"Outstanding compensation",feeCredit:"Service fee refund",helperDebit:"Helper share",now:"Refund now",pending:"Decision recorded — refund outstanding",done:"Refund completed",denied:"Refund declined",collect:"Collect outstanding test balance",confirmCollect:"Collect the available test balance towards the outstanding amount?",note:"Test credits only. Any shortfall is recorded as outstanding. No real debits.",basis:"Payment confirmed. Adjustments are recorded separately.",noBasis:"No confirmed payment data for a financial adjustment.",damageHint:"Damage compensation is separate from service price; no fee adjustment.",net:"Service fee after adjustments"}
+};
 function disputeControls(item){
- const w=disputeAdminCopy[lang],review=adminReviewWords[lang],root=document.createElement("div");root.className="support-dispute";
+ const w=disputeAdminCopy[lang],review=adminReviewWords[lang],pr=paidReview[lang],root=document.createElement("div");root.className="support-dispute";
  const p=(text)=>{const n=document.createElement("p");n.textContent=text;root.append(n);return n;};
- p(item.dispute_status==="resolved"?review.resolved:review.open);p(w.reason+": "+w[item.dispute_reason]);p(item.dispute_description);p(w.request+": "+w[item.dispute_requested==="payment"?"paid":item.dispute_requested]);
+ p(item.paid_amount!=null?(item.paid_kind==="reject"?pr.denied:item.paid_debt>0?pr.pending:pr.done):item.dispute_status==="resolved"?review.resolved:review.open);p(w.reason+": "+w[item.dispute_reason]);p(item.dispute_description);p(w.request+": "+w[item.dispute_requested==="payment"?"paid":item.dispute_requested]);
  const money=c=>new Intl.NumberFormat(lang,{style:"currency",currency:"EUR"}).format(c/100);
  if(item.requested_refund_cents!=null)p(w.requestedAmount+": "+money(item.requested_refund_cents));
  if(item.negotiation_round)p(w.rounds+": "+item.negotiation_round+"/3");
@@ -287,6 +295,12 @@ function disputeControls(item){
 
  if(item.dispute_status==="resolved"){
   p(item.dispute_resolution||"");
+  if(item.paid_amount!=null){
+   p(pr.amount+": "+money(item.paid_amount));p(pr.returned+": "+money(item.paid_returned));p(pr.debt+": "+money(item.paid_debt));p(pr.feeCredit+": "+money(item.paid_fee_credit));
+   if(item.paid_debt>0){p(pr.balance+": "+money(item.paid_provider_balance));const b=document.createElement("button");b.type="button";b.textContent=pr.collect;b.disabled=!(item.paid_provider_balance>0);
+    b.onclick=async e=>{e.stopPropagation();if(!confirm(pr.confirmCollect))return;b.disabled=true;try{await api("admin/disputes/paid-collect",{id:item.id});supportNotice(w.saved);await refreshSupport(true).catch(()=>{});await render().catch(()=>{});}catch{supportNotice(supportWords[lang].error);b.disabled=false;}};root.append(b);}
+  }
+
   if(item.settlement_total!=null)p([w.total+": "+money(item.settlement_total),w.returned+": "+money(item.settlement_refund),w.helper+": "+money(item.settlement_helper),w.fee+": "+money(item.settlement_fee)].join(" · "));
   return root;
  }
@@ -298,27 +312,33 @@ function disputeControls(item){
  p({ru:"Сообщение в переписке не завершает спор и не оформляет возврат. Для завершения подтвердите решение ниже.",fi:"Viesti ei ratkaise riitaa eikä palauta maksua. Vahvista päätös alla.",en:"A chat message does not resolve the dispute or issue a refund. Confirm the decision below."}[lang]);
  const reply=input(w.reply,"reply",2000);
  button(w.send,async()=>{if(!reply.value.trim())return reply.focus();await api("admin/disputes/reply",{id:item.id,text:reply.value.trim()});reply.value=draft.reply="";supportNotice({ru:"Сообщение отправлено",fi:"Viesti lähetetty",en:"Message sent"}[lang]);await refreshSupport(true);});
- p(review.review);p(w.notice);
- if(!(item.unsettled_total>0))p(review.unavailable);else p(review.available+": "+money(item.unsettled_total));
+ p(review.review);const paid=item.paid_basis_total>0;
+ if(paid){p(pr.paid);p(pr.basis);p(pr.balance+": "+money(item.paid_provider_balance));p(pr.note);}else{p(w.notice);if(!(item.unsettled_total>0))p(review.unavailable);else p(review.available+": "+money(item.unsettled_total));}
  const reason=input(w.decision,"reason",1200);
- const choice=document.createElement("select");choice.setAttribute("aria-label",review.choose);const placeholder=new Option(review.choose,"");placeholder.disabled=true;choice.add(placeholder);choice.add(new Option(w.noMoney,"none"));
- const total=item.unsettled_total,allowed=value=>Number.isSafeInteger(value)&&value>=0&&value<=total&&(!item.expired_hold||value===total);
+ const choice=document.createElement("select");choice.setAttribute("aria-label",review.choose);const placeholder=new Option(review.choose,"");placeholder.disabled=true;choice.add(placeholder);choice.add(new Option(paid?pr.reject:w.noMoney,paid?"reject":"none"));
+ const total=paid?item.paid_basis_total:item.unsettled_total,allowed=value=>Number.isSafeInteger(value)&&value>=0&&value<=total&&(paid||!item.expired_hold||value===total);
  if(total>0){
   choice.add(new Option(w.full_refund,"full"));
   if(item.requested_refund_cents!=null&&allowed(item.requested_refund_cents))choice.add(new Option(w.acceptRequest+" · "+money(item.requested_refund_cents),"requested"));
   if(item.last_offer_cents!=null&&allowed(item.last_offer_cents))choice.add(new Option(w.acceptLast+" · "+money(item.last_offer_cents),"last"));
-  if(!item.expired_hold){choice.add(new Option(w.partial_refund,"partial"));choice.add(new Option(w.paid,"zero"));}
+  if(paid||!item.expired_hold){choice.add(new Option(w.partial_refund,"partial"));if(paid)choice.add(new Option(pr.damage,"damage"));else choice.add(new Option(w.paid,"zero"));}
  }
  choice.value=[...choice.options].some(x=>x.value===draft.choice)?draft.choice:"";root.append(choice);
  const label=document.createElement("label");label.textContent=w.refund;const amount=document.createElement("input");amount.type="text";amount.inputMode="decimal";amount.placeholder="0,00";amount.value=draft.amount||"";label.append(amount);root.append(label);
  const summary=p("");
  const parse=value=>{const s=String(value).trim().replace(",",".");if(!/^\d+(?:\.\d{1,2})?$/.test(s))return null;const n=Math.round(Number(s)*100);return Number.isSafeInteger(n)?n:null;};
- const calc=()=>{const value=choice.value==="partial"?parse(amount.value):(choice.value==="none"||choice.value==="")?null:choice.value==="full"?total:choice.value==="requested"?item.requested_refund_cents:choice.value==="last"?item.last_offer_cents:0;
- label.hidden=choice.value!=="partial";draft.choice=choice.value;draft.amount=amount.value;
+ const calc=()=>{const value=["partial","damage"].includes(choice.value)?parse(amount.value):(choice.value==="none"||choice.value==="")?null:choice.value==="full"?total:choice.value==="requested"?item.requested_refund_cents:choice.value==="last"?item.last_offer_cents:0;
+ label.hidden=!["partial","damage"].includes(choice.value);label.firstChild.textContent=choice.value==="damage"?pr.damage:w.refund;draft.choice=choice.value;draft.amount=amount.value;
+ if(paid){
+  if(choice.value==="reject"){summary.textContent=pr.denied;return 0;}
+  if(value===null||value<=0||!Number.isSafeInteger(value)||(choice.value==="damage"?value>10000000:!allowed(value)||choice.value==="partial"&&value>=total)){summary.textContent="";return null;}
+  const credit=choice.value==="damage"?0:Math.round(value*item.paid_basis_fee/total),helper=value-credit,available=Math.min(helper,item.paid_provider_balance||0);
+  summary.textContent=[pr.amount+": "+money(value),pr.feeCredit+": "+money(credit),pr.helperDebit+": "+money(helper),pr.now+": "+money(available+credit),pr.debt+": "+money(helper-available),choice.value==="damage"?pr.damageHint:""].filter(Boolean).join(" · ");return value;
+ }
  if(value===null||!allowed(value)||choice.value==="partial"&&(value<=0||value>=total)){summary.textContent=choice.value==="none"?review.noMoney:"";return null;}
  const fee=Math.round((total-value)*Math.min(item.order_fee,total)/total);summary.textContent=[w.total+": "+money(total),w.returned+": "+money(value),w.helper+": "+money(total-value-fee),w.fee+": "+money(fee)].join(" · ");return value;};
  choice.onchange=calc;amount.oninput=calc;calc();
- button(w.resolve,async()=>{if(!choice.value){choice.focus();return;}if(reason.value.trim().length<3)return reason.focus();const refundCents=calc();if(choice.value!=="none"&&refundCents===null){amount.focus();supportNotice(supportWords[lang].error);return;}if(!confirm((choice.value==="none"?review.confirmNoMoney:w.confirm)+"\n"+summary.textContent))return;await api("admin/disputes/resolve",{id:item.id,reason:reason.value.trim(),refundCents,expectedTotal:total});supportDrafts.delete(item.id);supportNotice(w.saved);await refreshSupport(true).catch(()=>{});await render().catch(()=>{});});
+ button(w.resolve,async()=>{if(!choice.value){choice.focus();return;}if(reason.value.trim().length<3)return reason.focus();const refundCents=calc();if(choice.value!=="none"&&refundCents===null){amount.focus();supportNotice(supportWords[lang].error);return;}if(!confirm((choice.value==="none"?review.confirmNoMoney:w.confirm)+"\n"+summary.textContent))return;if(paid)await api("admin/disputes/paid-decision",{id:item.id,reason:reason.value.trim(),kind:choice.value==="reject"?"reject":choice.value==="damage"?"damage":"refund",amount:refundCents,expectedTotal:total});else await api("admin/disputes/resolve",{id:item.id,reason:reason.value.trim(),refundCents,expectedTotal:total});supportDrafts.delete(item.id);supportNotice(w.saved);await refreshSupport(true).catch(()=>{});await render().catch(()=>{});});
  const clearLabel={ru:"Очистить черновик",fi:"Tyhjennä luonnos",en:"Clear draft"}[lang];
  button(clearLabel,async()=>{if(!confirm(clearLabel+"?"))return;draft.reply="";draft.reason="";draft.amount="";draft.choice="";reply.value="";reason.value="";choice.value="";amount.value="";calc();});
  return root;
@@ -344,7 +364,7 @@ async function refreshSupport(force=false){
  for(const item of items){
   const row=document.createElement("article");row.className="support-card";row.dataset.order=String(item.id);row.dataset.supportOpen="false";
   const title=document.createElement("strong");title.textContent="#"+item.id+" · "+(cats.find(c=>c.id===item.category)?.[lang]||"")+" · "+item.city;
-  const status=document.createElement("span");status.className="support-state "+item.status;status.textContent=item.dispute_id?(item.dispute_status==="resolved"?adminReviewWords[lang].resolved:adminReviewWords[lang].open):w[item.status];
+  const status=document.createElement("span");status.className="support-state "+item.status;status.textContent=item.paid_amount!=null?(item.paid_kind==="reject"?paidReview[lang].denied:item.paid_debt>0?paidReview[lang].pending:paidReview[lang].done):item.dispute_id?(item.dispute_status==="resolved"?adminReviewWords[lang].resolved:adminReviewWords[lang].open):w[item.status];
   const detail=document.createElement("p");detail.textContent=w.customer+": "+item.customer_alias+" · "+w.helper+": "+item.helper_alias+" · "+new Date(item.stamp*1000).toLocaleString(lang,{timeZone:"Europe/Helsinki"});
   const messages=document.createElement("div");messages.className="support-messages";
   const button=document.createElement("button");button.type="button";button.textContent=w.read;
@@ -451,7 +471,7 @@ function organizeAdmin(r,review){
  const panel=el("panel"),w=adminNavWords[lang],sections=Object.fromEntries(adminPages.map((key,i)=>{const page=document.createElement("div");page.dataset.adminScreen=key;page.hidden=true;const h=document.createElement("h1");h.textContent=w[i];page.append(h);return [key,page];}));
  const keep=(id,key)=>{const target=el(id);if(target){const section=target.closest("section");if(section)sections[key].append(section);}};
  const overview=document.createElement("div");overview.className="cards";
- for(const [key,label,value] of [["disputes",w[11],lastSupportCount],["users",w[1],r.users.registered],["orders",w[12],r.orders.filter(x=>x.provider&&!x.cancelled&&!x.completed&&!x.disputed).length],["finance",t(7),money(r.totals.accrual||0)]]){const card=document.createElement("button");card.type="button";card.className="admin-kpi";const title=document.createElement("span");title.textContent=label;const amount=document.createElement("strong");amount.textContent=String(value);if(key==="disputes")amount.dataset.openDisputes="1";card.append(title,amount);card.onclick=()=>goAdmin(key);overview.append(card);}sections.overview.append(overview);
+ for(const [key,label,value] of [["disputes",w[11],lastSupportCount],["users",w[1],r.users.registered],["orders",w[12],r.orders.filter(x=>x.provider&&!x.cancelled&&!x.completed&&!x.disputed).length],["finance",t(7),money(r.totals.net_accrual??r.totals.accrual??0)]]){const card=document.createElement("button");card.type="button";card.className="admin-kpi";const title=document.createElement("span");title.textContent=label;const amount=document.createElement("strong");amount.textContent=String(value);if(key==="disputes")amount.dataset.openDisputes="1";card.append(title,amount);card.onclick=()=>goAdmin(key);overview.append(card);}sections.overview.append(overview);
  const hint=document.createElement("p");hint.textContent=w[19];sections.users.append(hint);
  if(lastAdminUsers)sections.users.append(adminTable(lastAdminUsers.map(u=>["#"+u.id,u.alias,w[u.pilot_role==="customer"?24:u.pilot_role==="helper"?25:26],u.city,u.orders_count]),["ID",w[22],w[23],t(19),w[2]]));else{const p=document.createElement("p");p.textContent=supportWords[lang].error;sections.users.append(p);}
  keep("filter","orders");
