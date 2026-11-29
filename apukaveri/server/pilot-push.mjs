@@ -62,7 +62,7 @@ async function warmShell(expected){
     const cache=await caches.open(name);
     if(await cache.match("/__offline-ready"))return;
     try{
-      const shell=await fetch("/sandbox.html",{cache:"no-store"});
+      const shell=await fetch("/",{cache:"no-store"});
       if(!shell.ok||!(await shell.clone().text()).includes('name="apukaveri-release" content="'+version+'"'))throw Error("shell mismatch");
       const urls=SHELL_FILES.map(file=>"/"+file+(file.endsWith(".mjs")?"?v="+version:""));
       const assets=await Promise.all(urls.map(async url=>{const response=await fetch(url,{cache:"no-store"});if(!response.ok)throw Error(url);return [url,response];}));
