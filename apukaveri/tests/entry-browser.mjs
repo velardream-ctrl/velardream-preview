@@ -116,6 +116,7 @@ try{
    const calendar=page.locator("#availabilityCalendar");
    await calendar.waitFor({state:"visible"});
    assert.equal(await calendar.locator(".cal-grid").count(),1);
+   if(await calendar.locator(".cal-always").count())assert.match(await calendar.locator(".cal-always").innerText(),/24\/7/);
    for(const width of [320,375,390,768]){await page.setViewportSize({width,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));}
    await calendar.locator('[data-cal-action="next"]').click();
    const days=calendar.locator("[data-cal-date]");
