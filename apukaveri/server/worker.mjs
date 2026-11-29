@@ -278,8 +278,8 @@ export default {
         return json({}, result[0].meta.changes ? 200 : 400);
       }
       if (!user) return json({}, 401);
-      if (post && ((user.pilot_role === "customer" && ["/api/profile", "/api/claim"].includes(path)) ||
-          (user.pilot_role === "helper" && path === "/api/orders")))
+      if (post && ((user.pilot_role === "customer" && ["/api/profile", "/api/claim", "/api/offers/decline"].includes(path)) ||
+          (user.pilot_role === "helper" && ["/api/orders", "/api/offers/decision", "/api/offers/reopen"].includes(path))))
         return json({}, 403);
       await sql(
         "INSERT INTO activity VALUES(?,?) ON CONFLICT(user) DO UPDATE SET last_seen=excluded.last_seen WHERE activity.last_seen<excluded.last_seen-60000",
@@ -428,6 +428,24 @@ export default {
       }
       const audience =
         "(audience='all' OR (audience='first' AND expand_at<=?) OR EXISTS(SELECT 1 FROM recipients WHERE order_id=orders.id AND helper=?))";
+      // A pending reservation expires lazily on the next order/inbox interaction.
+      async function reopenOffers(id) {
+        const order = await sql("SELECT * FROM orders WHERE id=? AND cancelled=0 AND provider IS NULL AND candidate IS NULL AND start>?", id, now).first();
+        if (!order) return;
+        const helpers = (await sql("SELECT p.user,p.schedule FROM profiles p WHERE p.available=1 AND p.user<>? AND p.city=? AND p.category=? AND (? IS NULL OR p.user=?) AND NOT EXISTS(SELECT 1 FROM offers f WHERE f.order_id=? AND f.helper=p.user AND f.declined_at IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM orders o WHERE o.cancelled=0 AND (o.provider=p.user OR (o.candidate=p.user AND o.candidate_until>?)) AND o.start<? AND o.end>?)",
+          order.customer,order.city,order.category,order.target,order.target,id,now,order.end,order.start).all()).results;
+        const ops = helpers.filter(p=>covers(JSON.parse(p.schedule),order.start,order.end)).map(p=>sql(
+          "INSERT INTO offers(order_id,helper) VALUES(?,?) ON CONFLICT(order_id,helper) DO UPDATE SET seen=NULL WHERE declined_at IS NULL",id,p.user));
+        if (ops.length) await env.DB.batch(ops);
+        if (env.queuePush && ops.length) env.queuePush(notifyOffers(sql,id,url.origin));
+      }
+      if (["/api/orders","/api/inbox","/api/claim","/api/offers/decision","/api/offers/decline","/api/offers/reopen","/api/search"].includes(path)) {
+        const expired = (await sql("SELECT id,candidate FROM orders WHERE candidate IS NOT NULL AND candidate_until<=? AND provider IS NULL AND cancelled=0",now).all()).results;
+        for (const o of expired) {
+          const r = await sql("UPDATE orders SET candidate=NULL,candidate_until=NULL WHERE id=? AND candidate=? AND candidate_until<=? AND provider IS NULL AND cancelled=0",o.id,o.candidate,now).run();
+          if (r.meta.changes) await reopenOffers(o.id);
+        }
+      }
       async function customerConflict(customer, start, end, category, helper = null, except = null, claiming = false) {
         const categoryMatch = claiming ? "(category=? AND provider IS NOT NULL)" : "category=?";
         return sql(
@@ -441,8 +459,8 @@ export default {
         const [profile, bookings] = await Promise.all([
           sql("SELECT schedule FROM profiles WHERE user=?", user.id).first(),
           sql(
-            "SELECT start,end FROM orders WHERE cancelled=0 AND provider=? AND end>?",
-            user.id, now,
+            "SELECT start,end FROM orders WHERE cancelled=0 AND (provider=? OR (candidate=? AND candidate_until>?)) AND end>?",
+            user.id, user.id, now, now,
           ).all(),
         ]);
         const schedule = JSON.parse(profile?.schedule || "{}");
@@ -457,9 +475,11 @@ export default {
       if (path === "/api/orders" && !post) {
         const rows = (
           await sql(
-            "SELECT orders.*," + customerBusy + " AS customer_busy,(SELECT stars FROM ratings WHERE order_id=orders.id) AS stars,EXISTS(SELECT 1 FROM test_wallet_entries WHERE ref='payment-'||orders.id) AS wallet_paid,(SELECT CASE WHEN status='reserved' AND expires<=unixepoch() THEN 'expired' ELSE status END FROM test_card_payments WHERE order_id=orders.id) AS card_status FROM orders WHERE customer=? OR provider=? OR (cancelled=0 AND customer<>? AND provider IS NULL AND (target IS NULL OR target=?) AND " +
+            "SELECT orders.*,(SELECT alias FROM profiles WHERE user=orders.candidate) AS candidate_alias,(SELECT AVG(stars) FROM ratings r JOIN orders done ON done.id=r.order_id WHERE done.provider=orders.candidate) AS candidate_rating,EXISTS(SELECT 1 FROM offers f WHERE f.order_id=orders.id AND f.helper=orders.target AND f.declined_at IS NOT NULL) AS target_declined," + customerBusy + " AS customer_busy,(SELECT stars FROM ratings WHERE order_id=orders.id) AS stars,EXISTS(SELECT 1 FROM test_wallet_entries WHERE ref='payment-'||orders.id) AS wallet_paid,(SELECT CASE WHEN status='reserved' AND expires<=unixepoch() THEN 'expired' ELSE status END FROM test_card_payments WHERE order_id=orders.id) AS card_status FROM orders WHERE customer=? OR provider=? OR (cancelled=0 AND candidate=?) OR (cancelled=0 AND customer<>? AND provider IS NULL AND candidate IS NULL AND (target IS NULL OR target=?) AND NOT EXISTS(SELECT 1 FROM offers f WHERE f.order_id=orders.id AND f.helper=? AND f.declined_at IS NOT NULL) AND " +
               audience +
               " AND EXISTS(SELECT 1 FROM profiles p WHERE p.user=? AND p.available=1 AND p.city=orders.city AND p.category=orders.category))",
+            user.id,
+            user.id,
             user.id,
             user.id,
             user.id,
@@ -472,10 +492,10 @@ export default {
         const canReceive = await offerAvailability();
         const visible = rows.filter(
           (o) => o.customer === user.id || o.provider === user.id ||
-            o.kind === "listing" || canReceive(o),
+            o.candidate === user.id || canReceive(o),
         );
         const pending = visible.filter(
-          (o) => !o.cancelled && !o.provider && o.customer !== user.id && canReceive(o),
+          (o) => !o.cancelled && !o.provider && !o.candidate && o.customer !== user.id && canReceive(o),
         );
         for (const o of pending)
           await sql(
@@ -499,7 +519,7 @@ export default {
           visible.map((o) => ({
             ...o,
             confirmations: byOrder.get(o.id) || [],
-            can_claim: user.pilot_role !== "customer" && !o.cancelled && !o.provider &&
+            can_claim: user.pilot_role !== "customer" && !o.cancelled && !o.provider && !o.candidate &&
               o.customer !== user.id && canReceive(o),
             claim_block_reason: !o.provider && o.customer !== user.id ? canReceive.reason(o) : null,
           })),
@@ -508,14 +528,14 @@ export default {
       if (path === "/api/inbox" && !post) {
         const rows = (
           await sql(
-            "SELECT f.order_id,f.seen,orders.start,orders.end,orders.provider," + customerBusy + " AS customer_busy FROM offers f JOIN orders ON orders.id=f.order_id WHERE f.helper=? AND orders.cancelled=0 AND orders.start>? AND (orders.provider=? OR (orders.provider IS NULL AND (orders.target IS NULL OR orders.target=?) AND " +
+            "SELECT f.order_id,f.seen,orders.start,orders.end,orders.provider," + customerBusy + " AS customer_busy FROM offers f JOIN orders ON orders.id=f.order_id WHERE f.helper=? AND f.declined_at IS NULL AND orders.cancelled=0 AND orders.start>? AND (orders.provider=? OR (orders.provider IS NULL AND orders.candidate IS NULL AND (orders.target IS NULL OR orders.target=?) AND " +
               audience +
               " AND EXISTS(SELECT 1 FROM profiles p WHERE p.user=? AND p.available=1 AND p.city=orders.city AND p.category=orders.category))) ORDER BY f.id DESC",
             user.id, now, user.id, user.id, now, user.id, user.id,
           ).all()
         ).results;
         const canReceive = await offerAvailability();
-        const items = rows.filter(row => row.provider === user.id || canReceive(row))
+        const items = rows.filter(row => row.provider == null && canReceive(row))
           .map(({ order_id, seen }) => ({ order_id, seen }));
         const earnings = (await sql(
           "SELECT order_id,cents FROM test_wallet_entries WHERE account=? AND kind='earning' ORDER BY id DESC LIMIT 20",
@@ -553,7 +573,7 @@ export default {
         if (b.kind === "planned" && !b.target) return json({}, 400);
         if (b.target != null) {
           const target = await sql(
-            "SELECT p.schedule FROM profiles p WHERE p.user=? AND p.user<>? AND p.category=? AND p.city=? AND p.available=1 AND NOT EXISTS(SELECT 1 FROM orders o WHERE o.cancelled=0 AND o.provider=p.user AND o.start<? AND o.end>?)",
+            "SELECT p.schedule FROM profiles p WHERE p.user=? AND p.user<>? AND p.category=? AND p.city=? AND p.available=1 AND NOT EXISTS(SELECT 1 FROM orders o WHERE o.cancelled=0 AND (o.provider=p.user OR (o.candidate=p.user AND o.candidate_until>unixepoch()*1000)) AND o.start<? AND o.end>?)",
             b.target, user.id, b.category, b.city, b.end, b.start,
           ).first();
           if (!target || !covers(JSON.parse(target.schedule), b.start, b.end))
@@ -619,7 +639,7 @@ export default {
         {
           const helpers = (
             await sql(
-              "SELECT user,schedule FROM profiles p WHERE available=1 AND user<>? AND category=? AND city=? AND (? IS NULL OR user=?) AND NOT EXISTS(SELECT 1 FROM orders o WHERE o.cancelled=0 AND o.provider=p.user AND o.start<? AND o.end>?)",
+              "SELECT user,schedule FROM profiles p WHERE available=1 AND user<>? AND category=? AND city=? AND (? IS NULL OR user=?) AND NOT EXISTS(SELECT 1 FROM orders o WHERE o.cancelled=0 AND (o.provider=p.user OR (o.candidate=p.user AND o.candidate_until>unixepoch()*1000)) AND o.start<? AND o.end>?)",
               user.id,
               b.category,
               b.city,
@@ -662,12 +682,13 @@ export default {
       }
       if (path === "/api/claim" && post) {
         const order = await sql(
-          "SELECT * FROM orders WHERE cancelled=0 AND id=? AND customer<>? AND (target IS NULL OR target=?) AND provider IS NULL AND start>? AND " +
+          "SELECT * FROM orders WHERE cancelled=0 AND id=? AND customer<>? AND (target IS NULL OR target=?) AND provider IS NULL AND candidate IS NULL AND start>? AND NOT EXISTS(SELECT 1 FROM offers f WHERE f.order_id=orders.id AND f.helper=? AND f.declined_at IS NOT NULL) AND " +
             audience,
           b.id,
           user.id,
           user.id,
           now,
+          user.id,
           now,
           user.id,
         ).first();
@@ -683,16 +704,50 @@ export default {
         const canReceive = await offerAvailability();
         if (!p || !canReceive(order))
           return json({ error: "helper_unavailable" }, 409);
-        const r = await sql(
-          "UPDATE orders SET provider=? WHERE cancelled=0 AND id=? AND provider IS NULL AND EXISTS(SELECT 1 FROM profiles WHERE user=? AND available=1 AND schedule=? AND category=? AND city=?)",
-          user.id,
-          b.id,
-          user.id,
-          p.schedule,
-          order.category,
-          order.city,
-        ).run();
-        return json({}, r.meta.changes ? 200 : 409);
+        const guard = " WHERE cancelled=0 AND id=? AND provider IS NULL AND candidate IS NULL AND start>? AND NOT EXISTS(SELECT 1 FROM offers f WHERE f.order_id=orders.id AND f.helper=? AND f.declined_at IS NOT NULL) AND EXISTS(SELECT 1 FROM profiles WHERE user=? AND available=1 AND schedule=? AND category=? AND city=?)";
+        const args = [b.id,now,user.id,user.id,p.schedule,order.category,order.city];
+        const direct = order.target === user.id;
+        const r = direct
+          ? await sql("UPDATE orders SET provider=?" + guard,user.id,...args).run()
+          : await sql("UPDATE orders SET candidate=?,candidate_until=?" + guard,user.id,Math.min(order.start,now+15*60000),...args).run();
+        return json({status: direct ? "accepted" : "awaiting_approval"}, r.meta.changes ? 200 : 409);
+      }
+      if (path === "/api/offers/decline" && post) {
+        // A refusal affects only this helper and this request, not the whole order.
+        const r = await sql("UPDATE offers SET declined_at=unixepoch(),seen=COALESCE(seen,unixepoch()) WHERE order_id=? AND helper=? AND declined_at IS NULL AND EXISTS(SELECT 1 FROM orders o WHERE o.id=offers.order_id AND o.cancelled=0 AND o.provider IS NULL AND (o.candidate IS NULL OR o.candidate=offers.helper))",b.id,user.id).run();
+        if (!r.meta.changes) return json({},409);
+        const released = await sql("UPDATE orders SET candidate=NULL,candidate_until=NULL WHERE id=? AND candidate=? AND provider IS NULL AND cancelled=0",b.id,user.id).run();
+        if (released.meta.changes) await reopenOffers(b.id);
+        return json({});
+      }
+      if (path === "/api/offers/decision" && post) {
+        if (!["approve","reject"].includes(b.decision)) return json({},400);
+        const order = await sql("SELECT * FROM orders WHERE id=? AND customer=? AND cancelled=0 AND provider IS NULL AND candidate=? AND candidate_until>? AND start>?",b.id,user.id,b.candidate,now,now).first();
+        if (!order) return json({},409);
+        if (b.decision==="approve") {
+          const r = await sql("UPDATE orders SET provider=candidate,candidate=NULL,candidate_until=NULL WHERE id=? AND customer=? AND cancelled=0 AND provider IS NULL AND candidate=? AND candidate_until>? AND NOT EXISTS(SELECT 1 FROM offers f WHERE f.order_id=orders.id AND f.helper=orders.candidate AND f.declined_at IS NOT NULL)",b.id,user.id,b.candidate,now).run();
+          return json({},r.meta.changes?200:409);
+        }
+        const [marked,released] = await env.DB.batch([
+          sql("UPDATE offers SET declined_at=unixepoch(),seen=COALESCE(seen,unixepoch()) WHERE order_id=? AND helper=? AND declined_at IS NULL AND EXISTS(SELECT 1 FROM orders o WHERE o.id=offers.order_id AND o.customer=? AND o.provider IS NULL AND o.candidate=offers.helper AND o.candidate_until>? AND o.cancelled=0)",b.id,b.candidate,user.id,now),
+          sql("UPDATE orders SET candidate=NULL,candidate_until=NULL WHERE id=? AND customer=? AND candidate=? AND candidate_until>? AND provider IS NULL AND cancelled=0 AND EXISTS(SELECT 1 FROM offers f WHERE f.order_id=orders.id AND f.helper=orders.candidate AND f.declined_at IS NOT NULL)",b.id,user.id,b.candidate,now),
+        ]);
+        if (!released.meta.changes) return json({},409);
+        await reopenOffers(b.id);
+        return json({});
+      }
+      if (path === "/api/offers/reopen" && post) {
+        const order = await sql("SELECT * FROM orders WHERE id=? AND customer=? AND cancelled=0 AND provider IS NULL AND candidate IS NULL AND start>? AND target IS NOT NULL AND EXISTS(SELECT 1 FROM offers f WHERE f.order_id=orders.id AND f.helper=orders.target AND f.declined_at IS NOT NULL)",b.id,user.id,now).first();
+        if (!order) return json({},409);
+        const target = b.target ?? null;
+        if (target !== null) {
+          const p = await sql("SELECT schedule FROM profiles WHERE user=? AND user<>? AND available=1 AND city=? AND category=? AND NOT EXISTS(SELECT 1 FROM offers f WHERE f.order_id=? AND f.helper=profiles.user AND f.declined_at IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM orders o WHERE o.cancelled=0 AND (o.provider=profiles.user OR (o.candidate=profiles.user AND o.candidate_until>?)) AND o.start<? AND o.end>?)",target,user.id,order.city,order.category,order.id,now,order.end,order.start).first();
+          if (!p || !covers(JSON.parse(p.schedule),order.start,order.end)) return json({error:"helper_unavailable"},409);
+        }
+        const r = await sql("UPDATE orders SET target=?,kind=?,audience='all' WHERE id=? AND customer=? AND target=? AND provider IS NULL AND candidate IS NULL AND cancelled=0",target,target===null?"urgent":"planned",b.id,user.id,order.target).run();
+        if (!r.meta.changes) return json({},409);
+        await reopenOffers(b.id);
+        return json({});
       }
       if (path === "/api/admin/category" && post) {
         if (!user.owner) return json({}, 403);
@@ -757,7 +812,7 @@ export default {
           return json({}, 400);
         const rows = (
           await sql(
-            "WITH scores AS (SELECT o.provider,AVG(r.stars) rating,COUNT(*) rating_count FROM ratings r JOIN orders o ON o.id=r.order_id GROUP BY o.provider) SELECT p.user,p.alias,p.city,p.category,p.schedule,s.rating,COALESCE(s.rating_count,0) rating_count FROM profiles p LEFT JOIN scores s ON s.provider=p.user WHERE user<>? AND available=1 AND city=? AND category=? AND NOT EXISTS(SELECT 1 FROM orders o WHERE o.cancelled=0 AND o.provider=p.user AND o.start<? AND o.end>?) ORDER BY s.rating DESC,s.rating_count DESC,p.user",
+            "WITH scores AS (SELECT o.provider,AVG(r.stars) rating,COUNT(*) rating_count FROM ratings r JOIN orders o ON o.id=r.order_id GROUP BY o.provider) SELECT p.user,p.alias,p.city,p.category,p.schedule,s.rating,COALESCE(s.rating_count,0) rating_count FROM profiles p LEFT JOIN scores s ON s.provider=p.user WHERE user<>? AND available=1 AND city=? AND category=? AND NOT EXISTS(SELECT 1 FROM orders o WHERE o.cancelled=0 AND (o.provider=p.user OR (o.candidate=p.user AND o.candidate_until>unixepoch()*1000)) AND o.start<? AND o.end>?) ORDER BY s.rating DESC,s.rating_count DESC,p.user",
             user.id,
             b.city,
             b.category,
