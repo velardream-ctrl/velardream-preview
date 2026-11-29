@@ -10,7 +10,7 @@ const files = [
 ];
 if (server) files.push(
   "dispatch.html",
-  "registration-terms.mjs", "sandbox.html", "sandbox.mjs", "order-chat-ui.mjs", "theme.mjs", "admin.html", "owner.mjs",
+  "availability-calendar.mjs", "registration-terms.mjs", "sandbox.html", "sandbox.mjs", "order-chat-ui.mjs", "theme.mjs", "admin.html", "owner.mjs",
   "helsinki.mjs", "manifest.webmanifest", "sw.js"
 );
 // A successful compile alone does not guarantee that the private pilot serves its imports.
