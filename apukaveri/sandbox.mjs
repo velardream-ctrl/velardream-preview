@@ -149,10 +149,11 @@ const offlineCopy={
  fi:{status:"Offline",blocked:"Yhteyttä ei ole vahvistettu. Toimintoa ei lähetetty. Yhdistä internetiin ja yritä uudelleen.",last:"Viimeksi tallennetut tiedot",missing:"Yhdistä internetiin kirjautumista ja ensimmäistä synkronointia varten.",expired:"Istunto on päättynyt. Kirjaudu uudelleen."},
  en:{status:"Offline",blocked:"Connection not verified. Action was not sent. Connect to the internet and try again.",last:"Last saved data",missing:"Connect to the internet to sign in and sync for the first time.",expired:"Session expired. Sign in again."}
 };
-let offlineMode=false,offlineSnapshot=null,sessionCheck=null;
+let offlineMode=false,offlineSnapshot=null,sessionCheck=null,offlineBoot=false;
 const offlineWords=()=>offlineCopy[locale]||offlineCopy.fi;
 const offlineReads=new Set(["me","categories","locations","wallet","orders","avatar","inbox"]);
 function loadOfflineSnapshot(){
+ if(pilotRole)return null;
  try{
   const x=JSON.parse(localStorage.getItem(offlineKey)||"null");
   if(x&&Number.isSafeInteger(x.account)&&["customer","helper"].includes(x.data?.me?.pilot_role)&&x.account===x.data.me.id&&Date.now()-x.verifiedAt<offlineTTL&&x.verifiedAt<=Date.now())return x;
@@ -165,6 +166,7 @@ function clearOfflineSnapshot(){
  try{localStorage.removeItem(offlineKey);}catch{}
 }
 function saveOfflineRead(name,value){
+ if(pilotRole)return;
  if(name==="me"){
   if(!["customer","helper"].includes(value?.pilot_role)){clearOfflineSnapshot();return;}
   const old=offlineSnapshot||loadOfflineSnapshot();
@@ -424,6 +426,7 @@ function makeReleasePanel(){
 }
 function applyRelease(){
   const w=releaseWords();
+  if(offlineMode||navigator.onLine===false){noticeToast(offlineWords().blocked,{error:true});return;}
   if(!availableRelease)return;
   if(pendingWrites>0){noticeToast(w.busy,{error:true});return;}
   // Reload only after consent: the authenticated cookie is untouched.
@@ -548,6 +551,7 @@ async function refreshWallet() {
     return;
   }
   if (!balance.isConnected||request!==walletRequest) return;
+  if(offlineMode&&lastWalletBalance!==null&&balance.textContent!==displayCopy[locale].load)return;
   const animate=observeWallet(wallet);
   const amount = cents => new Intl.NumberFormat(locale, {style:"currency", currency:"EUR"}).format(cents / 100);
   const formatted = amount(wallet.balance);
@@ -1009,6 +1013,7 @@ async function orders(onlyIfChanged=false) {
   const ul = el("orders");
   if (!ul) return;
   const rows = await api("orders");
+  if(offlineMode&&onlyIfChanged)return;
   await Promise.allSettled([refreshUnread(), refreshWallet()]);
   if (!ul.isConnected || request!==orderRequest) return;
   observeOrders(rows);
@@ -1256,7 +1261,9 @@ async function orders(onlyIfChanged=false) {
   }
 }
 async function refresh() {
-  me = await api("me");
+  const previous=me,account=await api("me");
+  me=account;
+  try{
   resetNotificationState(me.id);
   pixels = (await api("avatar").catch(()=>({}))).pixels;
   draft = JSON.parse(me.schedule||"{}");
@@ -1268,11 +1275,14 @@ async function refresh() {
   );
   draft.overrides ??= {};
   [cats, locations] = await Promise.all([api("categories"), api("locations")]);
+  offlineBoot=offlineMode;
+  }catch(error){me=previous;throw error;}
   render();
   await orders();
   ensureLiveConnection();
 }
 el("lang").onchange = async (e) => {
+  if(offlineMode&&me){el("lang").value=locale;noticeToast(offlineWords().blocked,{error:true});return;}
   locale = e.target.value;
   localStorage.setItem(key, locale);
   el("status").textContent = "";
@@ -1604,6 +1614,7 @@ el("app").onclick = async (e) => {
     if (i === 21) {
       await api("logout", {});
       clearOfflineSnapshot();
+      offlineBoot=false;
       setOffline(false);
       me = null;
       stopLiveConnection();
@@ -1714,7 +1725,7 @@ async function restoreConnection(){
       if(!me){await refresh();return;}
       const current=await api("me");
       if(offlineMode)return;
-      if(current.id!==me.id||current.pilot_role!==me.pilot_role){clearToasts();orderSnapshot="";await refresh();return;}
+      if(offlineBoot||current.id!==me.id||current.pilot_role!==me.pilot_role){clearToasts();orderSnapshot="";await refresh();return;}
       me=current;showCurrentRole();ensureLiveConnection();requestLiveSync();checkRelease();
     }catch(error){
       if(error.status===401){clearOfflineSnapshot();setOffline(false);me=null;stopLiveConnection();render();noticeToast(offlineWords().expired,{error:true});}
@@ -1728,7 +1739,7 @@ try {
     try{pilotRole=(await api("pilot-role")).role;}catch{}
   }
   await refresh();
-} catch {render();if(navigator.onLine===false||offlineMode)noticeToast(offlineWords().missing,{error:true});}
+} catch {if(!el("bottomNav"))render();if(!me&&(navigator.onLine===false||offlineMode))noticeToast(offlineWords().missing,{error:true});}
 checkRelease();
 
 if("serviceWorker" in navigator){
