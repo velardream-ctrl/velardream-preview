@@ -6,7 +6,7 @@ export async function testWallet(path, post, body, user, sql, json) {
       user.id,
     ).first();
     const entries = await sql(
-      "SELECT order_id,kind,cents,created FROM test_wallet_entries WHERE account=? ORDER BY id DESC LIMIT 20",
+      "SELECT id,order_id,kind,cents,created FROM test_wallet_entries WHERE account=? ORDER BY id DESC LIMIT 20",
       user.id,
     ).all();
     return json({ balance: balance.cents, entries: entries.results });
