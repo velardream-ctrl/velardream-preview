@@ -132,6 +132,13 @@ test("synthetic account, permissions, persistence, concurrent claims and reset",
   assert.equal((await api("profile", languageProfile, p)).status, 200);
   assert.deepEqual(JSON.parse((await (await api("me", null, p)).json()).languages), ["fi", "ru"]);
 
+  async function mutualCancel(id, proposer, recipient) {
+    const o=(await (await api("orders",null,proposer)).json()).find(o=>o.id===id);
+    assert.equal((await api("cancel",{id},proposer)).status,409);
+    assert.equal((await api("chat/propose",{id,kind:"cancel",reason:"Changed plans",revision:o.revision},proposer)).status,201);
+    const thread=(await (await api("chat/thread?id="+id,null,recipient)).json());
+    assert.equal((await api("chat/decide",{id,proposal:thread.pending_id,decision:"accepted"},recipient)).status,200);
+  }
   // Multi-service subscriptions must persist and participate in every order path.
   const multiple={...languageProfile,services:[3,10,5]};
   for(const services of [[],[3,3],[3,1],[3,999],["3"]])
@@ -156,13 +163,13 @@ test("synthetic account, permissions, persistence, concurrent claims and reset",
   assert.ok(!(await find(5)).some(h=>h.user===2));
   assert.equal((await api("profile",{...multiple,services:[3,5]},p)).status,200);
   assert.ok((await (await api("orders",null,p)).json()).some(o=>o.id===multiId&&o.provider===2));
-  assert.equal((await api("cancel",{id:multiId},customer)).status,200);
+  await mutualCancel(multiId,customer,p);
   assert.ok(!(await find(10)).some(h=>h.user===2));
   const multiDirect=await api("orders",{...multiSlot,category:5,kind:"planned",target:2},customer);
   assert.equal(multiDirect.status,201);
   const multiDirectId=(await multiDirect.json()).id;
   assert.equal((await api("claim",{id:multiDirectId},p)).status,200);
-  assert.equal((await api("cancel",{id:multiDirectId},customer)).status,200);
+  await mutualCancel(multiDirectId,p,customer);
   assert.equal((await api("profile",languageProfile,p)).status,200);
   assert.deepEqual((await (await api("me",null,p)).json()).services,[3]);
 
@@ -184,8 +191,33 @@ test("synthetic account, permissions, persistence, concurrent claims and reset",
   assert.equal((await api("orders/reschedule",{...editTime,revision:1},customer)).status,409);
   assert.equal((await api("offers/decision",{id:editId,candidate:2,decision:"approve"},customer)).status,200);
   assert.equal((await api("orders/delete",{id:editId,revision:1},customer)).status,409);
-  assert.equal((await api("cancel",{id:editId},customer)).status,200);
-  const repeat=await api("orders/reschedule",{...editTime,revision:1,start:editTime.start+86400000,end:editTime.end+86400000},customer);
+  // Chat belongs only to actual participants.
+  assert.equal((await api("chat/thread?id="+editId,null,q)).status,404);
+  assert.equal((await api("chat/send",{id:editId,text:"outsider"},q)).status,404);
+  assert.equal((await api("chat/support-read",{id:editId},customer)).status,403);
+  assert.equal((await api("chat/send",{id:editId,text:"Can we move?"},p)).status,201);
+  const inboxChat=(await (await api("chat/list",null,customer)).json()).find(x=>x.id===editId);
+  assert.equal(inboxChat.unread,1);
+  const received=(await (await api("chat/thread?id="+editId,null,customer)).json());
+  assert.equal(received.messages.at(-1).body,"Can we move?");
+  assert.equal((await api("chat/read",{id:editId,last:received.messages.at(-1).id},customer)).status,200);
+  assert.equal((await (await api("chat/thread?id="+editId,null,p)).json()).other_read,received.messages.at(-1).id);
+  const move={id:editId,kind:"move",reason:"Changed plans",revision:1,start:editTime.start+3600000,end:editTime.end+3600000};
+  assert.equal((await api("chat/propose",move,p)).status,201);
+  let pendingMove=(await (await api("chat/thread?id="+editId,null,customer)).json()).pending_id;
+  assert.equal((await api("chat/decide",{id:editId,proposal:pendingMove,decision:"accepted"},p)).status,409);
+  assert.equal((await api("chat/decide",{id:editId,proposal:pendingMove,decision:"rejected"},customer)).status,200);
+  assert.equal((await (await api("chat/thread?id="+editId,null,p)).json()).order.start,editTime.start);
+  assert.equal((await api("chat/propose",move,p)).status,201);
+  pendingMove=(await (await api("chat/thread?id="+editId,null,customer)).json()).pending_id;
+  assert.equal((await api("chat/decide",{id:editId,proposal:pendingMove,decision:"accepted"},customer)).status,200);
+  assert.equal((await (await api("chat/thread?id="+editId,null,p)).json()).order.start,move.start);
+  assert.equal((await api("chat/decide",{id:editId,proposal:pendingMove,decision:"accepted"},customer)).status,409);
+  assert.equal((await api("chat/support",{id:editId},p)).status,200);
+  assert.equal((await api("chat/support-read",{id:editId},customer)).status,200);
+  await mutualCancel(editId,customer,p);
+  assert.equal((await api("chat/send",{id:editId,text:"closed"},p)).status,409);
+  const repeat=await api("orders/reschedule",{...editTime,revision:3,start:editTime.start+86400000,end:editTime.end+86400000},customer);
   assert.equal(repeat.status,201);
   const newId=(await repeat.json()).id;
   assert.notEqual(newId,editId);
@@ -251,7 +283,7 @@ test("synthetic account, permissions, persistence, concurrent claims and reset",
   assert.equal((await api("claim", { id: parallelId }, loser)).status, 200);
   const par = (await (await api("orders",null,customer)).json()).find(o=>o.id===parallelId);
   assert.equal((await api("offers/decision",{id:parallelId,candidate:par.candidate,decision:"approve"},customer)).status,200);
-  assert.equal((await api("cancel", { id: parallelId }, customer)).status, 200);
+  await mutualCancel(parallelId,customer,loser);
   assert.equal((await api("profile", languageProfile, loser)).status, 200);
   const later = {
     ...order,
