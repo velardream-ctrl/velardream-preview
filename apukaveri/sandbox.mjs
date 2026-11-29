@@ -441,9 +441,9 @@ const draftWarning={
 };
 let formBaselines={},allowReleaseNavigation=false;
 function formFingerprint(key){
- const id={order:"createOrderFields",personal:"personalFields",services:"helperSettings"}[key],root=el(id);
+ const id={order:"createOrderFields",personal:"personalFields",services:"helperSettings",cv:"helperCv"}[key],root=el(id);
  if(!root)return null;
- const fields=[...root.querySelectorAll("input,select,textarea")].filter(n=>n.type!=="file"&&n.type!=="password"&&(key!=="services"||!["day","date","begin","end"].includes(n.id)));
+ const fields=[...root.querySelectorAll("input,select,textarea")].filter(n=>n.type!=="file"&&n.type!=="password"&&(key!=="services"||(!n.id.startsWith("cv-")&&!["day","date","begin","end"].includes(n.id))));
  const values=fields.map(n=>[n.id||n.name||"",n.type==="checkbox"?n.checked:n.value]);
  if(key==="services")values.push([...selectedSpecialties].sort(),draft);
  return JSON.stringify(values);
@@ -793,6 +793,24 @@ function navigateScreen(key,{historyMode="push",resetScroll=true}={}){
   if(key==="chat")chatUI.showScreen();
   else chatUI.hideScreen();
 }
+const cvCopy={
+ ru:{title:"Анкета исполнителя",bio:"О себе *",experience:"Опыт работы и помощи *",qualifications:"Образование, навыки и сертификаты",references:"Рекомендации (если есть)",hint:"Эти сведения видны заказчикам перед выбором исполнителя. Не указывайте личные адреса, номера документов и контакты других людей.",bioHint:"Расскажите, чем можете помочь, как относитесь к работе и что у вас хорошо получается.",expHint:"Опишите опыт. Если вы только начинаете, так и напишите.",ready:"Анкета заполнена",missing:"Заполните анкету, чтобы стать доступным для новых заказов.",save:"Сохранить анкету",saved:"Анкета сохранена",invalid:"О себе — не менее 30 символов, опыт — не менее 10.",self:"Сведения предоставлены исполнителем и пока не проверены платформой.",view:"Посмотреть анкету",empty:"Анкета пока не заполнена."},
+ fi:{title:"Auttajan esittely",bio:"Tietoa minusta *",experience:"Työ- ja auttamiskokemus *",qualifications:"Koulutus, taidot ja todistukset",references:"Suositukset (jos on)",hint:"Tiedot näkyvät tilaajille ennen auttajan valintaa. Älä ilmoita yksityisiä osoitteita, asiakirjanumeroita tai muiden yhteystietoja.",bioHint:"Kerro, miten voit auttaa ja mitkä ovat vahvuutesi.",expHint:"Kerro kokemuksestasi. Voit myös kertoa olevasi aloittelija.",ready:"Esittely täytetty",missing:"Täytä esittely ennen uusien tilausten vastaanottamista.",save:"Tallenna esittely",saved:"Esittely tallennettu",invalid:"Esittely vähintään 30 ja kokemus vähintään 10 merkkiä.",self:"Auttajan ilmoittamat tiedot eivät ole vielä alustan tarkistamia.",view:"Katso esittely",empty:"Esittelyä ei ole vielä täytetty."},
+ en:{title:"Helper profile",bio:"About me *",experience:"Work and helping experience *",qualifications:"Education, skills and certificates",references:"References (if any)",hint:"Customers can see these details before choosing a helper. Do not include private addresses, document numbers or other people's contact details.",bioHint:"Explain how you can help, your approach and strengths.",expHint:"Describe your experience. It is fine to say you are just starting.",ready:"Profile completed",missing:"Complete your profile before becoming available for new requests.",save:"Save profile",saved:"Profile saved",invalid:"About me: at least 30 characters; experience: at least 10.",self:"Information supplied by the helper has not yet been verified by the platform.",view:"View profile",empty:"Profile has not yet been completed."}
+};
+const cvFields=["bio","experience","qualifications","references"];
+function cvReady(account){return (account?.helper_bio||"").trim().length>=30&&(account?.helper_experience||"").trim().length>=10;}
+function cvMarkup(){
+ const w=cvCopy[locale];
+ return '<section class="helper-cv" id="helperCv"><h3>'+w.title+'</h3><p id="cvStatus" class="cv-status">'+(cvReady(me)?w.ready:w.missing)+'</p><p>'+w.hint+'</p>'+cvFields.map((k,i)=>'<label>'+w[k]+'<textarea id="cv-'+k+'" rows="3" maxlength="'+(i<2?1500:1000)+'"'+(i<2?' required minlength="'+(i===0?30:10)+'" placeholder="'+w[i===0?"bioHint":"expHint"]+'"':'')+'></textarea></label>').join("")+'<button type="button" id="saveHelperCv">'+w.save+'</button></section>';
+}
+function publicCv(data,prefix="helper_"){
+ const w=cvCopy[locale],details=document.createElement("details");details.className="helper-cv public-cv";
+ const summary=document.createElement("summary");summary.textContent=w.view;details.append(summary);
+ let count=0;
+ for(const k of cvFields){const value=data[prefix+k];if(!value)continue;count++;const heading=document.createElement("strong"),p=document.createElement("p");heading.textContent=w[k].replace(" *","");p.textContent=value;details.append(heading,p);}
+ const note=document.createElement("small");note.textContent=count?w.self:w.empty;details.append(note);return details;
+}
 const roleMenuCopy={
  ru:{active:"Активен",switch:"Переключиться",activate:"Подключить роль",confirm:"Подключить второй кабинет к вашему личному аккаунту? История и пароль сохранятся.",fail:"Не удалось переключить роль. Обновите приложение и повторите.",customer:["Создать заявку","Найти помощника","Мои заказы","Сообщения","Оплата","Профиль"],helper:["Новые заявки","Рабочий график","Мои задания","Сообщения","Заработок","Моя анкета"]},
  fi:{active:"Käytössä",switch:"Vaihda",activate:"Ota rooli käyttöön",confirm:"Otetaanko toinen näkymä käyttöön? Tunnukset ja historia säilyvät.",fail:"Roolin vaihto epäonnistui. Päivitä sovellus ja yritä uudelleen.",customer:["Luo pyyntö","Etsi auttaja","Omat tilaukset","Viestit","Maksut","Profiili"],helper:["Uudet pyynnöt","Työaikataulu","Omat tehtävät","Viestit","Ansiot","Oma profiili"]},
@@ -933,7 +951,7 @@ function render() {
       '</legend><div id="spokenLanguages" class="actions"></div></fieldset>' +
       '<button type="button" id="savePersonal" class="profile-edit-button">'+personalCopy[locale].save+'</button>'+
       field(51,'<input id="photo" type="file" accept="image/png,image/jpeg,image/webp">')+button(52)+'</div>'+
-      '<div id="helperSettings"'+(me.pilot_role==="customer"?" hidden":"")+'><hr><h2>'+personalCopy[locale].services+'</h2>'+
+      '<div id="helperSettings"'+(me.pilot_role==="customer"?" hidden":"")+'><hr><h2>'+personalCopy[locale].services+'</h2>'+(me.pilot_role==="helper"?cvMarkup():"")+
       '<fieldset class="service-fieldset"><legend>'+servicesCopy[locale].title+'</legend><p class="service-hint">'+servicesCopy[locale].hint+'</p><div id="serviceChoices" class="service-choices"></div><div id="profileSpecialties"></div><p id="serviceCount" aria-live="polite"></p><button id="saveServices" data-action="16" type="button">'+servicesCopy[locale].save+'</button><p id="serviceNotice" role="status"></p></fieldset>' +
       field(15, '<input id="available" type="checkbox">') +
       "<details><summary>" +
@@ -986,7 +1004,7 @@ function render() {
   if(me)html+=navMarkup();
   document.body.classList.toggle("has-bottom-nav",!!me);
   el("app").innerHTML = html;
-  if(me)el("profileAlias").value=me.alias||("Demo "+me.id);
+  if(me){el("profileAlias").value=me.alias||("Demo "+me.id);for(const k of cvFields){const field=el("cv-"+k);if(field)field.value=me["helper_"+k]||"";}}
   chatUI.mount(el("chatCenter"));
   if (me) {
     el("orderDate").value = helsinkiDate(Date.now() + 86400000);
@@ -1311,7 +1329,7 @@ async function orders(onlyIfChanged=false) {
         const profile=document.createElement("div"); profile.className="candidate-profile";
         const name=document.createElement("strong"); name.textContent=row.candidate_alias||"#"+row.candidate;
         const rating=document.createElement("p"); rating.textContent=row.candidate_rating==null?ratingCopy[locale][3]:"★ "+Number(row.candidate_rating).toFixed(1);
-        profile.append(name,rating); li.append(profile);
+        profile.append(name,rating,publicCv(row,"candidate_")); li.append(profile);
         decisionActions.append(action(consent.approve,{decision:"approve",order:row.id,candidate:row.candidate}),action(consent.reject,{decision:"reject",order:row.id,candidate:row.candidate},true));
       } else decisionActions.append(action(consent.decline,{decline:row.id,revision:row.revision??0},true));
     } else if (buyer && row.target_declined && !row.cancelled && !expired && !row.provider) {
@@ -1493,6 +1511,12 @@ el("app").onclick = async (e) => {
   const i = Number(e.target.dataset.action),
     val = (id) => el(id).value;
   try {
+    if(e.target.id==="saveHelperCv"){
+      const w=cvCopy[locale],data=Object.fromEntries(cvFields.map(k=>[k,el("cv-"+k).value.trim()]));
+      if(data.bio.length<30||data.experience.length<10){noticeToast(w.invalid,{error:true});return;}
+      e.target.disabled=true;try{await api("profile/cv",data);me=await api("me");const status=el("cvStatus");status.textContent=w.ready;status.classList.add("ready");markFormSaved("cv");noticeToast(w.saved,{dest:"profile"});}
+      catch(err){noticeToast(err.message,{error:true});}finally{e.target.disabled=false;}return;
+    }
     if(e.target.id==="editPersonal"){
       const panel=el("personalFields"),opening=panel.hidden;
       panel.hidden=!opening;e.target.setAttribute("aria-expanded",String(opening));
@@ -1668,6 +1692,7 @@ el("app").onclick = async (e) => {
     if (i === 7) await refresh();
     if (i === 16) {
       const services=selectedServices(),notice=el("serviceNotice"),target=e.target;
+      if(me.pilot_role==="helper"&&el("available").checked&&!cvReady(me)){noticeToast(cvCopy[locale].missing,{error:true});el("helperCv")?.scrollIntoView({block:"center"});return;}
       if(!services.length){noticeToast(servicesCopy[locale].empty,{error:true});return;}
       const kinds=cats.filter(c=>services.includes(c.id)&&c.specialty_kind).map(c=>c.specialty_kind),specialties=selectedSpecialties.filter(key=>kinds.some(kind=>validSpecialty(kind,key)));
       if(kinds.some(kind=>!specialties.some(key=>validSpecialty(kind,key)))){noticeToast(specialtyCopy[locale].required,{error:true});return;}
@@ -1740,7 +1765,7 @@ el("app").onclick = async (e) => {
           const book = document.createElement("button");
           book.dataset.book = m.user;
           book.textContent = workflow[locale][7];
-          div.append(fav, book);
+          div.append(publicCv(m),fav, book);
           holder.append(div);
         }
       } else {
