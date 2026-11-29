@@ -434,10 +434,11 @@ export default {
         if (!order) return;
         const helpers = (await sql("SELECT p.user,p.schedule FROM profiles p WHERE p.available=1 AND p.user<>? AND p.city=? AND p.category=? AND (? IS NULL OR p.user=?) AND NOT EXISTS(SELECT 1 FROM offers f WHERE f.order_id=? AND f.helper=p.user AND f.declined_at IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM orders o WHERE o.cancelled=0 AND (o.provider=p.user OR (o.candidate=p.user AND o.candidate_until>?)) AND o.start<? AND o.end>?)",
           order.customer,order.city,order.category,order.target,order.target,id,now,order.end,order.start).all()).results;
-        const ops = helpers.filter(p=>covers(JSON.parse(p.schedule),order.start,order.end)).map(p=>sql(
+        const eligible=helpers.filter(p=>covers(JSON.parse(p.schedule),order.start,order.end));
+        const ops = eligible.map(p=>sql(
           "INSERT INTO offers(order_id,helper) VALUES(?,?) ON CONFLICT(order_id,helper) DO UPDATE SET seen=NULL WHERE declined_at IS NULL",id,p.user));
         if (ops.length) await env.DB.batch(ops);
-        if (env.queuePush && ops.length) env.queuePush(notifyOffers(sql,id,url.origin));
+        if (env.queuePush && ops.length) env.queuePush(notifyOffers(sql,id,url.origin,eligible.map(p=>p.user)));
       }
       if (["/api/orders","/api/inbox","/api/claim","/api/offers/decision","/api/offers/decline","/api/offers/reopen","/api/search"].includes(path)) {
         const expired = (await sql("SELECT id,candidate FROM orders WHERE candidate IS NOT NULL AND candidate_until<=? AND provider IS NULL AND cancelled=0",now).all()).results;
@@ -704,8 +705,8 @@ export default {
         const canReceive = await offerAvailability();
         if (!p || !canReceive(order))
           return json({ error: "helper_unavailable" }, 409);
-        const guard = " WHERE cancelled=0 AND id=? AND provider IS NULL AND candidate IS NULL AND start>? AND NOT EXISTS(SELECT 1 FROM offers f WHERE f.order_id=orders.id AND f.helper=? AND f.declined_at IS NOT NULL) AND EXISTS(SELECT 1 FROM profiles WHERE user=? AND available=1 AND schedule=? AND category=? AND city=?)";
-        const args = [b.id,now,user.id,user.id,p.schedule,order.category,order.city];
+        const guard = " WHERE cancelled=0 AND id=? AND provider IS NULL AND candidate IS NULL AND target IS ? AND start>? AND NOT EXISTS(SELECT 1 FROM offers f WHERE f.order_id=orders.id AND f.helper=? AND f.declined_at IS NOT NULL) AND EXISTS(SELECT 1 FROM profiles WHERE user=? AND available=1 AND schedule=? AND category=? AND city=?)";
+        const args = [b.id,order.target,now,user.id,user.id,p.schedule,order.category,order.city];
         await sql("INSERT OR IGNORE INTO offers(order_id,helper) VALUES(?,?)",b.id,user.id).run();
         const direct = order.target === user.id;
         const r = direct
@@ -729,7 +730,9 @@ export default {
         const order = await sql("SELECT * FROM orders WHERE id=? AND customer=? AND cancelled=0 AND provider IS NULL AND candidate=? AND candidate_until>? AND start>?",b.id,user.id,b.candidate,now,now).first();
         if (!order) return json({},409);
         if (b.decision==="approve") {
-          const r = await sql("UPDATE orders SET provider=candidate,candidate=NULL,candidate_until=NULL WHERE id=? AND customer=? AND cancelled=0 AND provider IS NULL AND candidate=? AND candidate_until>? AND NOT EXISTS(SELECT 1 FROM offers f WHERE f.order_id=orders.id AND f.helper=orders.candidate AND f.declined_at IS NOT NULL)",b.id,user.id,b.candidate,now).run();
+          const profile=await sql("SELECT schedule FROM profiles WHERE user=? AND available=1 AND city=? AND category=?",b.candidate,order.city,order.category).first();
+          if(!profile || !covers(JSON.parse(profile.schedule),order.start,order.end)) return json({error:"helper_unavailable"},409);
+          const r = await sql("UPDATE orders SET provider=candidate,candidate=NULL,candidate_until=NULL WHERE id=? AND customer=? AND cancelled=0 AND provider IS NULL AND candidate=? AND candidate_until>? AND EXISTS(SELECT 1 FROM profiles p WHERE p.user=orders.candidate AND p.available=1 AND p.city=orders.city AND p.category=orders.category AND p.schedule=?) AND NOT EXISTS(SELECT 1 FROM offers f WHERE f.order_id=orders.id AND f.helper=orders.candidate AND f.declined_at IS NOT NULL)",b.id,user.id,b.candidate,now,profile.schedule).run();
           if (r.meta.changes && env.queuePush) env.queuePush(notifyUser(sql,b.candidate,url.origin));
           return json({},r.meta.changes?200:409);
         }
