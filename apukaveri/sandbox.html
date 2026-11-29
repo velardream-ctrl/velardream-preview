@@ -517,5 +517,50 @@ html[data-theme=dark] .pilot-policy-note{background:#243c49;border-color:#476777
 @media(min-width:760px){.helper-dashboard{grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr)}}
 @media(max-width:350px){.volunteer-card{padding:12px;gap:10px}.volunteer-card>.volunteer-icon{width:62px}.helper-dashboard .helper-cv{padding:11px}.helper-steps button small{font-size:.69rem}}
 
+
+/* Custom service catalogue; actual buttons with accessible names, not an OS select popup. */
+.order-catalogue{margin:16px 0;min-width:0;scroll-margin-top:12px}
+.order-catalogue h3{margin:0 0 10px;font-size:1.08rem}
+.catalogue-mode{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:14px}
+.catalogue-mode button{min-height:48px;border-radius:12px;background:#f1f5f2;color:#294735;border:1px solid #b7c7bc;white-space:normal;overflow-wrap:anywhere;font-size:.9rem;font-weight:650}
+.catalogue-mode button[aria-pressed=true]{background:#205942;color:#fff;border-color:#205942}
+.catalogue-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:10px 0;color:#52685b;font-size:.9rem}
+.catalogue-toolbar>div{display:flex;gap:6px;flex-shrink:0}
+.catalogue-toolbar button{display:grid;place-items:center;width:46px;height:46px;padding:8px;border-radius:10px;background:#f1f5f2;color:#294735;border-color:#b7c7bc}
+.catalogue-toolbar button[aria-pressed=true]{background:#205942;color:white;border-color:#205942}
+.catalogue-toolbar svg{width:22px;height:22px}
+.catalogue-choices{display:grid;gap:8px;min-width:0}
+.catalogue-choices.tiles{grid-template-columns:repeat(4,minmax(0,1fr))}
+.catalogue-choice{min-width:0;width:100%;display:grid;gap:8px;align-items:start;text-align:left;border:1px solid #cad9ce;background:#f5f8f5;color:#254332;border-radius:13px;padding:12px;white-space:normal;overflow-wrap:anywhere}
+.catalogue-choices.tiles .catalogue-choice{grid-column:span 2;grid-template-columns:minmax(0,1fr) 24px;grid-template-rows:auto 1fr;min-height:125px}
+.catalogue-choices.tiles .catalogue-choice:last-child:nth-child(odd):not(.catalogue-volunteer),.catalogue-choices.tiles .catalogue-choice:nth-last-child(2):nth-child(odd):has(+.catalogue-volunteer){grid-column:2 / 4}
+.catalogue-choices.tiles .catalogue-volunteer{grid-column:1 / -1;grid-template-columns:64px minmax(0,1fr) 24px;grid-template-rows:auto;min-height:100px;align-items:center;background:#e8f5e9}
+.catalogue-icon{font-size:2rem;line-height:1.2;display:flex;align-items:center;min-width:0}
+.catalogue-icon .volunteer-icon{width:42px;height:42px}
+.catalogue-volunteer .catalogue-icon .volunteer-icon{width:62px;height:62px}
+.catalogue-name{font-size:.91rem;font-weight:650;line-height:1.35;min-width:0}
+.catalogue-name small{display:block;font-size:.72rem;font-weight:400;margin-top:5px;opacity:.85}
+.catalogue-check{display:grid;place-items:center;border:1px solid #8aab95;border-radius:50%;width:24px;height:24px;font-weight:700}
+.catalogue-choices.tiles .catalogue-choice:not(.catalogue-volunteer) .catalogue-name{grid-column:1/-1;grid-row:2}
+.catalogue-choices.tiles .catalogue-choice:not(.catalogue-volunteer) .catalogue-check{grid-column:2;grid-row:1}
+.catalogue-choices.list{grid-template-columns:minmax(0,1fr);gap:4px}
+.catalogue-choices.list .catalogue-choice{grid-template-columns:36px minmax(0,1fr) 24px;align-items:center;min-height:62px}
+.catalogue-choices.list .catalogue-icon{font-size:1.35rem}
+.catalogue-choices.list .volunteer-icon{width:34px;height:34px}
+.catalogue-choice[aria-pressed=true]{background:#e1f1e6;border-color:#26824d;box-shadow:inset 0 0 0 1px #26824d}
+.catalogue-choice[aria-pressed=true] .catalogue-check{background:#26824d;color:white;border-color:#26824d}
+.catalogue-choice:disabled{opacity:.68;cursor:not-allowed}
+.catalogue-choice:focus-visible,.catalogue-toolbar button:focus-visible,.catalogue-mode button:focus-visible{outline:3px solid #bf7620;outline-offset:2px}
+#catalogueSelected{font-size:.85rem;min-height:1.4em;color:#52685b}
+#createOrderFields label[hidden],#volunteerPriceNote[hidden]{display:none!important}
+html[data-theme=dark] .catalogue-mode button,html[data-theme=dark] .catalogue-toolbar button{background:#252d28;color:#c0d9c7;border-color:#405448}
+html[data-theme=dark] .catalogue-mode button[aria-pressed=true],html[data-theme=dark] .catalogue-toolbar button[aria-pressed=true]{background:#205942;color:#fff;border-color:#8bcda5}
+html[data-theme=dark] .catalogue-toolbar,html[data-theme=dark] #catalogueSelected{color:#b3c2b7}
+html[data-theme=dark] .catalogue-choice{background:#252f29;color:#f0f4f1;border-color:#405448}
+html[data-theme=dark] .catalogue-choice.catalogue-volunteer{background:#1e3b2b;border-color:#487b5c}
+html[data-theme=dark] .catalogue-choice[aria-pressed=true]{background:#284c36;border-color:#86d4a1;box-shadow:inset 0 0 0 1px #86d4a1}
+@media(max-width:350px){.catalogue-choice{padding:9px}.catalogue-name{font-size:.84rem}.catalogue-mode button{font-size:.82rem}.catalogue-choices.tiles .catalogue-volunteer{grid-template-columns:48px minmax(0,1fr) 22px}.catalogue-volunteer .catalogue-icon .volunteer-icon{width:46px;height:46px}}
+@media(forced-colors:active){.catalogue-choice[aria-pressed=true],.catalogue-mode button[aria-pressed=true],.catalogue-toolbar button[aria-pressed=true]{outline:2px solid Highlight}}
+
 </style>
 <header><div class="brand-menu-wrap"><button type="button" id="brandMenuButton" class="brand-link" aria-expanded="false" aria-controls="brandMenu" disabled><img src="logo.svg" alt="" width="54" height="54"><span class="brand-title-stack"><span>Apukaveri</span><span class="role-line"><span id="currentRole" class="current-role" hidden></span><span id="offlineIndicator" class="offline-indicator" role="status" hidden></span></span></span><svg class="brand-chevron" aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m4 6 4 4 4-4"/></svg></button><nav id="brandMenu" class="brand-menu" hidden></nav></div><div class="header-settings"><div class="compact-setting"><button type="button" id="themeButton" class="header-icon-button" aria-controls="themeMenu" aria-expanded="false" aria-label="Ulkoasu"><svg class="theme-icon theme-auto" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v2M3 12h2M5.6 5.6 7 7M5.6 18.4 7 17M12 19v2M12 7a5 5 0 0 0 0 10"/><path d="M15 3a9 9 0 1 0 6 14A8 8 0 0 1 15 3Z"/></svg><svg class="theme-icon theme-light" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M19 5l-1.5 1.5m-11 11L5 19"/></svg><svg class="theme-icon theme-dark" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 14.2A9 9 0 0 1 9.8 3.2a9 9 0 1 0 11 11Z"/></svg></button><div id="themeMenu" class="compact-menu" hidden></div></div><div class="compact-setting"><button type="button" id="languageButton" class="header-icon-button language-code" aria-controls="languageMenu" aria-expanded="false" aria-label="Kieli">FI</button><div id="languageMenu" class="compact-menu" hidden></div></div><select id="themeMode" hidden aria-hidden="true" tabindex="-1"><option value="auto">Automaattinen</option><option value="light">Vaalea</option><option value="dark">Tumma</option></select><select id="lang" hidden aria-hidden="true" tabindex="-1"><option value="fi">Suomi</option><option value="en">English</option><option value="ru">Русский</option></select></div></header><main id="app"></main><output id="status" hidden></output><div id="toastArea"></div><script type="module" src="sandbox.mjs"></script></html>
