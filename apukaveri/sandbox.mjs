@@ -504,6 +504,10 @@ function observeOrders(rows){
     let key=null,icon="✓";
     if(r.can_claim&&!previous?.can_claim){key="newOrder";icon=cat?.icon||"🔔";}
     else if(previous){
+      if(r.dispute_status&&r.dispute_status!==previous.dispute_status){
+        toast({icon:"⚖",title:(r.dispute_status==="open"?{ru:"Спор открыт",fi:"Riita avattu",en:"Dispute opened"}:{ru:"Спор рассмотрен",fi:"Riita ratkaistu",en:"Dispute resolved"})[locale],body:"#"+r.id,dest:"chat",orderId:r.id});
+        continue;
+      }
       if(r.cancelled&&!previous.cancelled){key="cancel";icon="×";}
       else if(r.provider&&!previous.provider)key="accepted";
       else if(r.candidate&&!previous.candidate&&r.customer===me.id){key="candidate";icon="🤝";}
@@ -527,7 +531,7 @@ function observeChats(rows){
     const id=r.last_id??r.last_at??0;
     if(!id||id<=(old.get(r.chat_key??r.id)||0)||r.last_sender===me.id||!r.unread)continue;
     const w=toastWords(),kind=r.last_kind;
-    toast({icon:"💬",title:kind==="text"?w.message+" "+r.alias:kind==="proposal"?w.proposal:w.decision,body:kind==="text"?String(r.last_body||"").slice(0,180):r.alias+" · #"+r.id,dest:"chat",orderId:r.id,helper:r.helper});
+    toast({icon:"💬",title:r.last_admin?({ru:"Администрация Apukaveri",fi:"Apukaverin ylläpito",en:"Apukaveri administration"}[locale]):kind==="text"?w.message+" "+r.alias:kind==="proposal"?w.proposal:w.decision,body:kind==="text"?String(r.last_body||"").slice(0,180):r.alias+" · #"+r.id,dest:"chat",orderId:r.id,helper:r.helper});
   }
 }
 function walletPanel() {
@@ -1044,7 +1048,7 @@ async function orders(onlyIfChanged=false) {
   for (const row of rows) {
     const li = document.createElement("li");
     const buyer = row.customer === me.id;
-    const disputed = row.confirmations.some(c => c.answer === "dispute");
+    const disputed = row.dispute_status==="open"||(!row.dispute_status&&row.confirmations.some(c => c.answer === "dispute"));
     const completed = !disputed &&
       row.confirmations.some(c => c.actor === row.customer && c.topic === "completion" && c.answer === "yes");
     const completion = completionCopy[locale];
@@ -1053,7 +1057,8 @@ async function orders(onlyIfChanged=false) {
     const pendingCandidate = !row.provider && !!row.candidate && !row.cancelled;
     const expired = !row.provider && row.start <= Date.now();
     const unpaid = row.provider && row.model==="online" && row.labour+row.reimbursement>0 && !row.wallet_paid && row.card_status!=="reserved" && row.card_status!=="captured";
-    const status = row.cancelled ? t(63) : disputed ? completion[4] : completed ? completion[3] :
+    const disputeStatus={ru:"Спор рассмотрен",fi:"Riita ratkaistu",en:"Dispute resolved"}[locale];
+    const status = disputed ? completion[4] : row.dispute_total!=null ? disputeStatus : row.cancelled ? t(63) : completed ? completion[3] :
       expired ? repeatCopy[locale][5] : pendingCandidate ? consent[buyer?"review":"held"] :
       row.provider ? consent[unpaid?"payment":"ready"] : buyer ? consent[row.target_declined?"declined":row.target?"waiting":"search"] : consent.new;
     li.className="order-card";
@@ -1122,6 +1127,7 @@ async function orders(onlyIfChanged=false) {
     detail.append(summary,breakdown);
     amounts.append(moneyLabel,total);
     li.append(amounts);
+    if(row.dispute_total!=null){const result=document.createElement("p");result.textContent=({ru:"Решение по спору: возврат / выплата",fi:"Riidan ratkaisu: palautus / maksu",en:"Dispute decision: refund / payout"}[locale])+" · "+amount(row.dispute_refund)+" / "+amount(row.dispute_earning);li.append(result);}
     const action = (label,data,secondary=false) => {
       const b=document.createElement("button"); b.type="button"; b.textContent=label;
       Object.assign(b.dataset,data); if(secondary)b.className="secondary-action"; return b;
@@ -1226,11 +1232,11 @@ async function orders(onlyIfChanged=false) {
       for (const k of [
         ...(buyer && !alreadyAnswered && !disputed && (!needsPayment || row.wallet_paid ||
           row.card_status === "reserved") ? [42] : []),
-        ...(["cash", "split"].includes(row.model) ? [43] : []),
-        ...(!completed && !alreadyAnswered && !disputed && row.card_status !== "captured" ? [44] : []),
+        ...(!disputed&&["cash", "split"].includes(row.model) ? [43] : []),
+        ...(!row.dispute_status ? [44] : []),
       ]) {
         const btn = document.createElement("button");
-        btn.textContent = k === 42 ? card[8] : k === 44 ? card[9] : t(k);
+        btn.textContent = k === 42 ? card[8] : k === 44 ? ({ru:"Открыть спор",fi:"Avaa riita",en:"Open dispute"}[locale]) : t(k);
         btn.dataset.confirm = row.id;
         btn.dataset.key = k;
         li.append(btn);
@@ -1244,7 +1250,7 @@ async function orders(onlyIfChanged=false) {
       const chatActions=document.createElement("div");chatActions.className="decision-actions order-management";
       const labels=chatUI.labels();
       chatActions.append(action("💬 "+labels.open,{chatOrder:row.id}));
-      if(!row.cancelled&&!row.confirmations.length&&row.start>Date.now()){
+      if(!row.cancelled&&!disputed&&!row.confirmations.length&&row.start>Date.now()){
         chatActions.append(action(labels.move,{chatOrder:row.id,chatKind:"move"}),action(labels.cancel,{chatOrder:row.id,chatKind:"cancel"},true));
       }
       li.append(chatActions);
@@ -1409,6 +1415,7 @@ el("app").onclick = async (e) => {
     }
     if (e.target.dataset.confirm) {
       const k = Number(e.target.dataset.key);
+      if(k===44){navigateScreen("chat");await chatUI.openOrder(Number(e.target.dataset.confirm),"dispute");return;}
       await api("confirm", {
         id: Number(e.target.dataset.confirm),
         topic: k === 43 ? "cash" : "completion",
