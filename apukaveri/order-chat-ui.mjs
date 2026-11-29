@@ -19,8 +19,12 @@ export function createOrderChat({api,getLocale,getUser,getCategories,resolveHels
   const fmt=ms=>new Intl.DateTimeFormat(lang(),{timeZone:"Europe/Helsinki",dateStyle:"medium",timeStyle:"short"}).format(ms);
   const category=id=>{const c=getCategories().find(c=>c.id===id);return c?(c.icon||"🤝")+" "+c[lang()]:"";};
   const showError=err=>{const message=({hold_too_short:t("hold"),customer_occupied:t("conflict"),helper_unavailable:t("unavailable"),invalid_time:t("invalid"),order_locked:t("locked")})[err.code]||t("error");onNotice?.(message,true);};
+  const composerDrafts=new Map();let draftAccount=null;
+  const hasDraft=()=>[...composerDrafts.values()].some(v=>v.trim())||!!host?.querySelector(".chat-proposal-form > *");
+  const discardDrafts=()=>{composerDrafts.clear();host?.querySelector(".chat-proposal-form")?.replaceChildren();};
   const reset=()=>{generation++;active=null;thread=null;older=[];snapshot="";lastVisible=0;busy=false;};
   function mount(element){
+    const account=getUser()?.id??null;if(account!==draftAccount){composerDrafts.clear();draftAccount=account;}
     reset();list=[];host=element;visible=false;
     if(!host)return;
     host.replaceChildren();
@@ -56,7 +60,7 @@ export function createOrderChat({api,getLocale,getUser,getCategories,resolveHels
       if(!visible||host.querySelector(".chat-panel").hidden||document.hidden)return;
       const next=await api(threadPath(id));
       if(current!==generation||id!==active||root!==host||!visible||document.hidden)return;
-      if(next.promoted){await openOrder(next.id);return;}
+      if(next.promoted){const saved=composerDrafts.get(id);if(saved&&!composerDrafts.has(next.id))composerDrafts.set(next.id,saved);composerDrafts.delete(id);await openOrder(next.id);return;}
       thread=next;
       const key=JSON.stringify(next);
       if(key!==snapshot){
@@ -150,8 +154,9 @@ export function createOrderChat({api,getLocale,getUser,getCategories,resolveHels
     const composer=shell.querySelector(".chat-compose");
     if(thread.can_write&&!composer.querySelector("textarea")){
       composer.replaceChildren();const input=node("textarea","");input.maxLength=2000;input.rows=2;input.placeholder=t("placeholder");input.setAttribute("aria-label",t("placeholder"));
-      composer.append(input,btn(t("send"),async b=>{const text=input.value.trim();if(!text)return;b.disabled=true;await mutate("chat/send",{text},()=>{input.value="";});b.disabled=false;}));
-    }else if(!thread.can_write){composer.replaceChildren(node("p","chat-muted",t(thread.preliminary?"preClosed":"readOnly")));}
+      const draftKey=active;input.value=composerDrafts.get(draftKey)||"";input.addEventListener("input",()=>{if(input.value.trim())composerDrafts.set(draftKey,input.value);else composerDrafts.delete(draftKey);});
+      composer.append(input,btn(t("send"),async b=>{const text=input.value.trim(),sent=input.value;if(!text)return;b.disabled=true;const ok=await mutate("chat/send",{text},()=>{if(input.value===sent){input.value="";composerDrafts.delete(draftKey);}});if(ok&&composerDrafts.get(draftKey)===sent)composerDrafts.delete(draftKey);b.disabled=false;}));
+    }else if(!thread.can_write){composer.replaceChildren(node("p","chat-muted",t(thread.preliminary?"preClosed":"readOnly")));const saved=composerDrafts.get(active);if(saved){const key=active,notice={ru:"Неотправленный черновик (чат закрыт)",fi:"Lähettämätön luonnos (keskustelu suljettu)",en:"Unsent draft (conversation closed)"}[lang()];const text=node("textarea","");text.value=saved;text.readOnly=true;text.setAttribute("aria-label",notice);composer.append(node("p","chat-muted",notice),text,btn({ru:"Удалить черновик",fi:"Poista luonnos",en:"Discard draft"}[lang()],()=>{composerDrafts.delete(key);renderThread();},"secondary-action"));}}
   }
   async function mutate(path,body,after){
     if(busy||!active)return;
@@ -237,5 +242,5 @@ export function createOrderChat({api,getLocale,getUser,getCategories,resolveHels
     }),btn(t("close"),()=>root.replaceChildren(),"secondary-action"));
     form.append(actions);root.append(form);
   }
-  return {mount,refresh,openOrder,openCenter,showScreen,hideScreen,labels:()=>copy[lang()]||copy.fi};
+  return {mount,refresh,openOrder,openCenter,showScreen,hideScreen,hasDraft,discardDrafts,labels:()=>copy[lang()]||copy.fi};
 }

@@ -425,16 +425,40 @@ function makeReleasePanel(){
   panel.append(toastNode("h2","",""),toastNode("p","update-version",""),button);
   return panel;
 }
+const draftWarning={
+ ru:"Есть несохранённые изменения или неотправленные сообщения. Сохраните их перед обновлением. Продолжить и отказаться от черновиков?",
+ fi:"Tallentamattomia muutoksia tai lähettämättömiä viestejä. Tallenna ne ennen päivitystä. Jatketaanko ja hylätäänkö luonnokset?",
+ en:"There are unsaved changes or unsent messages. Save them before updating. Continue and discard drafts?"
+};
+let formBaselines={},allowReleaseNavigation=false;
+function formFingerprint(key){
+ const id={order:"createOrderFields",personal:"personalFields",services:"helperSettings"}[key],root=el(id);
+ if(!root)return null;
+ const fields=[...root.querySelectorAll("input,select,textarea")].filter(n=>n.type!=="file"&&n.type!=="password"&&(key!=="services"||!["day","date","begin","end"].includes(n.id)));
+ const values=fields.map(n=>[n.id||n.name||"",n.type==="checkbox"?n.checked:n.value]);
+ if(key==="services")values.push([...selectedSpecialties].sort(),draft);
+ return JSON.stringify(values);
+}
+function markFormSaved(key){formBaselines[key]=formFingerprint(key);}
+function unsavedForms(){
+ if(!me)return false;
+ return Object.keys(formBaselines).some(key=>formBaselines[key]!==formFingerprint(key))||
+ !!document.querySelector(".order-time-editor:not([hidden])")||
+ !!document.querySelector("#orders select[id^='stars-'] option:checked:not([value=''])")||
+ chatUI.hasDraft();
+}
+function permitDraftDiscard(){return !unsavedForms()||window.confirm(draftWarning[locale]||draftWarning.fi);}
+window.addEventListener("beforeunload",event=>{if(!allowReleaseNavigation&&(pendingWrites||unsavedForms())){event.preventDefault();event.returnValue="";}});
 function applyRelease(){
   const w=releaseWords();
   if(offlineMode||navigator.onLine===false){noticeToast(offlineWords().blocked,{error:true});return;}
   if(!availableRelease)return;
   if(pendingWrites>0){noticeToast(w.busy,{error:true});return;}
   // Reload only after consent: the authenticated cookie is untouched.
-  if(!window.confirm(w.confirm))return;
+  if(!permitDraftDiscard()||!window.confirm(w.confirm))return;
   const target=new URL(location.href);
   target.searchParams.set("v",availableRelease);
-  location.replace(target.href);
+  formBaselines={};chatUI.discardDrafts();allowReleaseNavigation=true;location.replace(target.href);
 }
 async function checkRelease(manual=false){
   if(document.hidden&&!manual)return;
@@ -980,6 +1004,7 @@ function render() {
     el("orderMunicipalityLabel").textContent = orderMunicipality;
     el("available").checked = !!me.available;
     organizeScreens();
+    formBaselines={};for(const key of ["order","personal","services"])markFormSaved(key);
     chatUI.refresh();
   }
 }
@@ -1087,12 +1112,12 @@ function tickOrderDeadlines(){
  for(const item of document.querySelectorAll("[data-order-deadline]")){
   const seconds=Math.max(0,Math.ceil((Number(item.dataset.orderDeadline)-now)/1000));
   const time=[Math.floor(seconds/3600),Math.floor(seconds%3600/60),seconds%60].map(x=>String(x).padStart(2,"0")).join(":");
-  item.querySelector("strong").textContent=seconds?time:orderWords[locale].unavailable;
+  item.querySelector("strong").textContent=seconds?time:item.dataset.reservation==="1"?({ru:"Временный резерв истёк",fi:"Varausaika päättyi",en:"Temporary reservation expired"}[locale]):orderWords[locale].unavailable;
   item.dataset.urgency=seconds===0?"expired":seconds<=300?"soon":"normal";
-  if(seconds===0&&!item.dataset.elapsed){item.dataset.elapsed="1";const card=item.closest(".order-card");for(const b of card.querySelectorAll("[data-claim],[data-decision],[data-chat-helper]"))b.disabled=true;elapsed=true;}
+  if(seconds===0&&!item.dataset.elapsed){item.dataset.elapsed="1";const card=item.closest(".order-card");for(const b of card.querySelectorAll("[data-claim],[data-decision],[data-chat-helper],[data-choose-helper],[data-reopen],[data-decline]"))b.disabled=true;elapsed=true;}
  }
  if(elapsed)deadlinePending=true;
- if(deadlinePending&&!deadlineRefresh&&me&&!offlineMode&&!pendingWrites&&!document.querySelector(".order-time-editor:not([hidden])")){
+ if(deadlinePending&&!deadlineRefresh&&me&&!offlineMode&&!pendingWrites&&!document.querySelector(".order-time-editor:not([hidden])")&&![...document.querySelectorAll("#orders select[id^=stars-]")].some(s=>s.value)){
   deadlinePending=false;deadlineRefresh=true;orders().catch(()=>{deadlinePending=true;}).finally(()=>{deadlineRefresh=false;});
  }
 }
@@ -1106,6 +1131,8 @@ async function orders(onlyIfChanged=false) {
   if(offlineMode&&onlyIfChanged)return;
   await Promise.allSettled([refreshUnread(), refreshWallet()]);
   if (!ul.isConnected || request!==orderRequest) return;
+  // Live refresh may never replace an open date editor or a selected unsent rating.
+  if(onlyIfChanged&&(ul.querySelector(".order-time-editor:not([hidden])")||[...ul.querySelectorAll("select[id^=stars-]")].some(s=>s.value))){deadlinePending=true;return;}
   observeOrders(rows);
   const snapshot=JSON.stringify(rows);
   if(onlyIfChanged && snapshot===orderSnapshot&&!deadlineRefresh)return;
@@ -1171,7 +1198,7 @@ async function orders(onlyIfChanged=false) {
     }
     li.append(meta);
     if(!row.provider&&!row.cancelled&&!expired){
-      const timer=document.createElement("div");timer.className="order-deadline";timer.dataset.orderDeadline=String(Math.min(row.start,row.candidate_until||row.start));const label=document.createElement("span");label.textContent=words[pendingCandidate?"reserve":"expiry"];timer.append(label,document.createElement("strong"));li.append(timer);
+      const timer=document.createElement("div");timer.className="order-deadline";timer.dataset.orderDeadline=String(Math.min(row.start,row.candidate_until||row.start));timer.dataset.reservation=String(Number(!!row.candidate&&row.candidate_until<row.start));const label=document.createElement("span");label.textContent=words[pendingCandidate?"reserve":"expiry"];timer.append(label,document.createElement("strong"));li.append(timer);
     }
     const amount = (cents) =>
       new Intl.NumberFormat(locale, {
@@ -1357,7 +1384,7 @@ async function orders(onlyIfChanged=false) {
       if(row.can_edit||row.can_repeat)li.append(orderTimeEditor(row));
     }
     li.append(detail);
-    const group=disputed?"disputes":row.cancelled||completed||expired||row.dispute_total!=null?"history":row.provider?"active":openOffer?"incoming":"pending";
+    const group=disputed?"disputes":row.cancelled||completed||expired||row.dispute_total!=null||row.dispute_status==="resolved"?"history":row.provider?"active":openOffer?"incoming":"pending";
     (sections[group]||sections.pending).append(li);
   }
   for(const [key,list] of Object.entries(sections)){const tab=tabs.querySelector('[data-order-tab="'+key+'"]');if(list.children.length)tab.textContent=words[key]+" · "+list.children.length;}
@@ -1389,6 +1416,7 @@ async function refresh() {
 }
 el("lang").onchange = async (e) => {
   if(offlineMode&&me){el("lang").value=locale;noticeToast(offlineWords().blocked,{error:true});return;}
+  if(!permitDraftDiscard()){el("lang").value=locale;return;}
   locale = e.target.value;
   localStorage.setItem(key, locale);
   el("status").textContent = "";
@@ -1415,7 +1443,7 @@ el("app").onclick = async (e) => {
       target.disabled=true;
       try{
         await api("profile/personal",{alias:alias.value.trim(),city:city.value,languages:readLanguageChoices(el("spokenLanguages"))});
-        me=await api("me");alias.value=me.alias;showSavedServices();
+        me=await api("me");alias.value=me.alias;showSavedServices();markFormSaved("personal");
         noticeToast(personalCopy[locale].saved,{dest:"profile"});await orders();
       }catch(error){noticeToast(personalCopy[locale].error,{error:true});}
       finally{target.disabled=false;}
@@ -1453,7 +1481,7 @@ el("app").onclick = async (e) => {
     if(e.target.dataset.editTime || e.target.dataset.closeTime){
       const panel=e.target.closest(".order-card").querySelector(".order-time-editor");
       panel.hidden=!!e.target.dataset.closeTime;
-      if(!panel.hidden)panel.querySelector("input").focus();
+      if(!panel.hidden)panel.querySelector("input").focus();else requestLiveSync();
       return;
     }
     if(e.target.dataset.saveTime){
@@ -1590,7 +1618,7 @@ el("app").onclick = async (e) => {
           schedule: draft,
         });
         me=await api("me");
-        showSavedServices();
+        showSavedServices();markFormSaved("services");
         noticeToast(servicesCopy[locale].saved,{dest:"profile"});
         await orders();
       } catch(error) {noticeToast(servicesCopy[locale].error,{error:true});}
@@ -1684,7 +1712,7 @@ el("app").onclick = async (e) => {
           navigateScreen("orders");
           repeatTarget = null;
           el("repeatOrder").hidden = true;
-          el("matches").replaceChildren();
+          el("matches").replaceChildren();markFormSaved("order");
         } catch (error) {
           if (error.code === "customer_occupied") {
             const message = error.message + (error.orderId ? " (#" + error.orderId + ")" : "");
@@ -1717,6 +1745,7 @@ el("app").onclick = async (e) => {
       e.target.textContent = t(enabled ? 36 : 35);
     }
     if (i === 21) {
+      if(!permitDraftDiscard())return;
       await api("logout", {});
       pushEnabled=false;pushAccount=null;lastPushSync=0;
       clearOfflineSnapshot();
