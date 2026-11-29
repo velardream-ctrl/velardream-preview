@@ -156,9 +156,9 @@ async function api(name, data) {
     if (detail?.error === "test_wallet_insufficient") throw Error(walletCopy[locale][7]);
     if (detail?.error === "test_payment_required") throw Error(walletCopy[locale][8]);
     if (detail?.error === "customer_occupied") throw Object.assign(Error({
-      fi: "Sinulla on jo tilaus samalle tai osittain päällekkäiselle ajalle. Valitse toinen aika.",
-      ru: "У вас уже есть заявка на это или пересекающееся время. Выберите другое время.",
-      en: "You already have an order at this or an overlapping time. Choose another time.",
+      fi: "Sinulla on jo saman palvelun tilaus tai tilaus samalle auttajalle päällekkäiseen aikaan. Valitse toinen aika, tai eri palvelu ja eri auttaja.",
+      ru: "У вас уже есть заявка на эту услугу или к этому исполнителю на пересекающееся время. Выберите другое время либо другую услугу и другого исполнителя.",
+      en: "You already have an order for this service or this helper at an overlapping time. Choose another time, or a different service and helper.",
     }[locale]), { code: detail.error, orderId: detail.order_id });
     if (detail?.error === "helper_unavailable") throw Object.assign(Error({
       fi: "Tekijä ei ole vapaa koko valituksi ajaksi.",
@@ -210,9 +210,9 @@ const offerCopy = {
   ru: ["Свободный заказ — можно принять", "Заказ недоступен", "Принять заказ нельзя: проверьте рабочий график, другие бронирования или время начала.", "Принять заказ", "Заказ принят", "Не удалось принять заказ: возможно, его уже приняли или это время занято.", "Вы получите"],
 };
 const conflictCopy = {
-  fi: {started:"Tilauksen alkamisaika on jo ohitettu.", booked:"Sinulla on jo toinen varaus tälle ajalle.", schedule:"Tilaus ei sovi työaikaasi.", customer_occupied:"Asiakkaalla on jo toinen tilaus tälle ajalle. Valitse toinen tilaus."},
-  en: {started:"The start time has passed.", booked:"You already have a booking at this time.", schedule:"This order is outside your working hours.", customer_occupied:"The customer already has another order at this time. Choose another order."},
-  ru: {started:"Время начала заказа уже прошло.", booked:"У вас уже есть другой заказ на это время.", schedule:"Заказ не соответствует вашему рабочему графику.", customer_occupied:"У заказчика уже есть другой принятый заказ на это время."},
+  fi: {started:"Tilauksen alkamisaika on jo ohitettu.", booked:"Sinulla on jo toinen varaus tälle ajalle.", schedule:"Tilaus ei sovi työaikaasi.", customer_occupied:"Asiakkaalla on jo sama palvelu varattuna tälle ajalle tai toinen tilaus samalle auttajalle."},
+  en: {started:"The start time has passed.", booked:"You already have a booking at this time.", schedule:"This order is outside your working hours.", customer_occupied:"The customer already has this service or another order with the same helper at this time."},
+  ru: {started:"Время начала заказа уже прошло.", booked:"У вас уже есть другой заказ на это время.", schedule:"Заказ не соответствует вашему рабочему графику.", customer_occupied:"У заказчика уже есть принятый заказ на эту услугу или другой заказ у того же исполнителя на это время."},
 };
 const walletKinds = ["topup", "payment", "earning", "refund", "withdrawal"];
 function walletPanel() {
