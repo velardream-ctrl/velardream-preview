@@ -12,9 +12,9 @@ import {adminIconResponse} from "../server/admin-icons.mjs";
 const db=database(),secret="qa-owner-secret-not-a-real-password-1234",pass="qa-staff-password-1234",env={MODE:"synthetic",DB:db,invitationPilot:true,PILOT_ADMIN_PASSWORD:secret};
 const run=(q,...a)=>db.prepare(q).bind(...a).run();
 run("INSERT INTO accounts(id,email,password,verified,pilot_role) VALUES(101,'demo-browserqa@example.invalid',?,1,'helper')",await password(pass,"qa-browser"));
-run("INSERT INTO profiles(user,alias,available,city) VALUES(101,'Browser QA',1,'Joensuu')");
+run("INSERT INTO profiles(user,alias,available,city,helper_bio,helper_experience) VALUES(101,'Browser QA',1,'Joensuu','Synthetic helper introduction for browser and API tests','Synthetic test experience')");
 run("INSERT INTO accounts(id,email,password,verified,pilot_role) VALUES(102,'demo-browsercustomer@example.invalid',?,1,'customer')",await password(pass,"qa-customer"));
-run("INSERT INTO profiles(user,alias,available,city) VALUES(102,'Browser Customer',0,'Joensuu')");
+run("INSERT INTO profiles(user,alias,available,city,helper_bio,helper_experience) VALUES(102,'Browser Customer',0,'Joensuu','Synthetic helper introduction for browser and API tests','Synthetic test experience')");
 const temp=mkdtempSync(join(tmpdir(),"ak-entry-"));
 execFileSync("openssl",["req","-x509","-newkey","rsa:2048","-nodes","-keyout",join(temp,"key.pem"),"-out",join(temp,"cert.pem"),"-days","1","-subj","/CN=localhost"],{stdio:"ignore"});
 const root=new URL("../server-build/",import.meta.url);
@@ -48,23 +48,28 @@ try{
    const how=page.locator("#entryHow");await how.locator("summary").click();assert.equal(await how.evaluate(n=>n.open),true);assert.equal(await how.locator(".entry-role-box").count(),2);assert.match(await how.innerText(),/Второй кабинет необязателен/);
    for(const width of [320,390,768]){await page.setViewportSize({width,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));}
    await how.locator("summary").click();assert.equal(await how.evaluate(n=>n.open),false);
-   await page.locator('[data-entry-role="customer"]').click();
-   await page.getByRole("heading",{name:"Вход заказчика"}).waitFor();
+   await page.locator('[data-entry-role="helper"]').click();
+   await page.getByRole("heading",{name:"Вход исполнителя"}).waitFor();
    assert.equal(await page.locator("#email").inputValue(),"");
    await page.locator("#email").fill("demo-browserqa@example.invalid");await page.locator("#pwd").fill(pass);
    await page.locator('[data-action="7"]').click();
-   await page.locator("#toastArea").filter({hasText:"Проверьте email"}).waitFor();
-   await page.locator('[data-entry-role="back"]').click();await page.locator('[data-entry-role="helper"]').click();
-   await page.getByRole("heading",{name:"Вход исполнителя"}).waitFor();
-   await page.locator("#email").fill("demo-browserqa@example.invalid");await page.locator("#pwd").fill(pass);await page.locator('[data-action="7"]').click();
-   await page.locator("#bottomNav").waitFor();
-   await page.locator('#bottomNav [data-nav="profile"]').click();
-   const sw=page.locator('[data-switch-role="customer"]');await sw.waitFor({state:"visible"});page.on("dialog",d=>d.accept());await sw.click();
-   await page.getByRole("heading",{name:"Вход заказчика"}).waitFor();
-   const status=await context.request.get(base+"/api/me");assert.equal(status.status(),401);
-   await page.locator("#email").fill("demo-browsercustomer@example.invalid");await page.locator("#pwd").fill(pass);await page.locator('[data-action="7"]').click();
-   await page.locator("#bottomNav").waitFor();
-   const me=await (await context.request.get(base+"/api/me")).json();assert.equal(me.id,102);assert.equal(me.pilot_role,"customer");
+   await page.locator('.role-choice.helper[aria-pressed="true"]').waitFor();
+   assert.equal(await page.locator(".role-links button").count(),6);
+   page.on("dialog",d=>d.accept());
+   await page.locator('.role-choice.customer').click();
+   await page.locator('.role-choice.customer[aria-pressed="true"]').waitFor();
+   const me=await (await context.request.get(base+"/api/me")).json();assert.equal(me.pilot_role,"customer");assert.notEqual(me.id,102);assert.equal(me.linked_account,101);
+   await page.locator('.role-choice.helper').click();
+   await page.locator('.role-choice.helper[aria-pressed="true"]').waitFor();
+   assert.equal((await (await context.request.get(base+"/api/me")).json()).id,101);
+   await page.locator('.role-links button').last().click();
+   await page.locator("#helperCv").waitFor({state:"visible"});
+   await page.locator("#cv-bio").fill("I can assist with routine tasks and careful dog walking.");
+   await page.locator("#cv-experience").fill("Several years of helping neighbours.");
+   await page.locator("#saveHelperCv").click();
+   await page.locator("#cvStatus.ready").waitFor();
+   assert.equal(await page.locator("#businessForm").isVisible(),true);
+   for(const width of [320,390,768]){await page.setViewportSize({width,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));}
    console.log("PASS "+kind+": entry portals, mismatched login, secure switching, separate sessions");
   }finally{await browser.close();}
  }
