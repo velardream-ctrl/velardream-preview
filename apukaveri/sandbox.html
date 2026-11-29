@@ -86,5 +86,21 @@ html[data-theme="dark"] .service-tile-content{background:#242b26}
 html[data-theme="dark"] .service-tile input:checked+.service-tile-content{background:#263d2d;border-color:#4cd17d}
 html[data-theme="dark"] #serviceNotice{color:#a1e4b3}
 @media(max-width:350px){.service-fieldset{padding:8px}.service-tile-content{padding:9px}.service-tile-name{font-size:.88rem}}
+
+.order-management{border-top:1px solid #dce6dd;padding-top:12px}
+.order-management button{min-height:56px;width:100%;font-weight:650}
+.order-time-editor{border:1px solid #cad8ce;border-radius:14px;padding:12px;margin:12px 0;background:#f7faf7}
+.order-time-editor[hidden]{display:none}
+.order-time-editor>p{font-size:.9rem;margin:0 0 10px}
+.order-time-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.order-time-fields label{font-size:.9rem;min-width:0}
+.order-time-fields input{width:100%;min-width:0;min-height:46px}
+.order-time-editor input[type=checkbox]{width:20px;height:20px;margin:5px 0}
+.order-time-editor details{font-size:.85rem;margin:8px 0}
+.order-time-editor .edit-notice{color:#a13838;font-weight:600}
+html[data-theme="dark"] .order-management{border-color:#3c4a40}
+html[data-theme="dark"] .order-time-editor{background:#242b26;border-color:#53685a}
+html[data-theme="dark"] .order-time-editor .edit-notice{color:#ff9393}
+@media(max-width:340px){.order-time-fields{grid-template-columns:1fr}}
 </style>
 <header><a class="brand-link" href="/"><img src="logo.svg" alt="" width="54" height="54">Apukaveri</a><div class="header-settings"><select id="themeMode" aria-label="Ulkoasu"><option value="auto">Automaattinen</option><option value="light">Vaalea</option><option value="dark">Tumma</option></select><select id="lang" aria-label="FI / RU / EN"><option value="fi">Suomi</option><option value="en">English</option><option value="ru">Русский</option></select></div></header><main id="app"></main><output id="status" aria-live="polite"></output><script type="module" src="sandbox.mjs"></script></html>
