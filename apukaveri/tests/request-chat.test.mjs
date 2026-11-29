@@ -11,8 +11,9 @@ test("required task, correct recipient, author-only revisions and promotion",asy
  const schedule=JSON.stringify({weekly:Object.fromEntries(Array.from({length:7},(_,i)=>[i,[{start:"00:00",end:"24:00"}]]))});
  for(const [id,role] of [[101,"customer"],[102,"helper"],[103,"helper"]]){
   run("INSERT INTO accounts(id,email,password,verified,pilot_role) VALUES(?,?,?,1,?)",id,"demo-task"+id+"@example.invalid",await password(pass,"test-"+id),role);
-  run("INSERT INTO profiles(user,alias,city,category,schedule,available) VALUES(?,?,?,?,?,1)",id,"Same display name","Kitee",3,schedule);
+  run("INSERT INTO profiles(user,alias,city,category,schedule,available,helper_bio,helper_experience) VALUES(?,?,?,?,?,1,'Synthetic helper introduction for browser and API tests','Synthetic test experience')",id,"Same display name","Kitee",3,schedule);
  }
+ for(const id of [102,103])run("INSERT INTO helper_business(helper,business_id,business_name,status) VALUES(?,'0000000-0','Synthetic QA','test_approved')",id);
  const buyer=await signIn(101),helper=await signIn(102),outsider=await signIn(103);
  const start=Math.ceil(Date.now()/60000)*60000+86400000,slot={kind:"planned",target:102,city:"Kitee",category:3,start,end:start+3600000,labour:2500};
  assert.equal((await call("orders",slot,buyer)).status,400);
