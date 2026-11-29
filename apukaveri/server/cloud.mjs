@@ -107,7 +107,7 @@ const publicPaths = new Set([
 const pilotPaths = new Set([
   "/manifest.webmanifest", "/release.json",
   "/", "/sandbox.html", "/sandbox.mjs", "/order-chat-ui.mjs", "/theme.mjs", "/registration-terms.mjs", "/owner.mjs",
-  "/availability.mjs", "/location-select.mjs", "/profile-languages.mjs", "/profile-tools.mjs",
+  "/availability.mjs", "/location-select.mjs", "/profile-languages.mjs", "/profile-tools.mjs", "/service-categories.mjs",
   "/helsinki.mjs", "/logo.svg", "/icon192.png", "/icon512.png",
 ]);
 
