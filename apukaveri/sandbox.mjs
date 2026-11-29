@@ -640,9 +640,9 @@ function renderProfileSpecialties(){
 }
 let readOrderSpecialty=()=>null;
 const catalogueCopy={
- ru:{paid:"Платная услуга",free:"Бесплатная помощь",title:"Выберите услугу",view:"Вид каталога",list:"Список",tiles:"Крупные карточки",selected:"Выбрано",empty:"Нет доступных услуг.",choose:"Выберите услугу.",price:"Укажите стоимость больше нуля.",freeNote:"Без оплаты, комиссии и компенсации расходов.",paidMenu:"Заказать услугу",freeMenu:"Попросить бесплатную помощь",locked:"Пока недоступно",review:"Требуется дополнительная проверка"},
- fi:{paid:"Maksullinen palvelu",free:"Maksuton apu",title:"Valitse palvelu",view:"Luettelon näkymä",list:"Luettelo",tiles:"Suuret kortit",selected:"Valittu",empty:"Ei saatavilla olevia palveluja.",choose:"Valitse palvelu.",price:"Anna nollaa suurempi hinta.",freeNote:"Ei maksua, palkkiota tai kulukorvausta.",paidMenu:"Tilaa palvelu",freeMenu:"Pyydä maksutonta apua",locked:"Ei vielä saatavilla",review:"Lisätarkistus tarvitaan"},
- en:{paid:"Paid service",free:"Free help",title:"Choose a service",view:"Catalogue view",list:"List",tiles:"Large cards",selected:"Selected",empty:"No services available.",choose:"Choose a service.",price:"Enter a price greater than zero.",freeNote:"No payment, fee or reimbursement.",paidMenu:"Order a service",freeMenu:"Request free help",locked:"Not yet available",review:"Additional review required"}
+ ru:{paid:"Платная услуга",free:"Бесплатная помощь",title:"Выберите услугу",view:"Вид каталога",list:"Список",tiles:"Крупные карточки",selected:"Выбрано",empty:"Нет доступных услуг.",choose:"Выберите услугу.",price:"Укажите стоимость больше нуля.",freeNote:"Без оплаты, комиссии и компенсации расходов.",paidMenu:"Заказать услугу",freeMenu:"Попросить бесплатную помощь",paidHint:"Выбрать исполнителя или разместить заявку",freeHint:"Волонтёрство и безвозмездная помощь",locked:"Пока недоступно",review:"Требуется дополнительная проверка"},
+ fi:{paid:"Maksullinen palvelu",free:"Maksuton apu",title:"Valitse palvelu",view:"Luettelon näkymä",list:"Luettelo",tiles:"Suuret kortit",selected:"Valittu",empty:"Ei saatavilla olevia palveluja.",choose:"Valitse palvelu.",price:"Anna nollaa suurempi hinta.",freeNote:"Ei maksua, palkkiota tai kulukorvausta.",paidMenu:"Tilaa palvelu",freeMenu:"Pyydä maksutonta apua",paidHint:"Valitse auttaja tai julkaise pyyntö",freeHint:"Vapaaehtoistoiminta ja maksuton apu",locked:"Ei vielä saatavilla",review:"Lisätarkistus tarvitaan"},
+ en:{paid:"Paid service",free:"Free help",title:"Choose a service",view:"Catalogue view",list:"List",tiles:"Large cards",selected:"Selected",empty:"No services available.",choose:"Choose a service.",price:"Enter a price greater than zero.",freeNote:"No payment, fee or reimbursement.",paidMenu:"Order a service",freeMenu:"Request free help",paidHint:"Choose a helper or post a request",freeHint:"Volunteering and free help",locked:"Not yet available",review:"Additional review required"}
 };
 let orderHelpMode="paid",catalogueView="tiles",lastPaidAmounts={labour:"",expenses:""};
 try{if(localStorage.getItem("apukaveri-catalogue-view")==="list")catalogueView="list";}catch{}
@@ -668,6 +668,7 @@ function drawCatalogue(){
   b.append(icon,body,check);holder.append(b);
  }
  if(!items.length)holder.textContent=w.empty;
+ const ordinary=Array.from(holder.children).filter(b=>!b.classList.contains("catalogue-volunteer"));if(ordinary.length%2)ordinary.at(-1).classList.add("catalogue-unpaired");
  const chosen=items.find(c=>c.id===current&&catalogueAllowed(c));el("catalogueSelected").textContent=chosen?w.selected+": "+chosen[locale]:w.choose;
 }
 function setOrderHelpMode(mode,{category=null,keepPrice=false}={}){
@@ -886,7 +887,7 @@ function roleMenuMarkup(){
  const role=me.pilot_role,w=roleMenuCopy[locale],names=currentRoleCopy[locale];
  const cards=["customer","helper"].map(r=>'<button type="button" class="role-choice '+r+'" data-switch-role="'+r+'" aria-pressed="'+(r===role)+'">'+uiIcon(r==="customer"?"taskList":"helpingHand")+'<strong>'+names[r]+'</strong><small>'+(r===role?'✓ '+w.active:me.linked_account?w.switch:w.activate)+'</small></button>').join("");
  const destinations=role==="helper"?[["orders","incoming","taskList","incoming"],["profile","","calendar","","helperSettings"],["orders","active","taskList","active"],["chat","","people","unread"],["balance","","wallet"],["profile","","person","","helperCv"]]:[["create","","taskList","","orderCatalogue","paid"],["create","","helpingHand","","orderCatalogue","free"],["orders","pending","calendar","pending"],["chat","","people","unread"],["balance","","wallet"],["profile","","person"]];
- return '<section class="role-menu"><p class="role-menu-label">'+names.label+'</p><div class="role-choices">'+cards+'</div><div class="role-links '+role+'">'+destinations.map(([screen,tab,icon,count,focus,mode],i)=>'<button type="button" data-screen-link="'+screen+'"'+(tab?' data-target-tab="'+tab+'"':'')+(focus?' data-focus-field="'+focus+'"':'')+(mode?' data-catalogue-open="'+mode+'"':'')+'>'+(mode==="free"?volunteerIcon:uiIcon(icon))+'<span>'+w[role][i]+(count?' <strong id="homeCount-'+count+'" class="home-count">0</strong>':'')+'</span><span aria-hidden="true">›</span></button>').join("")+'</div></section>';
+ return '<section class="role-menu"><p class="role-menu-label">'+names.label+'</p><div class="role-choices">'+cards+'</div><div class="role-links '+role+'">'+destinations.map(([screen,tab,icon,count,focus,mode],i)=>'<button type="button" data-screen-link="'+screen+'"'+(tab?' data-target-tab="'+tab+'"':'')+(focus?' data-focus-field="'+focus+'"':'')+(mode?' data-catalogue-open="'+mode+'"':'')+'>'+(mode==="free"?volunteerIcon:uiIcon(icon))+'<span>'+w[role][i]+(mode?'<small class="role-link-hint">'+catalogueCopy[locale][mode==="paid"?"paidHint":"freeHint"]+'</small>':'')+(count?' <strong id="homeCount-'+count+'" class="home-count">0</strong>':'')+'</span><span aria-hidden="true">›</span></button>').join("")+'</div></section>';
 }
 function homeMarkup(){
   const w=screenCopy[locale],n=navCopy[locale],helper=me.pilot_role==="helper";
@@ -1031,9 +1032,9 @@ function render() {
       button(16) + (me.pilot_role==="helper"?"</section></div></div>":"")+
       '</div></article><article id="customerOrders"><h2>' +
       (me.pilot_role === "helper" ? w[3] : w[2]) +
-      '</h2><div id="createOrderFields"'  + (me.pilot_role === 'helper' ? ' hidden' : '') + '><p>' + w[9] + '</p><label><span id="orderMunicipalityLabel">' + orderMunicipality + '</span><select id="orderMunicipality" required></select></label>' +
+      '</h2><div id="createOrderFields"'  + (me.pilot_role === 'helper' ? ' hidden' : '') + '>'+catalogueMarkup()+'<p>' + w[9] + '</p><label><span id="orderMunicipalityLabel">' + orderMunicipality + '</span><select id="orderMunicipality" required></select></label>' +
       field(13, '<select id="orderCity" required></select>') +
-      catalogueMarkup() + '<div id="orderSpecialty" hidden></div>' +
+      '<div id="orderSpecialty" hidden></div>' +
       '<label class="task-description-field"><strong>'+taskCopy[locale].title+'</strong><textarea id="orderDescription" required minlength="10" maxlength="2000" rows="4" aria-describedby="orderDescriptionHint" placeholder="'+taskCopy[locale].placeholder+'"></textarea><small id="orderDescriptionHint">'+taskCopy[locale].hint+'</small></label>' +
       '<p id="volunteerPriceNote" class="pilot-policy-note" hidden>'+panelCopy[locale].volunteerDesc+'</p><label><strong>' + priceLabels[locale][0] + '</strong><input id="labour" inputmode="decimal" required placeholder="25"></label>' +
       '<p>Europe/Helsinki</p><div class="actions create-order-time">' +
