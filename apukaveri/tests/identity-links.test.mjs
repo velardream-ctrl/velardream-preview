@@ -15,7 +15,7 @@ test("linked accounts never receive their own offers; independent users still ca
  }
  const [buyer,helper,other,otherBuyer]=await Promise.all([101,102,103,104].map(id=>login("login",{email:"demo-link"+id+"@example.invalid",password:pass})));
  const owner=await login("admin/login",{password:secret}),link={customer:101,helper:102,reason:"Confirmed both synthetic accounts belong to one tester",confirmed:true};
- assert.equal((await call("admin/users/link-identity",link,buyer)).status,403);
+ assert.equal((await call("admin/users/link-identity",link,buyer)).status,401);
  assert.equal((await call("admin/users/link-identity",{...link,confirmed:false},owner)).status,400);
  const start=Math.ceil(Date.now()/60000)*60000+86400000,slot={kind:"listing",city:"Kitee",category:3,start,end:start+3600000,labour:2500,description:"Walk the dog and use a leash"};
  const initial=await call("orders",slot,buyer);assert.equal(initial.status,201,await initial.clone().text());const {id:old}=await initial.json();
