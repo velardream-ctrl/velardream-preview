@@ -17,8 +17,13 @@ export function normalizeIntervals(intervals){
   const rows=intervals.map(x=>{const a=minutes(x.start),b=minutes(x.end,true);if(a===null||b===null||a>=b)throw Error('Invalid interval');return [a,b]}).sort((a,b)=>a[0]-b[0]);
   const out=[];for(const row of rows){const last=out[out.length-1];if(last&&row[0]<=last[1])last[1]=Math.max(last[1],row[1]);else out.push(row.slice())}return out;
 }
+// Only a genuinely unconfigured schedule defaults to 24/7. Explicit empty days remain closed.
+export function scheduleUnconfigured(schedule){
+  return Object.keys(schedule?.weekly||{}).length===0&&Object.keys(schedule?.overrides||{}).length===0;
+}
 export function intervalsForDate(schedule,date){
   if(!validDate(date))throw Error('Invalid date');
+  if(scheduleUnconfigured(schedule))return [[0,1440]];
   const day=new Date(date+'T00:00:00Z').getUTCDay();
   const override=schedule.overrides||{};
   return normalizeIntervals(Object.prototype.hasOwnProperty.call(override,date)?override[date]:(schedule.weekly||{})[day]||[]);
