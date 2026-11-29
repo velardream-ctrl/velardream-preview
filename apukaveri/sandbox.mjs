@@ -227,19 +227,26 @@ const pilotRegistration = {
   en: ["Create a customer test account", "Create a helper test account"],
   ru: ["Зарегистрироваться как заказчик", "Зарегистрироваться как исполнитель"],
 };
+const workflow = {
+  ru: ["Кабинет заказчика","Кабинет исполнителя","Новая заявка","Входящие заказы","Мои заказы","Дополнительные условия","Другие способы разместить заявку","Отправить заявку","Заявка отправлена","Выберите услугу, место и время. В результатах поиска выберите, кому отправить заявку.","Когда заказчик выберет вас, здесь появится заявка с кнопкой «Принять»."],
+  fi: ["Asiakkaan näkymä","Auttajan näkymä","Uusi pyyntö","Saapuneet tilaukset","Omat tilaukset","Lisäehdot","Muut tilaustavat","Lähetä pyyntö","Pyyntö lähetetty","Valitse palvelu, paikka ja aika. Valitse sitten hakutuloksista auttaja.","Kun asiakas valitsee sinut, näet täällä pyynnön ja Hyväksy-painikkeen."],
+  en: ["Customer dashboard","Helper dashboard","New request","Incoming orders","My orders","Additional options","Other ways to post a request","Send request","Request sent","Choose a service, place and time. Then select a helper in the results.","When a customer chooses you, their request appears here with an Accept button."]
+};
 function render() {
   repeatTarget = null;
   document.documentElement.lang = locale;
   el("lang").value = locale;
   const pilot = location.protocol === "https:";
   const ownerLink = '<a href="/admin">' + pilotCopy[locale][1] + '</a>';
-  let html = "<h1>" + t(0) + "</h1>";
+  const w = workflow[locale];
+  let html = "<h1>" + (me?.pilot_role ? w[Number(me.pilot_role === "helper")] : t(0)) + "</h1>";
   if (!pilot) html += '<a href="/">' + t(27) + "</a> ";
   if (me?.owner) html += ownerLink;
   const [findHelp, offerHelp, orderMunicipality] = roleCopy[locale];
   if (me) html += '<div class="actions">' +
     (me.pilot_role !== "helper" ? '<a href="#customerOrders">' + findHelp + '</a>' : "") +
     (me.pilot_role !== "customer" ? '<a href="#providerProfile">' + offerHelp + '</a>' : "") +
+    (me.pilot_role === "customer" ? ' <a href="#orderHistory">' + w[4] + '</a>' : "") +
     '</div>';
   if (me?.pilot_role === "helper") html += '<p id="offerNotice" role="status" hidden></p><button type="button" id="enablePush">' + pushCopy[locale][0] + '</button>';
   if (!me && pilotRole) {
@@ -266,11 +273,9 @@ function render() {
   else
     html += (me.pilot_role === "helper" ? '<article id="my-card"><h2>' +
       {fi:"Auttajakorttini",en:"My helper card",ru:"Моя карточка исполнителя"}[locale] +
-      '</h2><strong id="cardAlias"></strong><p id="cardDetails"></p></article>' : "") + walletPanel() +
+      '</h2><strong id="cardAlias"></strong><p id="cardDetails"></p></article>' : "") +
       '<article id="providerProfile"' + (me.pilot_role === 'customer' ? ' hidden' : '') + '><h2>' +
       t(12) +
-      " · " +
-      me.id +
       "</h2>" +
       '<label><span id="municipalityLabel"></span><select id="municipality" required></select></label>' +
       field(
@@ -296,11 +301,17 @@ function render() {
       ) +
       button(52) +
       '</article><article id="customerOrders"><h2>' +
-      t(17) +
-      '</h2><div' + (me.pilot_role === 'helper' ? ' hidden' : '') + '><label><span id="orderMunicipalityLabel">' + orderMunicipality + '</span><select id="orderMunicipality" required></select></label>' +
+      (me.pilot_role === "helper" ? w[3] : w[2]) +
+      '</h2><div'  + (me.pilot_role === 'helper' ? ' hidden' : '') + '><p>' + w[9] + '</p><label><span id="orderMunicipalityLabel">' + orderMunicipality + '</span><select id="orderMunicipality" required></select></label>' +
       field(13, '<select id="orderCity" required></select>') +
       field(14, '<select id="orderCategory"></select>') +
       '<label><strong>' + priceLabels[locale][0] + '</strong><input id="labour" inputmode="decimal" required placeholder="25"></label>' +
+      '<p>Europe/Helsinki</p><div class="actions">' +
+      field(58, '<input type="date" id="orderDate">') +
+      field(59, '<input type="time" id="orderStart" value="12:00">') +
+      field(60, '<input type="time" id="orderEnd" value="13:00">') +
+      "</div>" +
+      '<details><summary>' + w[5] + '</summary>' +
       '<label>' + priceLabels[locale][1] + '<input id="expenses" inputmode="decimal" placeholder="0"></label>' +
       field(
         47,
@@ -322,25 +333,24 @@ function render() {
           t(34) +
           "</option></select>",
       ) +
-      '<p>Europe/Helsinki</p><div class="actions">' +
-      field(58, '<input type="date" id="orderDate">') +
-      field(59, '<input type="time" id="orderStart" value="12:00">') +
-      field(60, '<input type="time" id="orderEnd" value="13:00">') +
-      "</div>" +
       field(61, '<input id="fold" type="checkbox">') +
-      '<div id="repeatOrder" hidden><p role="status"></p><div class="actions">' +
+      '</details><div id="repeatOrder" hidden><p role="status"></p><div class="actions">' +
       '<button data-send-repeat="1">' + repeatCopy[locale][2] + '</button>' +
       '<button data-search-alternatives="1">' + repeatCopy[locale][3] + '</button></div></div>' +
-      '<div id="matches" aria-live="polite"></div><div class="actions">' +
-      button(31) +
-      button(38) +
-      button(18) +
-      '</div></div><div class="actions">' + button(19) +
-      '<span id="unread" role="status" aria-live="polite" aria-atomic="true"></span></div><ul id="orders"></ul></article>' +
+      '<div class="actions">' + button(31) + '</div><div id="matches" aria-live="polite"></div>' +
+      '<details><summary>' + w[6] + '</summary>' + button(38) + button(18) + '</details></div>' +
+      '<div id="orderHistory">' + (me.pilot_role === "helper" ? "" : "<h2>" + w[4] + "</h2>") +
+      '<p id="sentNotice" role="status" hidden></p><div class="actions">' + button(19) +
+      '<span id="unread" role="status" aria-live="polite" aria-atomic="true"></span></div><ul id="orders"></ul></div></article>' +
+      walletPanel() +
       (pilotRole ? '<a href="/cdn-cgi/access/logout">' + t(21) + "</a>" : button(21));
   el("app").innerHTML = html;
   if (me) {
+    if (me.pilot_role === "helper") el("customerOrders").after(el("my-card"), el("providerProfile"));
     el("orderDate").value = helsinkiDate(Date.now() + 86400000);
+    for (const id of ["orderMunicipality","orderCity","orderCategory","orderDate","orderStart","orderEnd","fold"]) {
+      el(id).addEventListener("change", () => el("matches").replaceChildren());
+    }
     const day = el("day");
     for (let i = 0; i < 7; i++)
       day.add(
@@ -477,7 +487,7 @@ async function orders() {
   await Promise.all([refreshUnread(), refreshWallet()]);
   if (!ul.isConnected) return;
   ul.replaceChildren();
-  if (!rows.length) ul.textContent = t(26);
+  if (!rows.length) ul.textContent = me.pilot_role === "helper" ? workflow[locale][10] : t(26);
   for (const row of rows) {
     const li = document.createElement("li");
     li.textContent =
@@ -820,7 +830,7 @@ el("app").onclick = async (e) => {
           fav.textContent = t(on ? 36 : 35);
           const book = document.createElement("button");
           book.dataset.book = m.user;
-          book.textContent = t(37);
+          book.textContent = workflow[locale][7];
           div.append(fav, book);
           holder.append(div);
         }
@@ -830,6 +840,8 @@ el("app").onclick = async (e) => {
           const input = el(name);
           amounts[name] = euroCents(input.value.trim() || (name === "expenses" ? "0" : ""));
           if (amounts[name] === null) {
+            const options = input.closest("details");
+            if (options) options.open = true;
             input.focus();
             input.setCustomValidity(priceLabels[locale][2]);
             input.reportValidity();
@@ -840,7 +852,7 @@ el("app").onclick = async (e) => {
         const target = sendRepeat || Number(e.target.dataset.book) || null;
         e.target.disabled = true;
         try {
-          await api("orders", {
+          const created = await api("orders", {
             ...slot,
             labour: amounts.labour,
             reimbursement: amounts.expenses,
@@ -853,6 +865,10 @@ el("app").onclick = async (e) => {
             audience: target ? "all" : val("audience"),
             target,
           });
+          const notice = el("sentNotice");
+          notice.textContent = workflow[locale][8] + " № " + created.id;
+          notice.hidden = false;
+          el("orderHistory").scrollIntoView({block:"start"});
           repeatTarget = null;
           el("repeatOrder").hidden = true;
           el("matches").replaceChildren();
