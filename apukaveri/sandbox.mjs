@@ -608,7 +608,7 @@ function renderProfileSpecialties(){
 let readOrderSpecialty=()=>null;
 function renderOrderSpecialty(preset){
  const holder=el("orderSpecialty");if(!holder)return;holder.replaceChildren();
- const kind=cats.find(c=>c.id===Number(val("orderCategory")))?.specialty_kind;
+ const kind=cats.find(c=>c.id===Number(el("orderCategory")?.value))?.specialty_kind;
  holder.hidden=!kind;readOrderSpecialty=kind?specialtyFields(kind,holder,preset):()=>null;
  holder.onchange=()=>el("matches").replaceChildren();
 }
