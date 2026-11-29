@@ -1,3 +1,4 @@
+import { orderChat } from "./order-chat.mjs";
 import { signingKey, validEndpoint, notifyOffers, notifyUser } from "./pilot-push.mjs";
 import { testWallet } from "./test-wallet.mjs";
 import { termsVersion, privacyVersion, registrationCopy } from "../registration-terms.mjs";
@@ -316,6 +317,8 @@ export default {
           return json({ok:true});
         }
       }
+      const chat = await orderChat({path,post,b,user,sql,json,now,env,url,covers});
+      if (chat) return chat;
       const wallet = await testWallet(path, post, b, user, sql, json);
       if (wallet) return wallet;
       const financial = await finance(
@@ -708,10 +711,9 @@ export default {
       }
       if (path === "/api/cancel" && post) {
         const r = await sql(
-          "UPDATE orders SET cancelled=? WHERE id=? AND (customer=? OR provider=?) AND cancelled=0 AND NOT EXISTS(SELECT 1 FROM confirmations WHERE order_id=orders.id)",
+          "UPDATE orders SET cancelled=? WHERE id=? AND customer=? AND provider IS NULL AND cancelled=0 AND NOT EXISTS(SELECT 1 FROM confirmations WHERE order_id=orders.id)",
           user.id,
           b.id,
-          user.id,
           user.id,
         ).run();
         return json({}, r.meta.changes ? 200 : 409);
@@ -883,6 +885,7 @@ export default {
     } catch (e) {
       if (/test_wallet_insufficient/.test(String(e.cause || e)))
         return json({ error: "test_wallet_insufficient" }, 409);
+      if (/one_pending_proposal|UNIQUE constraint failed: order_proposals.order_id/.test(String(e.cause || e))) return json({error:"order_locked"},409);
       if (/order_locked/.test(String(e.cause || e))) return json({error:"order_locked"},409);
       if (/invalid_services/.test(String(e.cause || e))) return json({error:"invalid_services"},400);
       if (/customer_occupied/.test(String(e.cause || e)))
