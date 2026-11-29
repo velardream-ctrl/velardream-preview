@@ -285,10 +285,11 @@ const toastCopy={
  en:{now:"Now",close:"Dismiss",open:"Open section",newOrder:"New order",accepted:"Order accepted",candidate:"Helper responded",declined:"Helper declined",move:"New time agreed",cancel:"Order cancelled",completed:"Work confirmed",reserved:"Payment reserved",message:"Message from",proposal:"Order proposal",decision:"Proposal response",earning:"Balance credited",refund:"Funds refunded",topup:"Balance topped up",withdrawal:"Funds withdrawn",payment:"Order payment",error:"Action failed",info:"Apukaveri",connection:"Connection interrupted",retry:"The app reconnects automatically.",saved:"Changes saved"}
 };
 const toastWords=()=>toastCopy[locale]||toastCopy.fi;
-const toastQueue=[];let toastCurrent=null,toastTimer=null,toastClosing=null;
+const toastQueue=[];let toastCurrent=null,toastCurrentKey=null,toastTimer=null,toastClosing=null;
 function toastNode(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;}
-function clearToasts(){clearTimeout(toastTimer);clearTimeout(toastClosing);toastTimer=toastClosing=null;toastQueue.length=0;toastCurrent=null;el("toastArea")?.replaceChildren();}
-function dismissToast(){if(!toastCurrent||toastClosing)return;clearTimeout(toastTimer);toastCurrent.classList.add("leaving");toastClosing=setTimeout(()=>{toastCurrent?.remove();toastCurrent=null;toastClosing=null;nextToast();},300);}
+function clearToasts(){clearTimeout(toastTimer);clearTimeout(toastClosing);toastTimer=toastClosing=null;toastQueue.length=0;toastCurrent=null;toastCurrentKey=null;el("toastArea")?.replaceChildren();}
+function dismissToast(){if(!toastCurrent||toastClosing)return;clearTimeout(toastTimer);toastCurrent.classList.add("leaving");toastClosing=setTimeout(()=>{toastCurrent?.remove();toastCurrent=null;toastCurrentKey=null;toastClosing=null;nextToast();},300);}
+const toastKey=item=>JSON.stringify([item.title,item.body,item.dest,item.orderId,item.error]);
 function nextToast(){
   if(toastCurrent||!toastQueue.length||document.hidden)return;
   const area=el("toastArea");if(!area)return;
@@ -303,13 +304,13 @@ function nextToast(){
   const close=toastNode("button","toast-close","×");close.type="button";close.setAttribute("aria-label",w.close);
   close.addEventListener("click",dismissToast);
   action.addEventListener("click",()=>{dismissToast();if(item.dest&&me){navigateScreen(item.dest);if(item.dest==="chat"&&item.orderId)chatUI.openOrder(item.orderId);}});
-  card.append(action,close,toastNode("span","toast-progress"));area.append(card);toastCurrent=card;
+  card.append(action,close,toastNode("span","toast-progress"));area.append(card);toastCurrent=card;toastCurrentKey=toastKey(item);
   toastTimer=setTimeout(dismissToast,5000);
 }
 function toast(item){
   if(document.hidden)return;
   // Keep bursts bounded, without repeating an identical queued notice.
-  if(toastQueue.some(x=>x.title===item.title&&x.body===item.body&&x.dest===item.dest))return;
+  if(toastCurrentKey===toastKey(item)||toastQueue.some(x=>toastKey(x)===toastKey(item)))return;
   if(toastQueue.length>=12)toastQueue.shift();
   toastQueue.push(item);nextToast();
 }
@@ -385,16 +386,18 @@ function walletPanel() {
     '</button><button data-wallet="withdraw">' + copy[3] +
     '</button></div><ul id="walletHistory" aria-live="polite"></ul></details></article>';
 }
+let walletRequest=0;
 async function refreshWallet() {
+  const request=++walletRequest;
   const balance = el("walletBalance");
   const history = el("walletHistory");
   if (!balance || !history) return;
   let wallet;
   try { wallet = await api("wallet"); } catch (error) {
-    if (balance.isConnected) balance.textContent=displayCopy[locale].unavailable;
+    if (balance.isConnected&&request===walletRequest) balance.textContent=displayCopy[locale].unavailable;
     return;
   }
-  if (!balance.isConnected) return;
+  if (!balance.isConnected||request!==walletRequest) return;
   const animate=observeWallet(wallet);
   const amount = cents => new Intl.NumberFormat(locale, {style:"currency", currency:"EUR"}).format(cents / 100);
   const formatted = amount(wallet.balance);
