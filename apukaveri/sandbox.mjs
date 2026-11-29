@@ -639,7 +639,51 @@ function renderProfileSpecialties(){
  }
 }
 let readOrderSpecialty=()=>null;
-function applyVolunteerPrice(){const free=Number(el("orderCategory")?.value)===13;for(const id of ["labour","expenses"]){const input=el(id);if(input){if(free)input.value="0";input.readOnly=free;}}const model=el("model");if(model)model.disabled=free;const note=el("volunteerPriceNote");if(note)note.hidden=!free;}
+const catalogueCopy={
+ ru:{paid:"Платная услуга",free:"Бесплатная помощь",title:"Выберите услугу",view:"Вид каталога",list:"Список",tiles:"Крупные карточки",selected:"Выбрано",empty:"Нет доступных услуг.",choose:"Выберите услугу.",price:"Укажите стоимость больше нуля.",freeNote:"Без оплаты, комиссии и компенсации расходов.",paidMenu:"Заказать услугу",freeMenu:"Попросить бесплатную помощь",locked:"Пока недоступно",review:"Требуется дополнительная проверка"},
+ fi:{paid:"Maksullinen palvelu",free:"Maksuton apu",title:"Valitse palvelu",view:"Luettelon näkymä",list:"Luettelo",tiles:"Suuret kortit",selected:"Valittu",empty:"Ei saatavilla olevia palveluja.",choose:"Valitse palvelu.",price:"Anna nollaa suurempi hinta.",freeNote:"Ei maksua, palkkiota tai kulukorvausta.",paidMenu:"Tilaa palvelu",freeMenu:"Pyydä maksutonta apua",locked:"Ei vielä saatavilla",review:"Lisätarkistus tarvitaan"},
+ en:{paid:"Paid service",free:"Free help",title:"Choose a service",view:"Catalogue view",list:"List",tiles:"Large cards",selected:"Selected",empty:"No services available.",choose:"Choose a service.",price:"Enter a price greater than zero.",freeNote:"No payment, fee or reimbursement.",paidMenu:"Order a service",freeMenu:"Request free help",locked:"Not yet available",review:"Additional review required"}
+};
+let orderHelpMode="paid",catalogueView="tiles",lastPaidAmounts={labour:"",expenses:""};
+try{if(localStorage.getItem("apukaveri-catalogue-view")==="list")catalogueView="list";}catch{}
+function catalogueCategories(){return cats.filter(c=>orderHelpMode==="free"?!!c.free_allowed&&!c.restricted:c.id!==13);}
+function catalogueAllowed(c){return c&&!c.restricted&&(orderHelpMode==="free"?!!c.free_allowed:!!c.business_paid&&c.id!==13);}
+function catalogueMarkup(){
+ const w=catalogueCopy[locale];
+ return '<section class="order-catalogue" id="orderCatalogue"><h3>'+w.title+'</h3><div role="group" aria-label="'+w.title+'" class="catalogue-mode">'+["paid","free"].map(m=>'<button type="button" data-help-mode="'+m+'" aria-pressed="false">'+w[m]+'</button>').join("")+'</div><input type="hidden" id="orderHelpMode" value="paid"><input type="hidden" id="orderCategory" value=""><div class="catalogue-toolbar"><span>'+w.view+'</span><div role="group" aria-label="'+w.view+'"><button type="button" data-catalogue-view="list" aria-label="'+w.list+'" title="'+w.list+'" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 5h13M8 12h13M8 19h13M3 5h2M3 12h2M3 19h2"/></svg></button><button type="button" data-catalogue-view="tiles" aria-label="'+w.tiles+'" title="'+w.tiles+'" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></button></div></div><div id="catalogueChoices" role="group" aria-label="'+w.title+'"></div><p id="catalogueSelected" aria-live="polite"></p></section>';
+}
+function drawCatalogue(){
+ if(!el("orderCatalogue"))return;
+ const w=catalogueCopy[locale],holder=el("catalogueChoices"),current=Number(el("orderCategory").value),items=catalogueCategories();
+ for(const b of el("orderCatalogue").querySelectorAll("[data-help-mode]"))b.setAttribute("aria-pressed",String(b.dataset.helpMode===orderHelpMode));
+ for(const b of el("orderCatalogue").querySelectorAll("[data-catalogue-view]"))b.setAttribute("aria-pressed",String(b.dataset.catalogueView===catalogueView));
+ el("orderHelpMode").value=orderHelpMode;
+ holder.className="catalogue-choices "+catalogueView;holder.replaceChildren();
+ for(const c of items){
+  const b=document.createElement("button");b.type="button";b.className="catalogue-choice";b.dataset.catalogueCategory=String(c.id);b.setAttribute("aria-pressed",String(c.id===current));b.disabled=!catalogueAllowed(c);
+  const icon=document.createElement("span");icon.className="catalogue-icon";icon.setAttribute("aria-hidden","true");if(c.id===13)icon.innerHTML=volunteerIcon;else icon.textContent=c.icon||"🤝";
+  const body=document.createElement("span");body.className="catalogue-name";body.textContent=c[locale];
+  const note=document.createElement("small");note.textContent=b.disabled?"🔒 "+(c.id===21?w.review:w.locked):w[orderHelpMode];body.append(note);
+  const check=document.createElement("span");check.className="catalogue-check";check.setAttribute("aria-hidden","true");check.textContent=c.id===current?"✓":"";
+  b.append(icon,body,check);holder.append(b);
+ }
+ if(!items.length)holder.textContent=w.empty;
+ const chosen=items.find(c=>c.id===current&&catalogueAllowed(c));el("catalogueSelected").textContent=chosen?w.selected+": "+chosen[locale]:w.choose;
+}
+function setOrderHelpMode(mode,{category=null,keepPrice=false}={}){
+ if(!["paid","free"].includes(mode)||!el("orderCategory"))return;
+ if(mode!==orderHelpMode&&orderHelpMode==="paid"&&!keepPrice)lastPaidAmounts={labour:el("labour").value,expenses:el("expenses").value};
+ const previous=orderHelpMode;orderHelpMode=mode;
+ const id=category??Number(el("orderCategory").value);
+ el("orderCategory").value=catalogueCategories().some(c=>c.id===id&&catalogueAllowed(c))?String(id):"";
+ if(previous==="free"&&mode==="paid"&&!keepPrice){el("labour").value=lastPaidAmounts.labour;el("expenses").value=lastPaidAmounts.expenses;}
+ drawCatalogue();renderOrderSpecialty();applyVolunteerPrice();el("matches")?.replaceChildren();
+}
+function applyVolunteerPrice(){
+ const free=orderHelpMode==="free";
+ for(const id of ["labour","expenses","model"]){const input=el(id);if(!input)continue;const label=input.closest("label");if(label)label.hidden=free;if(id!=="model"){if(free)input.value="0";input.readOnly=free;input.required=!free&&id==="labour";}else input.disabled=free;}
+ const note=el("volunteerPriceNote");if(note){note.hidden=!free;note.textContent=catalogueCopy[locale].freeNote;}
+}
 function renderOrderSpecialty(preset){
  const holder=el("orderSpecialty");if(!holder)return;holder.replaceChildren();
  const kind=cats.find(c=>c.id===Number(el("orderCategory")?.value))?.specialty_kind;
@@ -834,20 +878,20 @@ function publicCv(data,prefix="helper_"){
  const note=document.createElement("small");note.textContent=count?w.self:w.empty;details.append(note);return details;
 }
 const roleMenuCopy={
- ru:{active:"Активен",switch:"Переключиться",activate:"Подключить роль",confirm:"Подключить второй кабинет к вашему личному аккаунту? История и пароль сохранятся.",fail:"Не удалось переключить роль. Обновите приложение и повторите.",customer:["Создать заявку","Найти помощника","Мои заказы","Сообщения","Оплата","Профиль"],helper:["Новые заявки","Рабочий график","Мои задания","Сообщения","Заработок","Моя анкета"]},
- fi:{active:"Käytössä",switch:"Vaihda",activate:"Ota rooli käyttöön",confirm:"Otetaanko toinen näkymä käyttöön? Tunnukset ja historia säilyvät.",fail:"Roolin vaihto epäonnistui. Päivitä sovellus ja yritä uudelleen.",customer:["Luo pyyntö","Etsi auttaja","Omat tilaukset","Viestit","Maksut","Profiili"],helper:["Uudet pyynnöt","Työaikataulu","Omat tehtävät","Viestit","Ansiot","Oma profiili"]},
- en:{active:"Active",switch:"Switch",activate:"Enable role",confirm:"Enable the second workspace on your account? Your password and history are retained.",fail:"Could not switch role. Refresh the app and try again.",customer:["Create request","Find a helper","My orders","Messages","Payments","Profile"],helper:["New requests","Work schedule","My tasks","Messages","Earnings","My profile"]}
+ ru:{active:"Активен",switch:"Переключиться",activate:"Подключить роль",confirm:"Подключить второй кабинет к вашему личному аккаунту? История и пароль сохранятся.",fail:"Не удалось переключить роль. Обновите приложение и повторите.",customer:["Заказать услугу","Попросить бесплатную помощь","Мои заказы","Сообщения","Оплата","Профиль"],helper:["Новые заявки","Рабочий график","Мои задания","Сообщения","Заработок","Моя анкета"]},
+ fi:{active:"Käytössä",switch:"Vaihda",activate:"Ota rooli käyttöön",confirm:"Otetaanko toinen näkymä käyttöön? Tunnukset ja historia säilyvät.",fail:"Roolin vaihto epäonnistui. Päivitä sovellus ja yritä uudelleen.",customer:["Tilaa palvelu","Pyydä maksutonta apua","Omat tilaukset","Viestit","Maksut","Profiili"],helper:["Uudet pyynnöt","Työaikataulu","Omat tehtävät","Viestit","Ansiot","Oma profiili"]},
+ en:{active:"Active",switch:"Switch",activate:"Enable role",confirm:"Enable the second workspace on your account? Your password and history are retained.",fail:"Could not switch role. Refresh the app and try again.",customer:["Order a service","Request free help","My orders","Messages","Payments","Profile"],helper:["New requests","Work schedule","My tasks","Messages","Earnings","My profile"]}
 };
 function roleMenuMarkup(){
  const role=me.pilot_role,w=roleMenuCopy[locale],names=currentRoleCopy[locale];
  const cards=["customer","helper"].map(r=>'<button type="button" class="role-choice '+r+'" data-switch-role="'+r+'" aria-pressed="'+(r===role)+'">'+uiIcon(r==="customer"?"taskList":"helpingHand")+'<strong>'+names[r]+'</strong><small>'+(r===role?'✓ '+w.active:me.linked_account?w.switch:w.activate)+'</small></button>').join("");
- const destinations=role==="helper"?[["orders","incoming","taskList","incoming"],["profile","","calendar","","helperSettings"],["orders","active","taskList","active"],["chat","","people","unread"],["balance","","wallet"],["profile","","person","","helperCv"]]:[["create","","taskList"],["create","","people","","orderCategory"],["orders","pending","calendar","pending"],["chat","","people","unread"],["balance","","wallet"],["profile","","person"]];
- return '<section class="role-menu"><p class="role-menu-label">'+names.label+'</p><div class="role-choices">'+cards+'</div><div class="role-links '+role+'">'+destinations.map(([screen,tab,icon,count,focus],i)=>'<button type="button" data-screen-link="'+screen+'"'+(tab?' data-target-tab="'+tab+'"':'')+(focus?' data-focus-field="'+focus+'"':'')+'>'+uiIcon(icon)+'<span>'+w[role][i]+(count?' <strong id="homeCount-'+count+'" class="home-count">0</strong>':'')+'</span><span aria-hidden="true">›</span></button>').join("")+'</div></section>';
+ const destinations=role==="helper"?[["orders","incoming","taskList","incoming"],["profile","","calendar","","helperSettings"],["orders","active","taskList","active"],["chat","","people","unread"],["balance","","wallet"],["profile","","person","","helperCv"]]:[["create","","taskList","","orderCatalogue","paid"],["create","","helpingHand","","orderCatalogue","free"],["orders","pending","calendar","pending"],["chat","","people","unread"],["balance","","wallet"],["profile","","person"]];
+ return '<section class="role-menu"><p class="role-menu-label">'+names.label+'</p><div class="role-choices">'+cards+'</div><div class="role-links '+role+'">'+destinations.map(([screen,tab,icon,count,focus,mode],i)=>'<button type="button" data-screen-link="'+screen+'"'+(tab?' data-target-tab="'+tab+'"':'')+(focus?' data-focus-field="'+focus+'"':'')+(mode?' data-catalogue-open="'+mode+'"':'')+'>'+(mode==="free"?volunteerIcon:uiIcon(icon))+'<span>'+w[role][i]+(count?' <strong id="homeCount-'+count+'" class="home-count">0</strong>':'')+'</span><span aria-hidden="true">›</span></button>').join("")+'</div></section>';
 }
 function homeMarkup(){
   const w=screenCopy[locale],n=navCopy[locale],helper=me.pilot_role==="helper";
   const tile=(key,title,hint,count)=>'<button type="button" class="home-tile" data-screen-link="'+key+'"><span class="home-tile-title">'+title+(count?'<strong id="homeCount-'+count+'" class="home-count">0</strong>':'')+'</span><span class="home-tile-hint">'+hint+'</span></button>';
-  if(me.pilot_role&&!pilotRole)return roleMenuMarkup()+volunteerCard()+'<button type="button" id="homeDisputeNotice" class="home-dispute-notice" data-screen-link="orders" data-target-tab="disputes" hidden></button>';
+  if(me.pilot_role&&!pilotRole)return roleMenuMarkup()+(helper?volunteerCard():"")+'<button type="button" id="homeDisputeNotice" class="home-dispute-notice" data-screen-link="orders" data-target-tab="disputes" hidden></button>';
   return '<section class="home-welcome"><h2>'+(helper?w.helperWelcome:w.welcome)+'</h2>'+
     (!helper?'<button type="button" class="home-primary" data-screen-link="create">'+w.create+'<span>'+w.createHint+'</span></button>':'')+'</section>'+
     '<button type="button" id="homeDisputeNotice" class="home-dispute-notice" data-screen-link="orders" data-target-tab="disputes" hidden></button>'+
@@ -989,7 +1033,7 @@ function render() {
       (me.pilot_role === "helper" ? w[3] : w[2]) +
       '</h2><div id="createOrderFields"'  + (me.pilot_role === 'helper' ? ' hidden' : '') + '><p>' + w[9] + '</p><label><span id="orderMunicipalityLabel">' + orderMunicipality + '</span><select id="orderMunicipality" required></select></label>' +
       field(13, '<select id="orderCity" required></select>') +
-      field(14, '<select id="orderCategory"></select>') + '<div id="orderSpecialty" hidden></div>' +
+      catalogueMarkup() + '<div id="orderSpecialty" hidden></div>' +
       '<label class="task-description-field"><strong>'+taskCopy[locale].title+'</strong><textarea id="orderDescription" required minlength="10" maxlength="2000" rows="4" aria-describedby="orderDescriptionHint" placeholder="'+taskCopy[locale].placeholder+'"></textarea><small id="orderDescriptionHint">'+taskCopy[locale].hint+'</small></label>' +
       '<p id="volunteerPriceNote" class="pilot-policy-note" hidden>'+panelCopy[locale].volunteerDesc+'</p><label><strong>' + priceLabels[locale][0] + '</strong><input id="labour" inputmode="decimal" required placeholder="25"></label>' +
       '<p>Europe/Helsinki</p><div class="actions create-order-time">' +
@@ -1072,11 +1116,7 @@ function render() {
     });
     showSavedServices();
     showLanguageChoices(el("spokenLanguages"), locale, JSON.parse(me.languages || "[]"));
-    for (const category of cats.filter(c => !c.restricted)) {
-      el("orderCategory").add(new Option(category.icon + " " + category[locale], category.id));
-    }
-    el("orderCategory").value = me.category || 3;
-    renderOrderSpecialty();applyVolunteerPrice();el("orderCategory").addEventListener("change",()=>{renderOrderSpecialty();applyVolunteerPrice();});
+    orderHelpMode="paid";lastPaidAmounts={labour:"",expenses:""};setOrderHelpMode("paid",{category:me.category||3});
     setLocationSelects({
       municipality: el("orderMunicipality"),
       city: el("orderCity"),
@@ -1161,13 +1201,13 @@ function openOrderDraft(order, target) {
     label: el("orderMunicipalityLabel"), locations, locale,
     required: true, selectedCity: order.city,
   });
-  el("orderCategory").value = order.category;renderOrderSpecialty(order.specialty);applyVolunteerPrice();
+  setOrderHelpMode(order.labour||order.reimbursement?"paid":"free",{category:order.category,keepPrice:true});renderOrderSpecialty(order.specialty);
   el("orderDescription").value=order.task_description||"";
   el("orderDate").value = helsinkiDate(Date.now() + 86400000);
   el("fold").checked = false;
   el("labour").value = new Intl.NumberFormat(locale, {useGrouping:false}).format(order.labour / 100);
   el("expenses").value = 0;
-  el("model").value = "online";
+  el("model").value = "online";applyVolunteerPrice();
   el("matches").replaceChildren();
   const panel = el("repeatOrder");
   panel.hidden = !target;
@@ -1527,11 +1567,14 @@ el("app").onclick = async (e) => {
     }catch(err){noticeToast(roleMenuCopy[locale].fail,{error:true});}
     finally{for(const b of document.querySelectorAll("[data-switch-role]"))b.disabled=false;}return;
   }
+  const modeButton=e.target.closest("button[data-help-mode]");if(modeButton){setOrderHelpMode(modeButton.dataset.helpMode);repeatTarget=null;el("repeatOrder").hidden=true;return;}
+  const viewButton=e.target.closest("button[data-catalogue-view]");if(viewButton){catalogueView=viewButton.dataset.catalogueView;try{localStorage.setItem("apukaveri-catalogue-view",catalogueView);}catch{}drawCatalogue();return;}
+  const categoryButton=e.target.closest("button[data-catalogue-category]");if(categoryButton&&!categoryButton.disabled){const id=Number(categoryButton.dataset.catalogueCategory);setOrderHelpMode(orderHelpMode,{category:id});repeatTarget=null;el("repeatOrder").hidden=true;el("catalogueChoices").querySelector('[data-catalogue-category="'+id+'"]')?.focus({preventScroll:true});return;}
   const step=e.target.closest("button[data-helper-step]");if(step){for(const b of document.querySelectorAll("[data-helper-step]"))b.setAttribute("aria-current",b===step?"step":"false");el(step.dataset.helperStep)?.scrollIntoView({block:"start",behavior:"smooth"});return;}
-  if(e.target.closest("button[data-volunteer-go]")){if(me.pilot_role==="helper"){navigateScreen("profile");el("serviceFieldset")?.scrollIntoView({block:"start"});const v=el("serviceChoices")?.querySelector('input[value="13"]');if(v&&!v.disabled){v.checked=true;v.dispatchEvent(new Event("change"));}}else{navigateScreen("create");el("orderCategory").value="13";renderOrderSpecialty();applyVolunteerPrice();el("orderCategory").focus();}return;}
+  if(e.target.closest("button[data-volunteer-go]")){if(me.pilot_role==="helper"){navigateScreen("profile");el("serviceFieldset")?.scrollIntoView({block:"start"});const v=el("serviceChoices")?.querySelector('input[value="13"]');if(v&&!v.disabled){v.checked=true;v.dispatchEvent(new Event("change"));}}else{navigateScreen("create");setOrderHelpMode("free",{category:13});el("orderCatalogue").scrollIntoView({block:"start"});}return;}
   const orderTab=e.target.closest("button[data-order-tab]");if(orderTab){selectOrderTab(orderTab.dataset.orderTab);return;}
   const navButton=e.target.closest("button[data-nav],button[data-screen-link]");
-  if(navButton){navigateScreen(navButton.dataset.nav||navButton.dataset.screenLink);const tab=navButton.dataset.targetTab||({"homeCount-attention":homeCounts.disputeAttention?"disputes":me?.pilot_role==="helper"?"incoming":"pending","homeCount-active":"active"}[navButton.querySelector(".home-count")?.id]);if(tab)selectOrderTab(tab);if(navButton.dataset.focusField){const field=el(navButton.dataset.focusField);field?.scrollIntoView({block:"start"});if(field?.matches("input,select,textarea"))field.focus();}return;}
+  if(navButton){if(navButton.dataset.catalogueOpen){setOrderHelpMode(navButton.dataset.catalogueOpen);repeatTarget=null;el("repeatOrder").hidden=true;}navigateScreen(navButton.dataset.nav||navButton.dataset.screenLink);const tab=navButton.dataset.targetTab||({"homeCount-attention":homeCounts.disputeAttention?"disputes":me?.pilot_role==="helper"?"incoming":"pending","homeCount-active":"active"}[navButton.querySelector(".home-count")?.id]);if(tab)selectOrderTab(tab);if(navButton.dataset.focusField){const field=el(navButton.dataset.focusField);field?.scrollIntoView({block:"start"});if(field?.matches("input,select,textarea"))field.focus();}return;}
   if (!e.target.matches("button")) return;
   const i = Number(e.target.dataset.action),
     val = (id) => el(id).value;
@@ -1757,6 +1800,10 @@ el("app").onclick = async (e) => {
         start = stamp("orderStart"),
         end = stamp("orderEnd");
       if (!start || !end || end <= start) throw Error("Europe/Helsinki");
+      const categoryId=Number(val("orderCategory")),free=orderHelpMode==="free";
+      if(!catalogueCategories().some(c=>c.id===categoryId&&catalogueAllowed(c))){noticeToast(catalogueCopy[locale].choose,{error:true});el("orderCatalogue").scrollIntoView({block:"start"});return;}
+      const price=free?0:euroCents(el("labour").value.trim()),extra=free?0:euroCents(el("expenses").value.trim()||"0");
+      if(price===null||(!free&&price<=0)||extra===null){noticeToast(catalogueCopy[locale].price,{error:true});return;}
       const specialty=readOrderSpecialty();
       if(cats.find(c=>c.id===Number(val("orderCategory")))?.specialty_kind&&!specialty){noticeToast(specialtyCopy[locale].choose,{error:true});return;}
       const description=el("orderDescription").value.trim();
@@ -1770,8 +1817,7 @@ el("app").onclick = async (e) => {
       if (search) {
         repeatTarget = null;
         el("repeatOrder").hidden = true;
-        const labour=euroCents(el("labour").value.trim()),reimbursement=euroCents(el("expenses").value.trim()||"0");
-        const matches = await api("search", {...slot,labour:labour??undefined,reimbursement:reimbursement??0}),
+        const matches = await api("search", {...slot,labour:price,reimbursement:extra,helpMode:orderHelpMode}),
           favs = await api("favourites"),
           holder = el("matches");
         holder.replaceChildren();
@@ -1801,8 +1847,8 @@ el("app").onclick = async (e) => {
           holder.append(div);
         }
       } else {
-        const amounts = {};
-        for (const name of ["labour", "expenses"]) {
+        const amounts = {labour:price,expenses:extra};
+        for (const name of free?[]:["labour", "expenses"]) {
           const input = el(name);
           amounts[name] = euroCents(input.value.trim() || (name === "expenses" ? "0" : ""));
           if (amounts[name] === null) {
@@ -1822,7 +1868,7 @@ el("app").onclick = async (e) => {
             ...slot,
             labour: amounts.labour,
             reimbursement: amounts.expenses,
-            model: val("model"),
+            helpMode:orderHelpMode,model:free?"free":val("model"),
             kind: target
               ? "planned"
               : i === 38
