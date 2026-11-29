@@ -102,6 +102,11 @@ try{
    await page.locator("#saveHelperCv").click();
    await page.locator("#cvStatus.ready").waitFor();
    assert.equal(await page.locator("#businessForm").isVisible(),true);
+   const businessId=page.locator("#businessId"),businessName=page.locator("#businessName"),businessSave=page.locator("#saveBusiness");
+   await businessName.fill("Synthetic QA company");
+   await businessId.fill("1234567-8");assert.equal(await businessSave.isDisabled(),true);assert.equal(await businessId.getAttribute("aria-invalid"),"true");assert.match(await page.locator("#businessIdHint").innerText(),/Y-tunnus введён некорректно/);
+   await businessId.fill("1234567-1");assert.equal(await businessSave.isEnabled(),true);assert.equal(await businessId.getAttribute("aria-invalid"),"false");assert.match(await page.locator("#businessIdHint").innerText(),/YTJ/);
+   await businessSave.click();await page.locator("#businessForm .cv-status").filter({hasText:"Ожидает проверки"}).waitFor();
    assert.equal(await page.locator(".helper-steps button").count(),4);
    await page.locator('[data-helper-step="serviceFieldset"]').click();assert.equal(await page.locator('[data-helper-step="serviceFieldset"]').getAttribute("aria-current"),"step");
    const volTile=page.locator(".service-tile").filter({has:page.locator('input[value="13"]')});assert.equal(await volTile.locator(".volunteer-icon").count(),1);assert.match(await volTile.innerText(),/Волонтёрство/);assert.match(await volTile.innerText(),/Бесплатно/);assert.equal(await volTile.locator(".access-paid").count(),0);
