@@ -246,6 +246,20 @@ test("closed pilot protects routes and supports orders in both owner roles", asy
   assert.notEqual(buyerAccount.id, helperAccount.id);
   assert.equal((await buyerRequest("admin/report")).status, 403);
   assert.equal((await buyerRequest("profile", {})).status, 403);
+  // Personal profile is editable by both roles without granting helper permissions.
+  const personal={alias:"Test Customer",city:"Kitee",languages:["fi","ru"]};
+  assert.equal((await buyerRequest("profile/personal", {...personal,alias:"<script>"})).status,400);
+  assert.equal((await buyerRequest("profile/personal", {...personal,languages:["xx"]})).status,400);
+  assert.equal((await buyerRequest("profile/personal", {...personal,city:"invalid-city"})).status,400);
+  assert.equal((await buyerRequest("profile/personal", {...personal,role:"helper",owner:1,services:[3],available:true,user:helperAccount.id})).status,200);
+  const personalSaved=await (await buyerRequest("me")).json();
+  assert.equal(personalSaved.alias,personal.alias);
+  assert.deepEqual(JSON.parse(personalSaved.languages),personal.languages);
+  assert.equal(personalSaved.pilot_role,"customer");
+  assert.equal(personalSaved.owner,0);
+  assert.deepEqual(personalSaved.services,buyerAccount.services);
+  assert.equal(personalSaved.available,buyerAccount.available);
+  assert.equal((await (await helperRequest("me")).json()).alias,helperAccount.alias);
   assert.equal((await buyerRequest("claim", {})).status, 403);
   assert.equal((await helperRequest("orders", {})).status, 403);
   assert.equal((await helperRequest("profile", {
