@@ -402,9 +402,41 @@ function renderBrandMenu(){
   panel.setAttribute("aria-label",words[5]);
   panel.innerHTML=me?Object.keys(navIcons).map((key,i)=>'<button type="button" data-nav="'+key+'"'+(key===activeNav?' aria-current="page"':'')+'><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+navIcons[key]+'</svg><span>'+words[i]+'</span></button>').join(""):"";
 }
+const compactCopy={
+  fi:{language:"Kieli",theme:"Ulkoasu",auto:"Automaattinen",light:"Vaalea",dark:"Tumma"},
+  en:{language:"Language",theme:"Appearance",auto:"Automatic",light:"Light",dark:"Dark"},
+  ru:{language:"Язык",theme:"Оформление",auto:"Автоматически",light:"Светлая",dark:"Тёмная"}
+};
+const compactSettings=[["theme","themeButton","themeMenu","themeMode"],["language","languageButton","languageMenu","lang"]];
+function closeCompactMenus(){
+  for(const [,buttonId,menuId] of compactSettings){
+    el(menuId).hidden=true;el(buttonId).setAttribute("aria-expanded","false");
+  }
+}
+function renderCompactSettings(){
+  const copy=compactCopy[locale]||compactCopy.fi;
+  const langButton=el("languageButton"),themeButton=el("themeButton");
+  langButton.textContent=locale.toUpperCase();
+  langButton.setAttribute("aria-label",copy.language+" · "+locale.toUpperCase());
+  const mode=el("themeMode").value;
+  themeButton.setAttribute("aria-label",copy.theme+" · "+copy[mode]);
+  for(const [kind,,menuId,selectId] of compactSettings){
+    const menu=el(menuId),current=el(selectId).value;
+    const options=kind==="theme"?[["auto","◐ "+copy.auto],["light","☀ "+copy.light],["dark","☾ "+copy.dark]]:[["fi","FI · Suomi"],["en","EN · English"],["ru","RU · Русский"]];
+    menu.setAttribute("aria-label",copy[kind]);
+    menu.replaceChildren(...options.map(([value,label])=>{
+      const button=document.createElement("button");button.type="button";button.dataset.settingValue=value;
+      button.setAttribute("aria-pressed",String(current===value));
+      const title=document.createElement("span");title.textContent=label;
+      const check=document.createElement("span");check.className="setting-check";check.setAttribute("aria-hidden","true");check.textContent=current===value?"✓":"";
+      button.append(title,check);return button;
+    }));
+  }
+}
 function navigateScreen(key,{historyMode="push",resetScroll=true}={}){
   if(!me)return;
   closeBrandMenu();
+  closeCompactMenus();
   key=allowedScreen(key,me.pilot_role);
   const changed=activeScreen!==key;
   activeScreen=key;
@@ -468,6 +500,8 @@ function render() {
   themeController.translate(locale);
   el("lang").value = locale;
   renderBrandMenu();
+  closeCompactMenus();
+  renderCompactSettings();
   const pilot = location.protocol === "https:";
   const ownerLink = '<a href="/admin">' + pilotCopy[locale][1] + '</a>';
   const w = workflow[locale];
@@ -1299,8 +1333,29 @@ el("app").onclick = async (e) => {
     el("status").textContent = t(23) + " (" + err.message + ")";
   }
 };
+for(const [,buttonId,menuId,selectId] of compactSettings){
+  const button=el(buttonId),menu=el(menuId);
+  button.addEventListener("click",()=>{
+    const opening=menu.hidden;
+    closeCompactMenus();closeBrandMenu();
+    if(opening){renderCompactSettings();menu.hidden=false;button.setAttribute("aria-expanded","true");}
+  });
+  menu.addEventListener("click",event=>{
+    const choice=event.target.closest("button[data-setting-value]");
+    if(!choice)return;
+    const select=el(selectId),value=choice.dataset.settingValue;
+    closeCompactMenus();
+    if(select.value!==value){
+      select.value=value;
+      select.dispatchEvent(new Event("change",{bubbles:true}));
+    }
+    renderCompactSettings();
+    button.focus();
+  });
+}
 el("brandMenuButton").addEventListener("click",()=>{
   if(!me)return;
+  closeCompactMenus();
   const panel=el("brandMenu"),button=el("brandMenuButton");
   panel.hidden=!panel.hidden;
   button.setAttribute("aria-expanded",String(!panel.hidden));
@@ -1311,9 +1366,14 @@ el("brandMenu").addEventListener("click",event=>{
 });
 document.addEventListener("click",event=>{
   if(!el("brandMenu").hidden&&!event.target.closest(".brand-menu-wrap"))closeBrandMenu();
+  if(!event.target.closest(".header-settings"))closeCompactMenus();
 });
 document.addEventListener("keydown",event=>{
-  if(event.key==="Escape"&&!el("brandMenu").hidden){closeBrandMenu();el("brandMenuButton").focus();}
+  if(event.key==="Escape"){
+    if(!el("brandMenu").hidden){closeBrandMenu();el("brandMenuButton").focus();}
+    const open=compactSettings.find(([, ,menuId])=>!el(menuId).hidden);
+    if(open){closeCompactMenus();el(open[1]).focus();}
+  }
 });
 window.addEventListener("popstate",()=>{if(me)navigateScreen(screenFromLocation(),{historyMode:"none"});});
 window.addEventListener("hashchange",()=>{if(me&&activeScreen!==screenFromLocation())navigateScreen(screenFromLocation(),{historyMode:"none"});});
