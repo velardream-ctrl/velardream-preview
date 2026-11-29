@@ -210,6 +210,10 @@ export async function finance(path, post, b, user, sql, db, json, url, requireTe
         ...args,
       ).all()
     ).results;
+    // Immutable correction journal, included in finance report and CSV.
+    const corrections=(await sql("SELECT -c.id*2 id,CAST(c.created/1000 AS INTEGER) stamp,d.order_id,'paid_dispute_refund' kind,c.helper_cents+c.fee_cents cents,'paid-dispute-credit-'||c.id ref,c.actor,d.reason FROM paid_dispute_collections c JOIN paid_dispute_decisions d ON d.dispute_id=c.dispute_id JOIN orders o ON o.id=d.order_id"+where,...args).all()).results;
+    const feeCredits=(await sql("SELECT -c.id*2-1 id,CAST(c.created/1000 AS INTEGER) stamp,d.order_id,'dispute_fee_credit' kind,c.fee_cents cents,'paid-dispute-fee-'||c.id ref,c.actor,d.reason FROM paid_dispute_collections c JOIN paid_dispute_decisions d ON d.dispute_id=c.dispute_id JOIN orders o ON o.id=d.order_id"+where+(where?" AND ":" WHERE ")+"c.fee_cents>0",...args).all()).results;
+    entries.push(...corrections,...feeCredits);entries.sort((a,b)=>b.stamp-a.stamp||b.id-a.id);
     if (path.endsWith("/export")) {
       const escape = (v) => {
         let s = String(v ?? "");
@@ -245,6 +249,7 @@ export async function finance(path, post, b, user, sql, db, json, url, requireTe
     ).results;
     const totals = {};
     for (const l of entries) totals[l.kind] = (totals[l.kind] || 0) + l.cents;
+    totals.net_accrual=(totals.accrual||0)-(totals.dispute_fee_credit||0);
     const helpers = (
       await sql(
         "SELECT o.provider helper,count(*) assigned,sum(EXISTS(SELECT 1 FROM events e WHERE e.order_id=o.id AND e.kind='completion_confirmed')) completed FROM orders o" +
