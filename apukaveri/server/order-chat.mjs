@@ -76,7 +76,7 @@ export async function orderChat({path,post,b,user,sql,json,now,env,url,covers}) 
     if(!Number.isSafeInteger(b.message)||b.message<=0||body!==null&&(!body||body.length>2000))return json({},400);
     const r=await sql("INSERT INTO chat_text_revisions(source,message_id,actor,body,created) SELECT CASE WHEN m.pre_message_id IS NULL THEN 'order' ELSE 'pre' END,COALESCE(m.pre_message_id,m.id),?,?,? FROM visible_order_messages m JOIN orders o ON o.id=m.order_id WHERE m.id=? AND m.order_id=? AND m.sender=? AND m.editable=1 AND m.deleted=0 AND m.revision_id IS ? AND o.customer<>o.provider AND o.deleted_at IS NULL",user.id,body,now,b.message,id,user.id,b.revision??null).run();
     if(r.meta.changes)tell(other);
-    return json(r.meta.changes?{}:{error:"order_locked"},r.meta.changes?200:409);
+    return json(r.meta.changes?{revision:r.meta.last_row_id}:{error:"order_locked"},r.meta.changes?200:409);
   }
   if(path==="/api/chat/send"&&post){
     const body=typeof b.text==="string"?b.text.trim():"";
