@@ -1,8 +1,9 @@
+import { pushWorker } from "./pilot-push.mjs";
 import worker from "./worker.mjs";
 import { pilotIdentity } from "./access.mjs";
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
     const pilot = env.MODE === "closed-pilot";
@@ -30,6 +31,7 @@ export default {
       DB: env.DB,
       requireTestPayment: pilot || invitationPilot,
       invitationPilot,
+      queuePush: invitationPilot && ctx ? task => ctx.waitUntil(task) : null,
       pilotAccount: role ? { email: identity, role } : undefined,
       deliver: !pilot && !invitationPilot ? (email, purpose, code) =>
         console.log("TEST MAIL", email, purpose, code) : undefined,
@@ -43,6 +45,7 @@ export default {
     }
     if (invitationPilot && ["/api/register", "/api/recover", "/api/verify", "/api/reset"].includes(url.pathname))
       return Response.json({}, { status: 404, headers: { "Cache-Control": "no-store" } });
+    if (invitationPilot && url.pathname === "/pilot-push.js") return new Response(pushWorker,{headers:{"Content-Type":"text/javascript","Cache-Control":"no-cache"}});
     if (url.pathname.startsWith("/api/")) {
       return worker.fetch(request, serverEnv);
     }
@@ -88,6 +91,7 @@ const publicPaths = new Set([
 ]);
 
 const pilotPaths = new Set([
+  "/manifest.webmanifest",
   "/", "/sandbox.html", "/sandbox.mjs", "/registration-terms.mjs", "/owner.mjs",
   "/availability.mjs", "/location-select.mjs", "/profile-languages.mjs", "/profile-tools.mjs",
   "/helsinki.mjs", "/logo.svg", "/icon192.png", "/icon512.png",
