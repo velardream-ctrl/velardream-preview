@@ -221,7 +221,7 @@ export default {
         );
       if (path === "/api/categories" && !post)
         return json(
-          (await sql("SELECT * FROM categories ORDER BY id").all()).results,
+          (await sql("SELECT c.*,COALESCE(r.free_allowed,0) AS free_allowed,COALESCE(r.business_paid,0) AS business_paid FROM categories c LEFT JOIN service_access_rules r ON r.category=c.id ORDER BY c.id").all()).results,
         );
       if (
         post &&
@@ -550,6 +550,7 @@ export default {
           return json({error:"invalid_services"},400);
         const allowed=(await sql("SELECT id,specialty_kind FROM categories WHERE restricted=0").all()).results;
         if(services.some(id=>!allowed.some(c=>c.id===id)))return json({error:"invalid_services"},400);
+        if(user.pilot_role==="helper"){const access=new Set((await sql("SELECT category FROM helper_category_access WHERE helper=? AND (free_allowed=1 OR paid_allowed=1)",user.id).all()).results.map(x=>x.category));if(services.some(id=>!access.has(id)))return json({error:"helper_access_denied"},409);}
         const kinds=allowed.filter(c=>services.includes(c.id)&&c.specialty_kind).map(c=>c.specialty_kind);
         const specialties=b.specialties??[];
         if(!Array.isArray(specialties)||specialties.length>150||new Set(specialties).size!==specialties.length||specialties.some(key=>typeof key!=="string"||!kinds.some(kind=>validSpecialty(kind,key)))||kinds.some(kind=>!specialties.some(key=>validSpecialty(kind,key)))||kinds.includes("legal")&&!env.invitationPilot)return json({error:"invalid_specialty"},400);
@@ -799,7 +800,7 @@ export default {
           ![labour, reimbursement].every(
             (x) => Number.isSafeInteger(x) && x >= 0 && x <= 10000000,
           ) ||
-          (cat.id === 13 && labour !== 0)
+          (cat.id === 13 && (labour !== 0 || reimbursement !== 0))
         )
           return json({}, 400);
         const policy = await sql("SELECT * FROM policy").first(),
@@ -1102,6 +1103,7 @@ export default {
       if (/test_wallet_insufficient/.test(String(e.cause || e)))
         return json({ error: "test_wallet_insufficient" }, 409);
       if (/one_pending_proposal|UNIQUE constraint failed: order_proposals.order_id/.test(String(e.cause || e))) return json({error:"order_locked"},409);
+      if (/volunteer_free_only/.test(String(e.cause || e)))return json({error:"volunteer_free_only"},400);
       if (/helper_access_denied/.test(String(e.cause || e)))return json({error:"helper_access_denied"},409);
       if (/helper_cv_required/.test(String(e.cause || e)))return json({error:"helper_cv_required"},409);
       if (/moderation_forbidden/.test(String(e.cause || e))) return json({error:"moderation_forbidden"},403);
