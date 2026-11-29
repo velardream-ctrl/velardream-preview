@@ -148,6 +148,18 @@ test("synthetic account, permissions, persistence, concurrent claims and reset",
   assert.equal((await api("claim", { id: await make() }, winner)).status, 409);
   const loser = winner === p ? q : p;
   assert.ok(!(await inbox(loser)).items.some((item) => item.order_id === id));
+  // An open listing is a real offer, not an inert notice.
+  const listing = await (await api("orders", { ...order, kind: "listing" }, customer)).json();
+  const listFor = async actor => (await (await api("orders", null, actor)).json())
+    .find(item => item.id === listing.id);
+  assert.equal((await listFor(winner)).can_claim, false);
+  assert.equal((await listFor(loser)).can_claim, true);
+  assert.ok((await inbox(loser)).items.some(item => item.order_id === listing.id));
+  assert.equal((await api("claim", { id: listing.id }, customer)).status, 409);
+  assert.equal((await api("claim", { id: listing.id }, winner)).status, 409);
+  assert.equal((await api("claim", { id: listing.id }, loser)).status, 200);
+  assert.equal((await api("claim", { id: listing.id }, winner)).status, 409);
+  assert.equal((await api("cancel", { id: listing.id }, customer)).status, 200);
   const later = {
     ...order,
     start: start + 7200000,
