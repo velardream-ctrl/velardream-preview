@@ -279,7 +279,7 @@ export default {
       }
       if (!user) return json({}, 401);
       if (post && ((user.pilot_role === "customer" && ["/api/profile", "/api/claim", "/api/offers/decline"].includes(path)) ||
-          (user.pilot_role === "helper" && ["/api/orders", "/api/offers/decision", "/api/offers/reopen"].includes(path))))
+          (user.pilot_role === "helper" && ["/api/orders", "/api/offers/decision", "/api/offers/reopen", "/api/orders/reschedule", "/api/orders/delete"].includes(path))))
         return json({}, 403);
       await sql(
         "INSERT INTO activity VALUES(?,?) ON CONFLICT(user) DO UPDATE SET last_seen=excluded.last_seen WHERE activity.last_seen<excluded.last_seen-60000",
@@ -437,7 +437,7 @@ export default {
         if (ops.length) await env.DB.batch(ops);
         if (env.queuePush && ops.length) env.queuePush(notifyOffers(sql,id,url.origin,eligible.map(p=>p.user)));
       }
-      if (["/api/orders","/api/inbox","/api/claim","/api/offers/decision","/api/offers/decline","/api/offers/reopen","/api/search"].includes(path)) {
+      if (["/api/orders","/api/inbox","/api/claim","/api/offers/decision","/api/offers/decline","/api/offers/reopen","/api/search","/api/orders/reschedule","/api/orders/delete"].includes(path)) {
         const expired = (await sql("SELECT id,candidate FROM orders WHERE candidate IS NOT NULL AND candidate_until<=? AND provider IS NULL AND cancelled=0",now).all()).results;
         for (const o of expired) {
           const r = await sql("UPDATE orders SET candidate=NULL,candidate_until=NULL WHERE id=? AND candidate=? AND candidate_until<=? AND provider IS NULL AND cancelled=0",o.id,o.candidate,now).run();
@@ -489,8 +489,8 @@ export default {
         ).results;
         const canReceive = await offerAvailability();
         const visible = rows.filter(
-          (o) => o.customer === user.id || o.provider === user.id ||
-            o.candidate === user.id || canReceive(o),
+          (o) => !o.deleted_at && (o.customer === user.id || o.provider === user.id ||
+            o.candidate === user.id || (user.pilot_role !== "customer" && canReceive(o))),
         );
         const pending = visible.filter(
           (o) => !o.cancelled && !o.provider && !o.candidate && o.customer !== user.id && canReceive(o),
@@ -517,6 +517,9 @@ export default {
           visible.map((o) => ({
             ...o,
             confirmations: byOrder.get(o.id) || [],
+            can_edit: o.customer === user.id && !o.cancelled && !o.provider && !o.candidate,
+            can_repeat: o.customer === user.id && !!o.cancelled,
+            can_delete: o.customer === user.id && !o.provider && !o.candidate && !(byOrder.get(o.id)||[]).length && !o.card_status && !o.wallet_paid,
             can_claim: user.pilot_role !== "customer" && !o.cancelled && !o.provider && !o.candidate &&
               o.customer !== user.id && canReceive(o),
             claim_block_reason: !o.provider && o.customer !== user.id ? canReceive.reason(o) : null,
@@ -668,6 +671,41 @@ export default {
           201,
         );
       }
+      if (path === "/api/orders/reschedule" && post) {
+        if (!Number.isSafeInteger(b.id) || !Number.isSafeInteger(b.revision) ||
+            !Number.isSafeInteger(b.start) || !Number.isSafeInteger(b.end) ||
+            b.start%60000 || b.end%60000 || b.start<now || b.end<=b.start ||
+            b.end-b.start>86400000 || b.end>now+366*86400000) return json({error:"invalid_time"},400);
+        const order=await sql("SELECT * FROM orders WHERE id=? AND customer=? AND deleted_at IS NULL AND revision=?",b.id,user.id,b.revision).first();
+        if(!order || (!order.cancelled && (order.provider || order.candidate))) return json({error:"order_locked"},409);
+        if(!(await activeCity(order.city)) || !(await sql("SELECT id FROM categories WHERE id=? AND restricted=0",order.category).first())) return json({},403);
+        const target=b.open===true?null:order.target;
+        if(target!==null) {
+          const p=await sql("SELECT p.schedule FROM profiles p WHERE p.user=? AND p.available=1 AND p.city=? AND EXISTS(SELECT 1 FROM json_each(COALESCE(p.service_categories,json_array(p.category))) s JOIN categories allowed ON allowed.id=s.value AND allowed.restricted=0 WHERE s.value=?) AND NOT EXISTS(SELECT 1 FROM orders o WHERE o.cancelled=0 AND (o.provider=p.user OR (o.candidate=p.user AND o.candidate_until>?)) AND o.start<? AND o.end>?)",target,order.city,order.category,now,b.end,b.start).first();
+          const declined=!order.cancelled && await sql("SELECT id FROM offers WHERE order_id=? AND helper=? AND declined_at IS NOT NULL",order.id,target).first();
+          if(!p || declined || !covers(JSON.parse(p.schedule),b.start,b.end)) return json({error:"helper_unavailable"},409);
+        }
+        const conflict=await customerConflict(user.id,b.start,b.end,order.category,target,order.id);
+        if(conflict)return json({error:"customer_occupied",order_id:conflict.id},409);
+        const kind=target===null?(order.kind==="planned"?"urgent":order.kind):"planned";
+        let id=order.id;
+        if(order.cancelled) {
+          // A cancelled contract is immutable; publish a separate request with a link to its history.
+          const r=await sql("INSERT INTO orders(customer,category,city,start,end,target,kind,audience,expand_at,labour,reimbursement,fee,percent,model,repeated_from) SELECT customer,category,city,?,?,?,?, 'all',?,labour,reimbursement,fee,percent,model,id FROM orders WHERE id=? AND customer=? AND cancelled<>0 AND deleted_at IS NULL AND revision=?",b.start,b.end,target,kind,now,order.id,user.id,b.revision).run();
+          if(!r.meta.changes)return json({error:"order_locked"},409);
+          id=r.meta.last_row_id;
+        } else {
+          const r=await sql("UPDATE orders SET start=?,end=?,target=?,kind=?,audience='all',revision=revision+1 WHERE id=? AND customer=? AND revision=? AND cancelled=0 AND deleted_at IS NULL AND provider IS NULL AND candidate IS NULL",b.start,b.end,target,kind,order.id,user.id,b.revision).run();
+          if(!r.meta.changes)return json({error:"order_locked"},409);
+        }
+        await reopenOffers(id);
+        return json({id,repeated:!!order.cancelled},order.cancelled?201:200);
+      }
+      if (path === "/api/orders/delete" && post) {
+        if(!Number.isSafeInteger(b.id)||!Number.isSafeInteger(b.revision))return json({},400);
+        const r=await sql("UPDATE orders SET deleted_at=?,cancelled=CASE WHEN cancelled=0 THEN customer ELSE cancelled END,revision=revision+1 WHERE id=? AND customer=? AND revision=? AND deleted_at IS NULL AND provider IS NULL AND candidate IS NULL AND NOT EXISTS(SELECT 1 FROM confirmations WHERE order_id=orders.id) AND NOT EXISTS(SELECT 1 FROM test_card_payments WHERE order_id=orders.id) AND NOT EXISTS(SELECT 1 FROM test_wallet_entries WHERE order_id=orders.id) AND NOT EXISTS(SELECT 1 FROM ledger WHERE order_id=orders.id)",now,b.id,user.id,b.revision).run();
+        return json(r.meta.changes?{}:{error:"order_locked"},r.meta.changes?200:409);
+      }
       if (path === "/api/cancel" && post) {
         const r = await sql(
           "UPDATE orders SET cancelled=? WHERE id=? AND (customer=? OR provider=?) AND cancelled=0 AND NOT EXISTS(SELECT 1 FROM confirmations WHERE order_id=orders.id)",
@@ -691,6 +729,7 @@ export default {
           user.id,
         ).first();
         if (!order) return json({}, 409);
+        if ((b.revision ?? 0)!==order.revision) return json({error:"order_changed"},409);
         if (await customerConflict(order.customer, order.start, order.end, order.category, user.id, order.id, true))
           return json({ error: "customer_occupied" }, 409);
         const p = await sql(
@@ -702,8 +741,8 @@ export default {
         const canReceive = await offerAvailability();
         if (!p || !canReceive(order))
           return json({ error: "helper_unavailable" }, 409);
-        const guard = " WHERE cancelled=0 AND id=? AND provider IS NULL AND candidate IS NULL AND target IS ? AND start>? AND NOT EXISTS(SELECT 1 FROM offers f WHERE f.order_id=orders.id AND f.helper=? AND f.declined_at IS NOT NULL) AND EXISTS(SELECT 1 FROM profiles WHERE user=? AND available=1 AND schedule=? AND EXISTS(SELECT 1 FROM json_each(COALESCE(profiles.service_categories,json_array(profiles.category))) s JOIN categories allowed ON allowed.id=s.value AND allowed.restricted=0 WHERE s.value=?) AND city=?)";
-        const args = [b.id,order.target,now,user.id,user.id,p.schedule,order.category,order.city];
+        const guard = " WHERE cancelled=0 AND id=? AND provider IS NULL AND candidate IS NULL AND target IS ? AND revision=? AND start>? AND NOT EXISTS(SELECT 1 FROM offers f WHERE f.order_id=orders.id AND f.helper=? AND f.declined_at IS NOT NULL) AND EXISTS(SELECT 1 FROM profiles WHERE user=? AND available=1 AND schedule=? AND EXISTS(SELECT 1 FROM json_each(COALESCE(profiles.service_categories,json_array(profiles.category))) s JOIN categories allowed ON allowed.id=s.value AND allowed.restricted=0 WHERE s.value=?) AND city=?)";
+        const args = [b.id,order.target,order.revision,now,user.id,user.id,p.schedule,order.category,order.city];
         await sql("INSERT OR IGNORE INTO offers(order_id,helper) VALUES(?,?)",b.id,user.id).run();
         const direct = order.target === user.id;
         const r = direct
@@ -714,7 +753,7 @@ export default {
       }
       if (path === "/api/offers/decline" && post) {
         // A refusal affects only this helper and this request, not the whole order.
-        const r = await sql("UPDATE offers SET declined_at=unixepoch(),seen=COALESCE(seen,unixepoch()) WHERE order_id=? AND helper=? AND declined_at IS NULL AND EXISTS(SELECT 1 FROM orders o WHERE o.id=offers.order_id AND o.cancelled=0 AND o.provider IS NULL AND (o.candidate IS NULL OR o.candidate=offers.helper))",b.id,user.id).run();
+        const r = await sql("UPDATE offers SET declined_at=unixepoch(),seen=COALESCE(seen,unixepoch()) WHERE order_id=? AND helper=? AND declined_at IS NULL AND EXISTS(SELECT 1 FROM orders o WHERE o.id=offers.order_id AND o.cancelled=0 AND o.provider IS NULL AND o.revision=? AND (o.candidate IS NULL OR o.candidate=offers.helper))",b.id,user.id,b.revision??0).run();
         if (!r.meta.changes) return json({},409);
         const released = await sql("UPDATE orders SET candidate=NULL,candidate_until=NULL WHERE id=? AND candidate=? AND provider IS NULL AND cancelled=0",b.id,user.id).run();
         if (released.meta.changes) await reopenOffers(b.id);
@@ -844,6 +883,7 @@ export default {
     } catch (e) {
       if (/test_wallet_insufficient/.test(String(e.cause || e)))
         return json({ error: "test_wallet_insufficient" }, 409);
+      if (/order_locked/.test(String(e.cause || e))) return json({error:"order_locked"},409);
       if (/invalid_services/.test(String(e.cause || e))) return json({error:"invalid_services"},400);
       if (/customer_occupied/.test(String(e.cause || e)))
         return json({ error: "customer_occupied" }, 409);
