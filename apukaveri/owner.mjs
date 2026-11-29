@@ -328,6 +328,62 @@ const adminNavWords={"ru":["Обзор","Пользователи","Заказы
 const adminPages=["overview","users","orders","disputes","finance","services","analytics","logs","settings"],adminGlyph=["⌂","♙","▣","⚖","€","▤","▥","≡","⚙","☰"];
 let adminPage=adminPages.includes(location.hash.slice(1))?location.hash.slice(1):"overview",adminMore=false;
 const adminTheme=initTheme({select:el("adminTheme")});
+const compactCopy={
+  fi:{language:"Kieli",theme:"Ulkoasu",auto:"Automaattinen",light:"Vaalea",dark:"Tumma"},
+  en:{language:"Language",theme:"Appearance",auto:"Automatic",light:"Light",dark:"Dark"},
+  ru:{language:"Язык",theme:"Оформление",auto:"Автоматически",light:"Светлая",dark:"Тёмная"}
+};
+const compactSettings=[["theme","themeButton","themeMenu","adminTheme"],["language","languageButton","languageMenu","lang"]];
+function closeCompactMenus(){
+  for(const [,buttonId,menuId] of compactSettings){
+    el(menuId).hidden=true;el(buttonId).setAttribute("aria-expanded","false");
+  }
+}
+function renderCompactSettings(){
+  const copy=compactCopy[lang]||compactCopy.fi;
+  const langButton=el("languageButton"),themeButton=el("themeButton");
+  langButton.textContent=lang.toUpperCase();
+  langButton.setAttribute("aria-label",copy.language+" · "+lang.toUpperCase());
+  const mode=el("adminTheme").value;
+  themeButton.setAttribute("aria-label",copy.theme+" · "+copy[mode]);
+  for(const [kind,,menuId,selectId] of compactSettings){
+    const menu=el(menuId),current=el(selectId).value;
+    const options=kind==="theme"?[["auto","◐ "+copy.auto],["light","☀ "+copy.light],["dark","☾ "+copy.dark]]:[["fi","FI · Suomi"],["en","EN · English"],["ru","RU · Русский"]];
+    menu.setAttribute("aria-label",copy[kind]);
+    menu.replaceChildren(...options.map(([value,label])=>{
+      const button=document.createElement("button");button.type="button";button.dataset.settingValue=value;
+      button.setAttribute("aria-pressed",String(current===value));
+      const title=document.createElement("span");title.textContent=label;
+      const check=document.createElement("span");check.className="setting-check";check.setAttribute("aria-hidden","true");check.textContent=current===value?"✓":"";
+      button.append(title,check);return button;
+    }));
+  }
+}
+for(const [,buttonId,menuId,selectId] of compactSettings){
+  const button=el(buttonId),menu=el(menuId);
+  button.addEventListener("click",()=>{
+    const opening=menu.hidden;
+    closeCompactMenus();
+    if(opening){renderCompactSettings();menu.hidden=false;button.setAttribute("aria-expanded","true");}
+  });
+  menu.addEventListener("click",event=>{
+    const choice=event.target.closest("button[data-setting-value]");
+    if(!choice)return;
+    const select=el(selectId),value=choice.dataset.settingValue;
+    closeCompactMenus();
+    if(select.value!==value){
+      select.value=value;
+      select.dispatchEvent(new Event("change",{bubbles:true}));
+    }
+    renderCompactSettings();
+    button.focus();
+  });
+}
+
+document.addEventListener("click",event=>{if(!event.target.closest(".header-settings"))closeCompactMenus();});
+document.addEventListener("keydown",event=>{if(event.key==="Escape"){const open=compactSettings.find(([, ,menuId])=>!el(menuId).hidden);if(open){closeCompactMenus();el(open[1]).focus();}}});
+window.addEventListener("storage",()=>renderCompactSettings());
+
 let lastAdminUsers=null,dirtyAdminFields=new Map(),lastSupportCount=0;
 function goAdmin(key,changeHash=true){
  if(!adminPages.includes(key))key="overview";adminPage=key;adminMore=false;el("adminMore").hidden=true;
@@ -343,7 +399,7 @@ function drawAdminNavigation(){
  const w=adminNavWords[lang];
  const make=key=>{const i=key==="more"?9:adminPages.indexOf(key),b=document.createElement("button");b.type="button";b.dataset.adminPage=key;const icon=document.createElement("span");icon.className="admin-nav-icon";icon.textContent=adminGlyph[i];const name=document.createElement("span");name.textContent=w[i];b.append(icon,name);if(key==="disputes"){const badge=document.createElement("span");badge.className="admin-nav-badge";badge.textContent=String(lastSupportCount);badge.hidden=!lastSupportCount;b.append(badge);}b.onclick=()=>{if(key==="more"){adminMore=!adminMore;el("adminMore").hidden=!adminMore;b.setAttribute("aria-expanded",String(adminMore));}else goAdmin(key);};return b;};
  for(const [id,keys] of [["adminSidebar",adminPages],["adminBottom",["overview","orders","disputes","finance","more"]],["adminMore",["users","services","analytics","logs","settings"]]])el(id).replaceChildren(...keys.map(make));
- el("adminRole").textContent=w[10];adminTheme.translate(lang);
+ el("adminRole").textContent=w[10];adminTheme.translate(lang);renderCompactSettings();
 }
 function adminTable(rows,headers){
  const section=document.createElement("section"),scroll=document.createElement("div");scroll.className="scroll";const table=document.createElement("table"),tr=table.createTHead().insertRow();for(const h of headers){const th=document.createElement("th");th.textContent=h;tr.append(th);}for(const row of rows){const tr=table.insertRow();for(const v of row)tr.insertCell().textContent=v??"—";}if(!rows.length){const p=document.createElement("p");p.textContent=t(18);section.append(p);}else{scroll.append(table);section.append(scroll);}return section;
@@ -375,6 +431,7 @@ el("panel").addEventListener("input",recordAdminDraft);el("panel").addEventListe
 async function render() {
   document.documentElement.lang = lang;
   el("lang").value = lang;
+  renderCompactSettings();
   const [r, c, users] = await Promise.all([
     api("admin/report?" + filters),
     api("categories"),api("admin/users").catch(()=>null),
@@ -556,7 +613,7 @@ el("lang").onchange = () => {
   if(dirtyAdminFields.size){el("lang").value=lang;supportNotice(adminNavWords[lang][21]);return;}
   lang = el("lang").value;
   localStorage.setItem(key, lang);
-  render();
+  render().catch(err=>supportNotice(t(26)+" "+err.message));
 };
 el("panel").onclick = async (e) => {
   if (e.target.tagName !== "BUTTON") return;
