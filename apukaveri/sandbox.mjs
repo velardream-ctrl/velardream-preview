@@ -840,6 +840,18 @@ function navMarkup(){
 }
 const chatUI=createOrderChat({api,getLocale:()=>locale,getUser:()=>me,getCategories:()=>cats,resolveHelsinki,helsinkiDate,onChanged:()=>orders(),onNotice:(message,error=false)=>noticeToast(message,{error,dest:"chat"}),onList:observeChats,onUnread:count=>{chatUnread=count;updateHomeCounts();const badge=el("navChatBadge");if(badge){badge.hidden=!count;badge.textContent=count>99?"99+":String(count);}}});
 const themeController = initTheme();
+const entryCopy={
+ru:{headline:"Помощь ближе, чем кажется",intro:"Найдите помощника или предложите свою помощь.",customer:"Мне нужна помощь",helper:"Я готов помочь",customerHint:"Заказывайте услуги и находите исполнителей.",helperHint:"Находите задания и предлагайте свои услуги.",customerLogin:"Вход заказчика",helperLogin:"Вход исполнителя",back:"Назад к выбору роли",switch:"Перейти в другой кабинет",switchHint:"Для перехода войдите в другой аккаунт. Текущая сессия будет завершена.",invite:"Закрытое тестирование. Вход по приглашению.",wrong:"Не удалось войти. Проверьте email, пароль и выбранную роль.",documents:"Условия тестирования и конфиденциальность",tag:"Одна платформа. Две возможности."},
+fi:{headline:"Apu on lähempänä kuin luulet",intro:"Löydä auttaja tai tarjoa omaa apuasi.",customer:"Tarvitsen apua",helper:"Haluan auttaa",customerHint:"Tilaa palveluja ja löydä tekijöitä.",helperHint:"Löydä tehtäviä ja tarjoa palvelujasi.",customerLogin:"Tilaajan kirjautuminen",helperLogin:"Auttajan kirjautuminen",back:"Takaisin roolin valintaan",switch:"Vaihda toiseen näkymään",switchHint:"Kirjaudu toiselle tilille. Nykyinen istunto päättyy.",invite:"Suljettu testaus. Kirjautuminen kutsulla.",wrong:"Kirjautuminen epäonnistui. Tarkista sähköposti, salasana ja rooli.",documents:"Testikäytön ehdot ja tietosuoja",tag:"Yksi alusta. Kaksi mahdollisuutta."},
+en:{headline:"Help is closer than you think",intro:"Find a helper or offer your own help.",customer:"I need help",helper:"I can help",customerHint:"Request services and find helpers.",helperHint:"Find tasks and offer your services.",customerLogin:"Customer sign-in",helperLogin:"Helper sign-in",back:"Back to role selection",switch:"Switch to the other workspace",switchHint:"Sign in to the other account. Your current session will end.",invite:"Closed pilot. Sign-in by invitation.",wrong:"Sign-in failed. Check your email, password and selected role.",documents:"Test terms and privacy",tag:"One platform. Two possibilities."}
+};
+let entryRole=null;
+function entryMarkup(){
+ const c=entryCopy[locale],docs=registrationCopy[locale];
+ const legal='<details class="entry-legal"><summary>'+c.documents+'</summary><h3>'+docs.termsTitle+' · '+termsVersion+'</h3><ul>'+docs.terms.map(x=>'<li>'+x+'</li>').join('')+'</ul><h3>'+docs.privacyTitle+' · '+privacyVersion+'</h3><p>'+docs.privacy+'</p></details>';
+ if(!entryRole)return '<section class="entry-welcome"><h1>'+c.headline+'</h1><p>'+c.intro+'</p></section><div class="entry-choices">'+["customer","helper"].map(role=>'<button type="button" class="entry-choice '+role+'" data-entry-role="'+role+'">'+uiIcon(role==="customer"?"person":"people")+'<span><strong>'+c[role]+'</strong><small>'+c[role+"Hint"]+'</small></span><span aria-hidden="true" class="entry-chevron">›</span></button>').join('')+'</div><p class="entry-tag">'+c.tag+'</p><p class="entry-invite">'+c.invite+'</p>'+legal;
+ return '<button type="button" class="entry-back" data-entry-role="back">‹ '+c.back+'</button><article class="entry-login '+entryRole+'"><div class="entry-login-heading">'+uiIcon(entryRole==="customer"?"person":"people")+'<h1>'+c[entryRole+"Login"]+'</h1></div><p>'+c.invite+'</p>'+field(3,'<input id="email" type="email" required autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="name@example.invalid">')+field(4,'<input id="pwd" type="password" required autocomplete="current-password">')+'<label class="entry-remember"><input id="remember" type="checkbox" checked><span>'+t(5)+'</span></label><button type="button" data-action="7" class="entry-submit">'+t(7)+'</button></article>'+legal;
+}
 function render() {
   resetNotificationState(me?.id??null);
   repeatTarget = null;
@@ -865,7 +877,8 @@ function render() {
     const title = pilotRegistration[locale][pilotRole === "helper" ? 1 : 0];
     html += '<article><h2>' + title + '</h2>' + registrationTerms() +
       '<button data-action="6">' + title + '</button></article>';
-  } else if (!me)
+  } else if (!me && pilot) html=entryMarkup();
+  else if (!me)
     html +=
       "<article><h2>" +
       t(1) +
@@ -945,7 +958,7 @@ function render() {
       '<div id="orderHistory">' + (me.pilot_role === "helper" ? "" : "<h2>" + w[4] + "</h2>") +
       '<p id="sentNotice" role="status" hidden></p><div class="actions">' + button(19) +
       '<span id="unread" role="status" aria-live="polite" aria-atomic="true"></span></div><ul id="orders"></ul></div></article>' +
-      '<div id="accountLogout">'+(pilotRole ? '<a href="/cdn-cgi/access/logout">' + t(21) + "</a>" : button(21))+'</div>';
+      '<div id="accountLogout">'+(me.pilot_role&&!pilotRole?'<button type="button" class="entry-switch" data-switch-role="'+(me.pilot_role==="customer"?"helper":"customer")+'">'+entryCopy[locale].switch+' · '+entryCopy[locale][(me.pilot_role==="customer"?"helper":"customer")+"Login"]+'</button>':'')+(pilotRole ? '<a href="/cdn-cgi/access/logout">' + t(21) + "</a>" : button(21))+'</div>';
   // Both roles use the shared personal profile editor.
   if(me)html+=navMarkup();
   document.body.classList.toggle("has-bottom-nav",!!me);
@@ -1435,6 +1448,9 @@ el("lang").onchange = async (e) => {
   if (me) await orders();
 };
 el("app").onclick = async (e) => {
+  const entry=e.target.closest("button[data-entry-role]");if(entry&&!me){entryRole=entry.dataset.entryRole==="back"?null:entry.dataset.entryRole;render();return;}
+  const switcher=e.target.closest("button[data-switch-role]");
+  if(switcher&&me){if(!permitDraftDiscard()||!confirm(entryCopy[locale].switchHint))return;switcher.disabled=true;try{await leaveForEntry(switcher.dataset.switchRole);}catch(err){noticeToast(err.message,{error:true});switcher.disabled=false;}return;}
   const orderTab=e.target.closest("button[data-order-tab]");if(orderTab){selectOrderTab(orderTab.dataset.orderTab);return;}
   const navButton=e.target.closest("button[data-nav],button[data-screen-link]");
   if(navButton){navigateScreen(navButton.dataset.nav||navButton.dataset.screenLink);const tab=navButton.dataset.targetTab||({"homeCount-attention":homeCounts.disputeAttention?"disputes":me?.pilot_role==="helper"?"incoming":"pending","homeCount-active":"active"}[navButton.querySelector(".home-count")?.id]);if(tab)selectOrderTab(tab);return;}
@@ -1606,6 +1622,7 @@ el("app").onclick = async (e) => {
         email: val("email"),
         password: val("pwd"),
         remember: el("remember").checked,
+        ...(i===7&&entryRole?{role:entryRole}:{}),
         ...(i === 6 ? { termsVersion, privacyVersion, locale } : {}),
       });
     if ([9, 11].includes(i))
@@ -1758,26 +1775,21 @@ el("app").onclick = async (e) => {
       e.target.dataset.enabled = String(!enabled);
       e.target.textContent = t(enabled ? 36 : 35);
     }
-    if (i === 21) {
-      if(!permitDraftDiscard())return;
-      await api("logout", {});
-      pushEnabled=false;pushAccount=null;lastPushSync=0;
-      clearOfflineSnapshot();
-      offlineBoot=false;
-      setOffline(false);
-      me = null;
-      stopLiveConnection();
-      activeScreen=activeNav="home";selectedOrderTab=null;chatUnread=0;homeCounts={active:0,pending:0,incoming:0};
-      history.replaceState(null,"",location.pathname+location.search);
-      render();
-    }
+    if(i===21){if(!permitDraftDiscard())return;await leaveForEntry(null);}
     if (me) await orders();
     // Ordinary successful actions and background refreshes need no global "Done" banner.
     el("status").textContent = "";
   } catch (err) {
-    noticeToast(err.message,{error:true});
+    noticeToast(i===7&&entryRole&&err.status===401?entryCopy[locale].wrong:err.message,{error:true});
   }
 };
+async function leaveForEntry(role){
+  await api("logout",{});
+  pushEnabled=false;pushAccount=null;lastPushSync=0;
+  clearOfflineSnapshot();offlineBoot=false;setOffline(false);me=null;stopLiveConnection();
+  clearToasts();chatUI.discardDrafts();orderSnapshot="";lastOrderRows=[];selectedOrderTab=null;chatUnread=0;homeCounts={active:0,pending:0,incoming:0};
+  activeScreen=activeNav="home";entryRole=role;history.replaceState(null,"",location.pathname+location.search);render();
+}
 for(const [,buttonId,menuId,selectId] of compactSettings){
   const button=el(buttonId),menu=el(menuId);
   button.addEventListener("click",()=>{
