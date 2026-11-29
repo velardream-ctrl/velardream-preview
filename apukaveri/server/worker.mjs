@@ -334,14 +334,11 @@ export default {
         await sql("DELETE FROM tokens WHERE hash=?", session).run();
         return json({ ok: true });
       }
-      if (path === "/api/me" && !post)
-        return json({
-          ...user,
-          ...(await sql(
-            "SELECT * FROM profiles WHERE user=?",
-            user.id,
-          ).first()),
-        });
+      if (path === "/api/me" && !post) {
+        const profile=await sql("SELECT * FROM profiles WHERE user=?",user.id).first();
+        return json({...user,...profile,services:profile?.service_categories==null?
+          (profile?.category==null?[]:[profile.category]):JSON.parse(profile.service_categories)});
+      }
       if (path === "/api/profile" && post) {
         if (
           (b.languages !== undefined && !validLanguages(b.languages)) ||
@@ -349,13 +346,12 @@ export default {
           !(await activeCity(b.city))
         )
           return json({}, 400);
-        if (
-          !(await sql(
-            "SELECT id FROM categories WHERE id=? AND restricted=0",
-            b.category,
-          ).first())
-        )
-          return json({}, 400);
+        const services=b.services===undefined?[b.category]:b.services;
+        if (!Array.isArray(services)||services.length<1||services.length>100||
+            !services.every(Number.isSafeInteger)||new Set(services).size!==services.length)
+          return json({error:"invalid_services"},400);
+        const allowed=(await sql("SELECT id FROM categories WHERE restricted=0").all()).results;
+        if(services.some(id=>!allowed.some(c=>c.id===id)))return json({error:"invalid_services"},400);
         if (
           !b.schedule ||
           typeof b.schedule !== "object" ||
@@ -381,10 +377,11 @@ export default {
           return json({}, 400);
         }
         await sql(
-          "UPDATE profiles SET alias=?,city=?,category=?,schedule=?,available=?,languages=COALESCE(?,languages) WHERE user=?",
+          "UPDATE profiles SET alias=?,city=?,category=?,service_categories=?,schedule=?,available=?,languages=COALESCE(?,languages) WHERE user=?",
           b.alias,
           b.city,
-          b.category,
+          services[0],
+          JSON.stringify(services),
           JSON.stringify(b.schedule),
           Number(b.available === true),
           b.languages === undefined ? null : JSON.stringify(b.languages),
@@ -432,7 +429,7 @@ export default {
       async function reopenOffers(id) {
         const order = await sql("SELECT * FROM orders WHERE id=? AND cancelled=0 AND provider IS NULL AND candidate IS NULL AND start>?", id, now).first();
         if (!order) return;
-        const helpers = (await sql("SELECT p.user,p.schedule FROM profiles p WHERE p.available=1 AND p.user<>? AND p.city=? AND p.category=? AND (? IS NULL OR p.user=?) AND NOT EXISTS(SELECT 1 FROM offers f WHERE f.order_id=? AND f.helper=p.user AND f.declined_at IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM orders o WHERE o.cancelled=0 AND (o.provider=p.user OR (o.candidate=p.user AND o.candidate_until>?)) AND o.start<? AND o.end>?)",
+        const helpers = (await sql("SELECT p.user,p.schedule FROM profiles p WHERE p.available=1 AND p.user<>? AND p.city=? AND EXISTS(SELECT 1 FROM json_each(COALESCE(p.service_categories,json_array(p.category))) s JOIN categories allowed ON allowed.id=s.value AND allowed.restricted=0 WHERE s.value=?) AND (? IS NULL OR p.user=?) AND NOT EXISTS(SELECT 1 FROM offers f WHERE f.order_id=? AND f.helper=p.user AND f.declined_at IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM orders o WHERE o.cancelled=0 AND (o.provider=p.user OR (o.candidate=p.user AND o.candidate_until>?)) AND o.start<? AND o.end>?)",
           order.customer,order.city,order.category,order.target,order.target,id,now,order.end,order.start).all()).results;
         const eligible=helpers.filter(p=>covers(JSON.parse(p.schedule),order.start,order.end));
         const ops = eligible.map(p=>sql(
@@ -478,7 +475,7 @@ export default {
           await sql(
             "SELECT orders.*,(SELECT alias FROM profiles WHERE user=orders.candidate) AS candidate_alias,(SELECT AVG(stars) FROM ratings r JOIN orders done ON done.id=r.order_id WHERE done.provider=orders.candidate) AS candidate_rating,EXISTS(SELECT 1 FROM offers f WHERE f.order_id=orders.id AND f.helper=orders.target AND f.declined_at IS NOT NULL) AS target_declined," + customerBusy + " AS customer_busy,(SELECT stars FROM ratings WHERE order_id=orders.id) AS stars,EXISTS(SELECT 1 FROM test_wallet_entries WHERE ref='payment-'||orders.id) AS wallet_paid,(SELECT CASE WHEN status='reserved' AND expires<=unixepoch() THEN 'expired' ELSE status END FROM test_card_payments WHERE order_id=orders.id) AS card_status FROM orders WHERE customer=? OR provider=? OR (cancelled=0 AND candidate=?) OR (cancelled=0 AND customer<>? AND provider IS NULL AND candidate IS NULL AND (target IS NULL OR target=?) AND NOT EXISTS(SELECT 1 FROM offers f WHERE f.order_id=orders.id AND f.helper=? AND f.declined_at IS NOT NULL) AND " +
               audience +
-              " AND EXISTS(SELECT 1 FROM profiles p WHERE p.user=? AND p.available=1 AND p.city=orders.city AND p.category=orders.category))",
+              " AND EXISTS(SELECT 1 FROM profiles p WHERE p.user=? AND p.available=1 AND p.city=orders.city AND EXISTS(SELECT 1 FROM json_each(COALESCE(p.service_categories,json_array(p.category))) s JOIN categories allowed ON allowed.id=s.value AND allowed.restricted=0 WHERE s.value=orders.category)))",
             user.id,
             user.id,
             user.id,
@@ -531,7 +528,7 @@ export default {
           await sql(
             "SELECT f.order_id,f.seen,orders.start,orders.end,orders.provider," + customerBusy + " AS customer_busy FROM offers f JOIN orders ON orders.id=f.order_id WHERE f.helper=? AND f.declined_at IS NULL AND orders.cancelled=0 AND orders.start>? AND (orders.provider=? OR (orders.provider IS NULL AND orders.candidate IS NULL AND (orders.target IS NULL OR orders.target=?) AND " +
               audience +
-              " AND EXISTS(SELECT 1 FROM profiles p WHERE p.user=? AND p.available=1 AND p.city=orders.city AND p.category=orders.category))) ORDER BY f.id DESC",
+              " AND EXISTS(SELECT 1 FROM profiles p WHERE p.user=? AND p.available=1 AND p.city=orders.city AND EXISTS(SELECT 1 FROM json_each(COALESCE(p.service_categories,json_array(p.category))) s JOIN categories allowed ON allowed.id=s.value AND allowed.restricted=0 WHERE s.value=orders.category)))) ORDER BY f.id DESC",
             user.id, now, user.id, user.id, now, user.id, user.id,
           ).all()
         ).results;
@@ -574,7 +571,7 @@ export default {
         if (b.kind === "planned" && !b.target) return json({}, 400);
         if (b.target != null) {
           const target = await sql(
-            "SELECT p.schedule FROM profiles p WHERE p.user=? AND p.user<>? AND p.category=? AND p.city=? AND p.available=1 AND NOT EXISTS(SELECT 1 FROM orders o WHERE o.cancelled=0 AND (o.provider=p.user OR (o.candidate=p.user AND o.candidate_until>unixepoch()*1000)) AND o.start<? AND o.end>?)",
+            "SELECT p.schedule FROM profiles p WHERE p.user=? AND p.user<>? AND EXISTS(SELECT 1 FROM json_each(COALESCE(p.service_categories,json_array(p.category))) s JOIN categories allowed ON allowed.id=s.value AND allowed.restricted=0 WHERE s.value=?) AND p.city=? AND p.available=1 AND NOT EXISTS(SELECT 1 FROM orders o WHERE o.cancelled=0 AND (o.provider=p.user OR (o.candidate=p.user AND o.candidate_until>unixepoch()*1000)) AND o.start<? AND o.end>?)",
             b.target, user.id, b.category, b.city, b.end, b.start,
           ).first();
           if (!target || !covers(JSON.parse(target.schedule), b.start, b.end))
@@ -640,7 +637,7 @@ export default {
         {
           const helpers = (
             await sql(
-              "SELECT user,schedule FROM profiles p WHERE available=1 AND user<>? AND category=? AND city=? AND (? IS NULL OR user=?) AND NOT EXISTS(SELECT 1 FROM orders o WHERE o.cancelled=0 AND (o.provider=p.user OR (o.candidate=p.user AND o.candidate_until>unixepoch()*1000)) AND o.start<? AND o.end>?)",
+              "SELECT user,schedule FROM profiles p WHERE available=1 AND user<>? AND EXISTS(SELECT 1 FROM json_each(COALESCE(p.service_categories,json_array(p.category))) s JOIN categories allowed ON allowed.id=s.value AND allowed.restricted=0 WHERE s.value=?) AND city=? AND (? IS NULL OR user=?) AND NOT EXISTS(SELECT 1 FROM orders o WHERE o.cancelled=0 AND (o.provider=p.user OR (o.candidate=p.user AND o.candidate_until>unixepoch()*1000)) AND o.start<? AND o.end>?)",
               user.id,
               b.category,
               b.city,
@@ -697,7 +694,7 @@ export default {
         if (await customerConflict(order.customer, order.start, order.end, order.category, user.id, order.id, true))
           return json({ error: "customer_occupied" }, 409);
         const p = await sql(
-          "SELECT * FROM profiles WHERE user=? AND available=1 AND category=? AND city=?",
+          "SELECT * FROM profiles WHERE user=? AND available=1 AND EXISTS(SELECT 1 FROM json_each(COALESCE(profiles.service_categories,json_array(profiles.category))) s JOIN categories allowed ON allowed.id=s.value AND allowed.restricted=0 WHERE s.value=?) AND city=?",
           user.id,
           order.category,
           order.city,
@@ -705,7 +702,7 @@ export default {
         const canReceive = await offerAvailability();
         if (!p || !canReceive(order))
           return json({ error: "helper_unavailable" }, 409);
-        const guard = " WHERE cancelled=0 AND id=? AND provider IS NULL AND candidate IS NULL AND target IS ? AND start>? AND NOT EXISTS(SELECT 1 FROM offers f WHERE f.order_id=orders.id AND f.helper=? AND f.declined_at IS NOT NULL) AND EXISTS(SELECT 1 FROM profiles WHERE user=? AND available=1 AND schedule=? AND category=? AND city=?)";
+        const guard = " WHERE cancelled=0 AND id=? AND provider IS NULL AND candidate IS NULL AND target IS ? AND start>? AND NOT EXISTS(SELECT 1 FROM offers f WHERE f.order_id=orders.id AND f.helper=? AND f.declined_at IS NOT NULL) AND EXISTS(SELECT 1 FROM profiles WHERE user=? AND available=1 AND schedule=? AND EXISTS(SELECT 1 FROM json_each(COALESCE(profiles.service_categories,json_array(profiles.category))) s JOIN categories allowed ON allowed.id=s.value AND allowed.restricted=0 WHERE s.value=?) AND city=?)";
         const args = [b.id,order.target,now,user.id,user.id,p.schedule,order.category,order.city];
         await sql("INSERT OR IGNORE INTO offers(order_id,helper) VALUES(?,?)",b.id,user.id).run();
         const direct = order.target === user.id;
@@ -730,9 +727,9 @@ export default {
         const order = await sql("SELECT * FROM orders WHERE id=? AND customer=? AND cancelled=0 AND provider IS NULL AND candidate=? AND candidate_until>? AND start>?",b.id,user.id,b.candidate,now,now).first();
         if (!order) return json({},409);
         if (b.decision==="approve") {
-          const profile=await sql("SELECT schedule FROM profiles WHERE user=? AND available=1 AND city=? AND category=?",b.candidate,order.city,order.category).first();
+          const profile=await sql("SELECT schedule FROM profiles WHERE user=? AND available=1 AND city=? AND EXISTS(SELECT 1 FROM json_each(COALESCE(profiles.service_categories,json_array(profiles.category))) s JOIN categories allowed ON allowed.id=s.value AND allowed.restricted=0 WHERE s.value=?)",b.candidate,order.city,order.category).first();
           if(!profile || !covers(JSON.parse(profile.schedule),order.start,order.end)) return json({error:"helper_unavailable"},409);
-          const r = await sql("UPDATE orders SET provider=candidate,candidate=NULL,candidate_until=NULL WHERE id=? AND customer=? AND cancelled=0 AND provider IS NULL AND candidate=? AND candidate_until>? AND EXISTS(SELECT 1 FROM profiles p WHERE p.user=orders.candidate AND p.available=1 AND p.city=orders.city AND p.category=orders.category AND p.schedule=?) AND NOT EXISTS(SELECT 1 FROM offers f WHERE f.order_id=orders.id AND f.helper=orders.candidate AND f.declined_at IS NOT NULL)",b.id,user.id,b.candidate,now,profile.schedule).run();
+          const r = await sql("UPDATE orders SET provider=candidate,candidate=NULL,candidate_until=NULL WHERE id=? AND customer=? AND cancelled=0 AND provider IS NULL AND candidate=? AND candidate_until>? AND EXISTS(SELECT 1 FROM profiles p WHERE p.user=orders.candidate AND p.available=1 AND p.city=orders.city AND EXISTS(SELECT 1 FROM json_each(COALESCE(p.service_categories,json_array(p.category))) s JOIN categories allowed ON allowed.id=s.value AND allowed.restricted=0 WHERE s.value=orders.category) AND p.schedule=?) AND NOT EXISTS(SELECT 1 FROM offers f WHERE f.order_id=orders.id AND f.helper=orders.candidate AND f.declined_at IS NOT NULL)",b.id,user.id,b.candidate,now,profile.schedule).run();
           if (r.meta.changes && env.queuePush) env.queuePush(notifyUser(sql,b.candidate,url.origin));
           return json({},r.meta.changes?200:409);
         }
@@ -750,7 +747,7 @@ export default {
         if (!order) return json({},409);
         const target = b.target ?? null;
         if (target !== null) {
-          const p = await sql("SELECT schedule FROM profiles WHERE user=? AND user<>? AND available=1 AND city=? AND category=? AND NOT EXISTS(SELECT 1 FROM offers f WHERE f.order_id=? AND f.helper=profiles.user AND f.declined_at IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM orders o WHERE o.cancelled=0 AND (o.provider=profiles.user OR (o.candidate=profiles.user AND o.candidate_until>?)) AND o.start<? AND o.end>?)",target,user.id,order.city,order.category,order.id,now,order.end,order.start).first();
+          const p = await sql("SELECT schedule FROM profiles WHERE user=? AND user<>? AND available=1 AND city=? AND EXISTS(SELECT 1 FROM json_each(COALESCE(profiles.service_categories,json_array(profiles.category))) s JOIN categories allowed ON allowed.id=s.value AND allowed.restricted=0 WHERE s.value=?) AND NOT EXISTS(SELECT 1 FROM offers f WHERE f.order_id=? AND f.helper=profiles.user AND f.declined_at IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM orders o WHERE o.cancelled=0 AND (o.provider=profiles.user OR (o.candidate=profiles.user AND o.candidate_until>?)) AND o.start<? AND o.end>?)",target,user.id,order.city,order.category,order.id,now,order.end,order.start).first();
           if (!p || !covers(JSON.parse(p.schedule),order.start,order.end)) return json({error:"helper_unavailable"},409);
         }
         const r = await sql("UPDATE orders SET target=?,kind=?,audience='all' WHERE id=? AND customer=? AND target=? AND provider IS NULL AND candidate IS NULL AND cancelled=0",target,target===null?"urgent":"planned",b.id,user.id,order.target).run();
@@ -821,7 +818,7 @@ export default {
           return json({}, 400);
         const rows = (
           await sql(
-            "WITH scores AS (SELECT o.provider,AVG(r.stars) rating,COUNT(*) rating_count FROM ratings r JOIN orders o ON o.id=r.order_id GROUP BY o.provider) SELECT p.user,p.alias,p.city,p.category,p.schedule,s.rating,COALESCE(s.rating_count,0) rating_count FROM profiles p LEFT JOIN scores s ON s.provider=p.user WHERE user<>? AND available=1 AND city=? AND category=? AND NOT EXISTS(SELECT 1 FROM orders o WHERE o.cancelled=0 AND (o.provider=p.user OR (o.candidate=p.user AND o.candidate_until>unixepoch()*1000)) AND o.start<? AND o.end>?) ORDER BY s.rating DESC,s.rating_count DESC,p.user",
+            "WITH scores AS (SELECT o.provider,AVG(r.stars) rating,COUNT(*) rating_count FROM ratings r JOIN orders o ON o.id=r.order_id GROUP BY o.provider) SELECT p.user,p.alias,p.city,p.category,p.schedule,s.rating,COALESCE(s.rating_count,0) rating_count FROM profiles p LEFT JOIN scores s ON s.provider=p.user WHERE user<>? AND available=1 AND city=? AND EXISTS(SELECT 1 FROM json_each(COALESCE(p.service_categories,json_array(p.category))) s JOIN categories allowed ON allowed.id=s.value AND allowed.restricted=0 WHERE s.value=?) AND NOT EXISTS(SELECT 1 FROM orders o WHERE o.cancelled=0 AND (o.provider=p.user OR (o.candidate=p.user AND o.candidate_until>unixepoch()*1000)) AND o.start<? AND o.end>?) ORDER BY s.rating DESC,s.rating_count DESC,p.user",
             user.id,
             b.city,
             b.category,
@@ -832,7 +829,7 @@ export default {
         return json(
           rows
             .filter((p) => covers(JSON.parse(p.schedule), b.start, b.end))
-            .map(({ schedule, ...profile }) => profile),
+            .map(({ schedule, ...profile }) => ({...profile,category:b.category})),
         );
       }
       if (path === "/api/admin" && !post) {
@@ -847,6 +844,7 @@ export default {
     } catch (e) {
       if (/test_wallet_insufficient/.test(String(e.cause || e)))
         return json({ error: "test_wallet_insufficient" }, 409);
+      if (/invalid_services/.test(String(e.cause || e))) return json({error:"invalid_services"},400);
       if (/customer_occupied/.test(String(e.cause || e)))
         return json({ error: "customer_occupied" }, 409);
       if (/occupied|UNIQUE constraint/.test(String(e.cause || e)))
