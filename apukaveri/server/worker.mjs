@@ -128,11 +128,11 @@ export default {
       const session = await digest(adminMode?secret+"."+adminSecret:secret);
       const pilot = env.pilotAccount;
       const user = adminMode
-        ? (adminEnabled&&secret?await sql("SELECT a.id,a.owner,a.pilot_role FROM accounts a JOIN tokens t ON a.id=t.user WHERE t.hash=? AND t.purpose='admin_session' AND t.expires>? AND a.owner=1 AND a.pilot_role IS NULL",session,now).first():null)
+        ? (adminEnabled&&secret?await sql("SELECT a.id,a.owner,a.pilot_role,a.staff_role FROM accounts a JOIN tokens t ON a.id=t.user WHERE t.hash=? AND t.purpose='admin_session' AND t.expires>? AND a.account_state='active' AND ((a.owner=1 AND a.pilot_role IS NULL) OR (a.owner=0 AND a.staff_role IN ('admin','moderator') AND a.verified=1 AND a.pilot_role IS NOT NULL))",session,now).first():null)
         : pilot
-        ? await sql("SELECT id,owner,pilot_role FROM accounts WHERE email=? AND pilot_role=?", pilot.email, pilot.role).first()
+        ? await sql("SELECT id,owner,pilot_role,staff_role FROM accounts WHERE email=? AND pilot_role=? AND account_state='active'", pilot.email, pilot.role).first()
         : await sql(
-          "SELECT a.id,a.owner,a.pilot_role FROM accounts a JOIN tokens t ON a.id=t.user WHERE t.hash=? AND purpose='session' AND expires>? AND (a.pilot_role IS NOT NULL)=?",
+          "SELECT a.id,a.owner,a.pilot_role,a.staff_role FROM accounts a JOIN tokens t ON a.id=t.user WHERE t.hash=? AND purpose='session' AND expires>? AND a.account_state='active' AND (a.pilot_role IS NOT NULL)=?",
           session,
           now,
           Number(Boolean(env.invitationPilot)),
@@ -173,11 +173,22 @@ export default {
         if(different)return json({},401);
         const email="demo-owner@example.invalid";
         await sql("INSERT OR IGNORE INTO accounts(email,password,verified,owner,pilot_role) VALUES(?,?,1,1,NULL)",email,"disabled-"+crypto.randomUUID()).run();
-        const owner=await sql("SELECT id FROM accounts WHERE email=? AND verified=1 AND owner=1 AND pilot_role IS NULL",email).first();
+        const owner=await sql("SELECT id FROM accounts WHERE email=? AND verified=1 AND owner=1 AND pilot_role IS NULL AND account_state='active'",email).first();
         if(!owner)return json({},409);
         await sql("INSERT OR IGNORE INTO profiles(user,alias) VALUES(?,'Administrator')",owner.id).run();
         const token=crypto.randomUUID(),ttl=(b.remember===true?30:1)*86400000;
         await sql("INSERT INTO tokens VALUES(?,?,?,?)",await digest(token+"."+adminSecret),owner.id,"admin_session",now+ttl).run();
+        return json({ok:true},200,{"Set-Cookie":"ak_admin_session="+token+"; HttpOnly; SameSite=Strict; Path=/; Secure; Max-Age="+ttl/1000});
+      }
+      // Staff use their own verified pilot account; never share the owner's password.
+      if(adminMode&&path==="/api/admin/staff-login"&&post){
+        if(!adminEnabled)return json({error:"owner_not_configured"},503);
+        if(typeof b.email!=="string"||b.email.length>254||typeof b.password!=="string"||b.password.length<12||b.password.length>128)return json({},401);
+        const a=await sql("SELECT id,password FROM accounts WHERE email=? AND verified=1 AND owner=0 AND pilot_role IS NOT NULL AND staff_role IN ('admin','moderator') AND account_state='active'",b.email.trim().toLowerCase()).first();
+        const hash=await password(b.password,a?.password.split(".")[0]||"invalid-staff-account");
+        if(!a||hash!==a.password)return json({},401);
+        const token=crypto.randomUUID(),ttl=(b.remember===true?30:1)*86400000;
+        await sql("INSERT INTO tokens VALUES(?,?,?,?)",await digest(token+"."+adminSecret),a.id,"admin_session",now+ttl).run();
         return json({ok:true},200,{"Set-Cookie":"ak_admin_session="+token+"; HttpOnly; SameSite=Strict; Path=/; Secure; Max-Age="+ttl/1000});
       }
       if(adminMode&&path==="/api/admin/logout"&&post){
@@ -203,7 +214,7 @@ export default {
           b.email,
         ).first();
         if (path.endsWith("/recover")) {
-          if (a && env.deliver)
+          if (a?.account_state==="active" && env.deliver)
             await env.deliver(
               b.email,
               "reset",
@@ -252,7 +263,7 @@ export default {
           return json({ ok: true }, 201);
         }
         if (
-          !a?.verified || Boolean(a.pilot_role) !== Boolean(env.invitationPilot) ||
+          !a?.verified || a.account_state!=="active" || Boolean(a.pilot_role) !== Boolean(env.invitationPilot) ||
           (await password(b.password, a.password.split(".")[0])) !== a.password
         )
           return json({}, 401);
@@ -313,6 +324,35 @@ export default {
         return json({}, result[0].meta.changes ? 200 : 400);
       }
       if (!user) return json({}, 401);
+      // Explicit route allowlist: delegated roles cannot reach finance, policy, dispute decisions or owner secrets.
+      const staff=adminMode&&user.owner!==1&&["admin","moderator"].includes(user.staff_role);
+      if(staff&&!["/api/admin","/api/admin/access","/api/admin/users","/api/admin/users/manage"].includes(path))return json({},403);
+      if(path==="/api/admin/access"&&!post){
+        if(!user.owner&&!staff)return json({},403);
+        return json({role:user.owner?"owner":user.staff_role,id:user.id});
+      }
+      if(path==="/api/admin/users"&&!post){
+        if(!user.owner&&!staff)return json({},403);
+        return json((await sql("SELECT a.id,a.pilot_role,a.verified,a.staff_role,a.account_state,a.moderation_reason,a.moderation_at,p.alias,p.city,p.available,(SELECT COUNT(*) FROM orders o WHERE o.deleted_at IS NULL AND (o.customer=a.id OR o.provider=a.id)) orders_count,(SELECT COUNT(*) FROM orders o WHERE o.deleted_at IS NULL AND (o.customer=a.id OR o.provider=a.id) AND (EXISTS(SELECT 1 FROM order_disputes d WHERE d.order_id=o.id AND d.status='open') OR (o.cancelled=0 AND NOT EXISTS(SELECT 1 FROM events e WHERE e.order_id=o.id AND e.kind='completion_confirmed')))) active_orders FROM accounts a LEFT JOIN profiles p ON p.user=a.id WHERE a.owner=0 ORDER BY a.id DESC LIMIT 500").all()).results);
+      }
+      if(path==="/api/admin/users/manage"&&post){
+        if(!user.owner&&!staff)return json({},403);
+        const reason=typeof b.reason==="string"?b.reason.trim():"";
+        if(!Number.isSafeInteger(b.id)||b.id<=0||b.id===user.id||reason.length<3||reason.length>500||!["block","unblock","delete","admin","moderator","none"].includes(b.action))return json({},400);
+        const a=await sql("SELECT id,owner,verified,pilot_role,staff_role,account_state FROM accounts WHERE id=?",b.id).first();
+        if(!a||a.owner||a.account_state==="deleted")return json({},403);
+        const roleChange=["admin","moderator","none"].includes(b.action);
+        if(!user.owner&&(roleChange||a.staff_role!=="none"||b.action==="delete"&&user.staff_role!=="admin"))return json({},403);
+        if(roleChange&&b.action!=="none"&&(a.account_state!=="active"||!a.verified||!a.pilot_role))return json({error:"moderation_forbidden"},409);
+        const state=roleChange?a.account_state:b.action==="block"?"blocked":b.action==="unblock"?"active":"deleted";
+        const role=roleChange?b.action:state==="active"?a.staff_role:"none";
+        if(a.account_state===state&&a.staff_role===role)return json({ok:true,unchanged:true});
+        // Deactivation is an archive operation; unresolved orders, balances and debts must be handled first.
+        const guard=state==="deleted"?" AND NOT EXISTS(SELECT 1 FROM orders o WHERE o.deleted_at IS NULL AND (o.customer=accounts.id OR o.provider=accounts.id) AND (EXISTS(SELECT 1 FROM order_disputes d WHERE d.order_id=o.id AND d.status='open') OR (o.cancelled=0 AND NOT EXISTS(SELECT 1 FROM events e WHERE e.order_id=o.id AND e.kind='completion_confirmed')))) AND COALESCE((SELECT SUM(w.cents) FROM test_wallet_entries w WHERE w.account=accounts.id),0)=0 AND NOT EXISTS(SELECT 1 FROM paid_dispute_status d JOIN orders o ON o.id=d.order_id WHERE (o.customer=accounts.id OR o.provider=accounts.id) AND d.debt+d.fee_pending>0)":"";
+        const result=await sql("UPDATE accounts SET account_state=?,staff_role=?,moderation_actor=?,moderation_reason=?,moderation_at=? WHERE id=? AND owner=0 AND account_state=? AND staff_role=?"+guard,state,role,user.id,reason,now,a.id,a.account_state,a.staff_role).run();
+        return result.meta.changes?json({ok:true}):json({error:"account_has_obligations_or_changed"},409);
+      }
+
       if(adminMode&&path==="/api/admin/push/key"&&!post)return json({key:(await signingKey(sql)).public_key});
       if(adminMode&&path==="/api/admin/push/subscribe"&&post){
         if(!validEndpoint(b.endpoint))return json({},400);
@@ -934,7 +974,8 @@ export default {
         );
       }
       if (path === "/api/admin" && !post) {
-        if (!user.owner) return json({}, 403);
+        if (!user.owner&&!staff) return json({}, 403);
+        if(staff)return json({role:user.staff_role});
         return json(
           await sql(
             "SELECT (SELECT count(*) FROM accounts) users,(SELECT count(*) FROM orders) orders",
@@ -946,6 +987,7 @@ export default {
       if (/test_wallet_insufficient/.test(String(e.cause || e)))
         return json({ error: "test_wallet_insufficient" }, 409);
       if (/one_pending_proposal|UNIQUE constraint failed: order_proposals.order_id/.test(String(e.cause || e))) return json({error:"order_locked"},409);
+      if (/moderation_forbidden/.test(String(e.cause || e))) return json({error:"moderation_forbidden"},403);
       if (/order_locked/.test(String(e.cause || e))) return json({error:"order_locked"},409);
       if (/invalid_services/.test(String(e.cause || e))) return json({error:"invalid_services"},400);
       if (/customer_occupied/.test(String(e.cause || e)))
