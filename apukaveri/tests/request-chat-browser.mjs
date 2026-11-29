@@ -1,0 +1,87 @@
+import { chromium, webkit, devices } from "playwright";
+import { createServer } from "node:http";
+import { readFile } from "node:fs/promises";
+import assert from "node:assert/strict";
+import { database } from "../server/local.mjs";
+import worker,{password} from "../server/worker.mjs";
+import {adminIconResponse} from "../server/admin-icons.mjs";
+const db=database(),secret="qa-owner-secret-not-a-real-password-1234",pass="qa-staff-password-1234",env={MODE:"synthetic",DB:db,invitationPilot:true,PILOT_ADMIN_PASSWORD:secret};
+const run=(q,...a)=>db.prepare(q).bind(...a).run();
+run("INSERT INTO accounts(id,email,password,verified,pilot_role) VALUES(101,'demo-browserqa@example.invalid',?,1,'customer')",await password(pass,"qa-browser"));
+run("INSERT INTO profiles(user,alias,available,city) VALUES(101,'Browser QA',1,'Joensuu')");
+const schedule=JSON.stringify({weekly:Object.fromEntries(Array.from({length:7},(_,i)=>[i,[{start:"00:00",end:"24:00"}]]))});
+run("UPDATE profiles SET city='Kitee',category=3 WHERE user=101");
+run("INSERT INTO accounts(id,email,password,verified,pilot_role) VALUES(102,'demo-browserhelper@example.invalid',?,1,'helper')",await password(pass,"qa-helper"));
+run("INSERT INTO profiles(user,alias,available,city,category,schedule) VALUES(102,'Browser QA',1,'Kitee',3,?)",schedule);
+const root=new URL("../server-build/",import.meta.url);
+let base;
+const server=createServer(async(req,res)=>{
+ try{
+  const url=new URL(req.url,base);let response;
+  if(url.pathname.startsWith("/api/")){
+   const chunks=[];for await(const chunk of req)chunks.push(chunk);
+   const body=Buffer.concat(chunks);response=await worker.fetch(new Request(url,{method:req.method,headers:req.headers,...(body.length?{body}: {})}),env);
+  }else if(["/admin-icon.svg","/admin-icon192.png"].includes(url.pathname))response=adminIconResponse(url.pathname);
+  else {
+   const file=url.pathname==="/admin"?"admin.html":url.pathname==="/"?"sandbox.html":url.pathname.slice(1);
+   if(!/^[a-zA-Z0-9._-]+$/.test(file))throw Error("invalid asset");
+   const data=await readFile(new URL(file,root));
+   const mime=file.endsWith(".html")?"text/html; charset=utf-8":file.endsWith(".mjs")||file.endsWith(".js")?"text/javascript":file.endsWith(".svg")?"image/svg+xml":file.endsWith(".png")?"image/png":"application/json";
+   response=new Response(data,{headers:{"Content-Type":mime}});
+  }
+  res.writeHead(response.status,Object.fromEntries(response.headers));res.end(Buffer.from(await response.arrayBuffer()));
+ }catch(e){res.writeHead(404).end(String(e));}
+});
+await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));base="http://127.0.0.1:"+server.address().port;
+try{
+ for(const [engine,kind] of [[chromium,"Chromium"],[webkit,"WebKit"]]){
+  const browser=await engine.launch({headless:true});
+  try{
+   async function session(email){
+    const c=await browser.newContext({...devices["iPhone 13"],viewport:{width:390,height:844},colorScheme:"dark",serviceWorkers:"block"});
+    await c.addInitScript(()=>localStorage.setItem("apukaveri-demo-language","ru"));
+    const auth=await c.request.post(base+"/api/login",{headers:{Origin:base},data:{email,password:pass}});
+    assert.equal(auth.status(),200,await auth.text());
+    await c.addCookies([{name:"ak_session",value:auth.headers()["set-cookie"].match(/ak_session=([^;]+)/)[1],url:base,httpOnly:true,sameSite:"Strict"}]);return c;
+   }
+   const buyer=await session("demo-browserqa@example.invalid"),helper=await session("demo-browserhelper@example.invalid");
+   const a=await buyer.newPage(),b=await helper.newPage(),errors=[];
+   a.on("pageerror",e=>errors.push(String(e)));b.on("pageerror",e=>errors.push(String(e)));
+   await a.goto(base+"/");
+   await a.locator('[data-screen-link="create"]:visible').first().click();
+   const field=a.locator("#orderDescription");await field.waitFor({state:"visible"});
+   assert.equal(await field.getAttribute("required"),"");
+   assert.equal(await field.getAttribute("maxlength"),"2000");
+   await a.locator('[data-action="18"]:visible').click();
+   assert.equal(await field.evaluate(n=>n.validity.valueMissing),true);
+   const description="Browser QA: walk the dog and use the blue leash.";
+   await field.fill(description);await a.locator("#labour").fill("25");
+   const start=Math.ceil(Date.now()/60000)*60000+(kind==="Chromium"?3:5)*86400000;
+   const created=await buyer.request.post(base+"/api/orders",{headers:{Origin:base},data:{kind:"planned",target:102,city:"Kitee",category:3,start,end:start+3600000,labour:2500,description}});
+   assert.equal(created.status(),201,await created.text());const {id}=await created.json();
+   // Load the request through the actual helper interface.
+   await b.goto(base+"/");
+   await b.locator('[data-nav="orders"]').click();
+   const card=b.locator(".order-card").filter({hasText:description});await card.waitFor();
+   await card.locator('[data-chat-order="'+id+'"]').click();
+   await b.locator(".chat-person").filter({hasText:"Заказчик"}).waitFor();
+   assert.match(await b.locator(".chat-person").innerText(),/#101/);
+   assert.match(await b.locator(".chat-recipient").innerText(),/#102.*#101/);
+   assert.equal(await b.locator(".task-description-card:visible").last().innerText().then(x=>x.includes(description)),true);
+   await b.locator(".chat-compose textarea").fill("Mistaken test message");
+   await b.locator(".chat-compose button").click();
+   const bubble=b.locator(".chat-bubble.own").filter({hasText:"Mistaken test message"});await bubble.waitFor();
+   await bubble.getByRole("button",{name:"Редактировать",exact:true}).click();
+   await b.locator(".chat-edit-input").fill("Corrected test message");
+   await b.locator(".chat-bubble.own").getByRole("button",{name:"Сохранить",exact:true}).click();
+   const revised=b.locator(".chat-bubble.own").filter({hasText:"Corrected test message"});await revised.waitFor();
+   b.once("dialog",d=>d.accept());
+   await revised.getByRole("button",{name:"Удалить",exact:true}).click();
+   await b.locator(".chat-bubble.message-deleted").filter({hasText:"Сообщение удалено"}).waitFor();
+   assert.equal(await b.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+   assert.deepEqual(errors,[]);
+   await buyer.close();await helper.close();
+   console.log("PASS "+kind+": task field, mandatory validation, recipient identity, message edit and deletion");
+  }finally{await browser.close();}
+ }
+}finally{await new Promise(resolve=>server.close(resolve));}
