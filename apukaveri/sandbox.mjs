@@ -629,7 +629,7 @@ function render() {
         await api("avatar", { pixels: value });
         pixels = value;
         displayThumbnail(el("avatar"), pixels);
-        el("status").textContent = t(22);
+        el("status").textContent = "";
       } catch (err) {
         el("status").textContent = t(23) + " " + err.message;
       }
@@ -998,6 +998,7 @@ async function refresh() {
   [cats, locations] = await Promise.all([api("categories"), api("locations")]);
   render();
   await orders();
+  ensureLiveConnection();
 }
 el("lang").onchange = async (e) => {
   locale = e.target.value;
@@ -1161,7 +1162,7 @@ el("app").onclick = async (e) => {
     if (i === 6 && pilotRole) {
       await api("register", { termsVersion, privacyVersion, locale });
       await refresh();
-      el("status").textContent = t(22);
+      el("status").textContent = "";
       return;
     }
     if ([6, 7, 10].includes(i))
@@ -1323,12 +1324,14 @@ el("app").onclick = async (e) => {
     if (i === 21) {
       await api("logout", {});
       me = null;
+      stopLiveConnection();
       activeScreen=activeNav="home";chatUnread=0;homeCounts={active:0,pending:0,incoming:0};
       history.replaceState(null,"",location.pathname+location.search);
       render();
     }
     if (me) await orders();
-    el("status").textContent = t(22);
+    // Ordinary successful actions and background refreshes need no global "Done" banner.
+    el("status").textContent = "";
   } catch (err) {
     el("status").textContent = t(23) + " (" + err.message + ")";
   }
@@ -1377,6 +1380,51 @@ document.addEventListener("keydown",event=>{
 });
 window.addEventListener("popstate",()=>{if(me)navigateScreen(screenFromLocation(),{historyMode:"none"});});
 window.addEventListener("hashchange",()=>{if(me&&activeScreen!==screenFromLocation())navigateScreen(screenFromLocation(),{historyMode:"none"});});
+let liveSocket=null,liveReconnect=null,liveRenew=null,liveDelay=1000,syncTimer=null,syncRunning=false,syncAgain=false;
+function stopLiveConnection(){
+  clearTimeout(liveReconnect);clearTimeout(liveRenew);liveReconnect=liveRenew=null;
+  const ws=liveSocket;liveSocket=null;if(ws)try{ws.close();}catch{}
+}
+function ensureLiveConnection(){
+  if(!me||document.hidden||location.protocol!=="https:"||!("WebSocket" in window)||liveSocket||liveReconnect)return;
+  let socket;
+  try{socket=new WebSocket("wss://"+location.host+"/api/live");}catch{return;}
+  liveSocket=socket;
+  socket.onopen=()=>{
+    if(socket!==liveSocket)return;
+    liveDelay=1000;
+    clearTimeout(liveRenew);
+    // Reauthorize regularly so a previously valid socket cannot outlive its login indefinitely.
+    liveRenew=setTimeout(()=>{if(socket===liveSocket)socket.close();},240000);
+    requestLiveSync();
+  };
+  socket.onmessage=event=>{if(socket===liveSocket&&event.data==="changed")requestLiveSync();};
+  socket.onerror=()=>{try{socket.close();}catch{}};
+  socket.onclose=()=>{
+    if(socket!==liveSocket)return;
+    liveSocket=null;clearTimeout(liveRenew);liveRenew=null;
+    if(!me||document.hidden)return;
+    const delay=liveDelay;liveDelay=Math.min(liveDelay*2,30000);
+    liveReconnect=setTimeout(()=>{liveReconnect=null;ensureLiveConnection();},delay);
+    requestLiveSync();
+  };
+}
+function requestLiveSync(){
+  if(!me||document.hidden)return;
+  if(syncRunning){syncAgain=true;return;}
+  if(syncTimer)return;
+  syncTimer=setTimeout(async()=>{
+    syncTimer=null;if(!me||document.hidden)return;
+    syncRunning=true;
+    try{
+      const edit=document.querySelector(".order-time-editor:not([hidden])");
+      await Promise.allSettled([chatUI.refresh(),edit?Promise.allSettled([refreshWallet(),refreshUnread()]):orders(true)]);
+    }finally{
+      syncRunning=false;
+      if(syncAgain){syncAgain=false;requestLiveSync();}
+    }
+  },100);
+}
 render();
 try {
   if (location.protocol === "https:") {
@@ -1389,12 +1437,21 @@ try {
 if (location.protocol !== "https:" && "serviceWorker" in navigator)
   navigator.serviceWorker.register("./sw.js").catch(() => {});
 
-function pollUnread() {
-  if (me && !document.hidden) {
-    chatUI.refresh();
-    if(document.querySelector(".order-time-editor:not([hidden])")) Promise.allSettled([refreshWallet(),refreshUnread()]);
-    else orders(true).catch(()=>{});
-  }
+function pollUnread(){
+  if(!me)return;
+  if(document.hidden){stopLiveConnection();return;}
+  ensureLiveConnection();requestLiveSync();
 }
-document.addEventListener("visibilitychange", pollUnread);
-setInterval(pollUnread, 5000);
+document.addEventListener("visibilitychange",pollUnread);
+window.addEventListener("focus",pollUnread);
+window.addEventListener("online",pollUnread);
+if("serviceWorker" in navigator)navigator.serviceWorker.addEventListener("message",event=>{
+  if(event.data?.type==="apukaveri-changed")requestLiveSync();
+});
+let lastFallback=0;
+setInterval(()=>{
+  if(!me||document.hidden)return;
+  ensureLiveConnection();
+  const interval=liveSocket?.readyState===1?30000:5000;
+  if(Date.now()-lastFallback>=interval){lastFallback=Date.now();requestLiveSync();}
+},5000);
