@@ -127,7 +127,7 @@ try{
    await calendar.locator('[data-cal-time="day:0:start"]').fill("09:00");await calendar.locator('[data-cal-time="day:0:end"]').fill("12:00");
    await calendar.locator('[data-cal-action="addDay"]').click();
    await calendar.locator('[data-cal-time="day:1:start"]').fill("15:00");await calendar.locator('[data-cal-time="day:1:end"]').fill("19:00");
-   const [savedCalendar]=await Promise.all([page.waitForResponse(r=>r.url().endsWith("/api/profile/availability")),calendar.locator('[data-cal-action="saveDay"]').click()]);assert.equal(savedCalendar.status(),200,await savedCalendar.text());await calendar.locator(".cal-status").filter({hasText:"График сохранён"}).waitFor();
+   const [savedCalendar]=await Promise.all([page.waitForResponse(r=>r.url().endsWith("/api/profile/availability")),calendar.locator('[data-cal-action="saveDay"]').click()]);assert.equal(savedCalendar.status(),200,await savedCalendar.text());await calendar.locator(".cal-status").filter({hasText:/\S/}).waitFor();assert.equal(await calendar.locator(".cal-status").innerText(),"График сохранён");
    const stored=await (await context.request.get(base+"/api/me")).json();
    assert.deepEqual(JSON.parse(stored.schedule).overrides[date],[{start:"09:00",end:"12:00"},{start:"15:00",end:"19:00"}]);
    await Promise.all([page.waitForResponse(r=>r.url().endsWith("/api/profile/availability")),calendar.locator('[data-cal-action="offDay"]').click()]);
