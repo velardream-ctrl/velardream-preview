@@ -49,7 +49,15 @@ test("one credential switches roles; résumé and free/business admission",async
  await success(await call("profile/business",{businessId:"1234567-1",name:"Synthetic QA company"},helper));
  assert.equal((await (await call("me",undefined,helper)).json()).business.status,"pending");
  assert.equal((await call("admin/helper-access",{action:"review",id:me.id,status:"approved",reason:"QA"},helper)).status,401);
- await success(await call("admin/helper-access",{action:"review",id:me.id,status:"approved",reason:"Synthetic verification in isolated test"},owner));
+ const queue=await (await success(await call("admin/business-reviews",undefined,owner))).json();
+ const pending=queue.find(x=>x.id===me.id);assert.equal(pending.status,"pending");assert.equal(pending.business_id,"1234567-1");
+ assert.equal((await call("admin/business-reviews",undefined,helper)).status,401);
+ const decision={action:"review",id:me.id,status:"approved",reason:"Synthetic verification in isolated test",expectedStatus:"pending",expectedBusinessId:pending.business_id,expectedBusinessName:pending.business_name};
+ assert.equal((await call("admin/helper-access",{...decision,expectedBusinessName:"Outdated company"},owner)).status,409);
+ assert.equal((await call("admin/helper-access",{...decision,status:"test_approved"},owner)).status,409);
+ await success(await call("admin/helper-access",decision,owner));
+ assert.equal((await call("admin/helper-access",decision,owner)).status,409);
+ assert.equal((await (await success(await call("admin/business-reviews",undefined,owner))).json()).find(x=>x.id===me.id).status,"approved");
  const next={...slot,start:start+7200000,end:start+10800000};
  const matches=await (await call("search",next,buyer)).json();
  assert.ok(matches.some(x=>x.user===me.id&&x.helper_bio.includes("careful")));
