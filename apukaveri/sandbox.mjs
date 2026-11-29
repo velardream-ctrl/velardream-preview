@@ -1,4 +1,4 @@
-import {specialtyAxes,validSpecialty,specialtyLabel} from "./service-categories.mjs";
+import {specialtyAxes,validSpecialty,specialtyLabel,volunteerIcon} from "./service-categories.mjs";
 import { createOrderChat, disputeStage, paidDisputeDetails } from "./order-chat-ui.mjs";
 import { initTheme } from "./theme.mjs";
 import { termsVersion, privacyVersion, registrationCopy } from "./registration-terms.mjs";
@@ -639,6 +639,7 @@ function renderProfileSpecialties(){
  }
 }
 let readOrderSpecialty=()=>null;
+function applyVolunteerPrice(){const free=Number(el("orderCategory")?.value)===13;for(const id of ["labour","expenses"]){const input=el(id);if(input){if(free)input.value="0";input.readOnly=free;}}const model=el("model");if(model)model.disabled=free;const note=el("volunteerPriceNote");if(note)note.hidden=!free;}
 function renderOrderSpecialty(preset){
  const holder=el("orderSpecialty");if(!holder)return;holder.replaceChildren();
  const kind=cats.find(c=>c.id===Number(el("orderCategory")?.value))?.specialty_kind;
@@ -653,6 +654,18 @@ function updateServiceCount(){
   el("serviceCount").textContent=servicesCopy[locale].count+": "+count;
   el("saveServices").disabled=count===0;
 }
+const panelCopy={
+ ru:{steps:["О себе","Услуги","Статус","Проверка"],categories:"Категории услуг",access:"Доступность зависит от вашего статуса",free:"Бесплатно",paid:"Платно",onlyBusiness:"Только с Y-tunnus",locked:"Недоступно",volunteer:"Волонтёрство",volunteerDesc:"Безвозмездная помощь людям. Без оплаты, комиссии и компенсаций.",request:"Попросить помощи",choose:"Выбрать волонтёрство",review:"Готовность к заказам",reviewHint:"Заполните анкету, выберите разрешённые услуги и график. Проверка бизнеса нужна для платных заказов.",volunteerStatus:"Волонтёр / бесплатная помощь",businessStatus:"Предприниматель (Tmi, Oy и др.)",businessHint:"Платные услуги после проверки Y-tunnus.",freeHint:"Доступные бесплатные категории.",draft:"Платные услуги без Y-tunnus пока отключены. Месячный лимит — проект, не действующая налоговая льгота."},
+ fi:{steps:["Esittely","Palvelut","Asema","Tarkistus"],categories:"Palveluluokat",access:"Saatavuus riippuu asemastasi",free:"Maksuton",paid:"Maksullinen",onlyBusiness:"Vain Y-tunnuksella",locked:"Ei käytettävissä",volunteer:"Vapaaehtoistoiminta",volunteerDesc:"Vapaaehtoista apua ilman maksua, palkkiota tai kulukorvausta.",request:"Pyydä apua",choose:"Valitse vapaaehtoistoiminta",review:"Valmius tilauksiin",reviewHint:"Täytä esittely, valitse sallitut palvelut ja työaika. Maksullinen työ vaatii yrityksen tarkistuksen.",volunteerStatus:"Vapaaehtoinen / maksuton apu",businessStatus:"Yrittäjä (Tmi, Oy ym.)",businessHint:"Maksulliset palvelut Y-tunnuksen tarkistuksen jälkeen.",freeHint:"Sallitut maksuttomat palvelut.",draft:"Maksullinen yksityistyö on pois käytöstä. Kuukausiraja on luonnos, ei verovapaus."},
+ en:{steps:["About me","Services","Status","Review"],categories:"Service categories",access:"Eligibility depends on your status",free:"Free",paid:"Paid",onlyBusiness:"Business ID required",locked:"Unavailable",volunteer:"Volunteering",volunteerDesc:"Voluntary help without payment, fees or reimbursements.",request:"Request help",choose:"Choose volunteering",review:"Ready for requests",reviewHint:"Complete the profile, select permitted services and hours. Paid orders require business verification.",volunteerStatus:"Volunteer / free help",businessStatus:"Business (Tmi, Oy etc.)",businessHint:"Paid services after Business ID review.",freeHint:"Approved free services.",draft:"Paid private work is disabled. The monthly limit is a proposal, not a tax exemption."}
+};
+function volunteerCard(){
+ const w=panelCopy[locale];return '<section class="volunteer-card">'+volunteerIcon+'<div><h2>'+w.volunteer+'</h2><p>'+w.volunteerDesc+'</p><button type="button" data-volunteer-go>'+w[me.pilot_role==="helper"?"choose":"request"]+'</button></div></section>';
+}
+function helperSteps(){
+ const w=panelCopy[locale],ids=["helperCv","serviceFieldset","businessForm","helperReview"];
+ return '<nav class="helper-steps" aria-label="'+cvCopy[locale].title+'">'+w.steps.map((label,i)=>'<button type="button" data-helper-step="'+ids[i]+'" aria-current="'+(i===0?"step":"false")+'"><span>'+(i+1)+'</span><small>'+label+'</small></button>').join("")+'</nav>';
+}
 function showServiceChoices(){
   const holder=el("serviceChoices");
   holder.replaceChildren();
@@ -663,11 +676,11 @@ function showServiceChoices(){
     const input=document.createElement("input");input.type="checkbox";input.value=category.id;const access=me.permissions?.find(x=>x.category===category.id),locked=me.pilot_role==="helper"&&!access?.free_allowed&&!access?.paid_allowed;input.disabled=locked;input.checked=!locked&&saved.includes(category.id);
     const content=document.createElement("span");content.className="service-tile-content";
     const top=document.createElement("span");top.className="service-tile-top";
-    const icon=document.createElement("span");icon.className="service-tile-icon";icon.textContent=category.icon||"🤝";icon.setAttribute("aria-hidden","true");
+    const icon=document.createElement("span");icon.className="service-tile-icon";if(category.id===13)icon.innerHTML=volunteerIcon;else icon.textContent=category.icon||"🤝";icon.setAttribute("aria-hidden","true");
     const check=document.createElement("span");check.className="service-tile-check";check.setAttribute("aria-hidden","true");check.textContent="✓";
     top.append(icon,check);
     const title=document.createElement("span");title.className="service-tile-name";title.textContent=category[locale];
-    content.append(top,title);if(me.pilot_role==="helper"){const note=document.createElement("small");note.textContent=locked?"🔒 "+businessCopy[locale].denied:!access?.paid_allowed?businessCopy[locale].none:"";if(note.textContent)content.append(note);if(locked)tile.classList.add("service-locked");}tile.append(input,content);holder.append(tile);
+    content.append(top,title);if(me.pilot_role==="helper"){const w=panelCopy[locale],badges=document.createElement("span");badges.className="service-access-badges";for(const [label,kind] of [[access?.free_allowed?w.free:null,"free"],[access?.paid_allowed?w.paid:null,"paid"],[locked?(category.business_paid?w.onlyBusiness:w.locked):null,"locked"]]){if(label){const note=document.createElement("small");note.className="access-"+kind;note.textContent=label;badges.append(note);}}content.append(badges);if(locked)tile.classList.add("service-locked");}tile.append(input,content);holder.append(tile);
     input.addEventListener("change",()=>{updateServiceCount();renderProfileSpecialties();el("serviceNotice").textContent="";});
   }
   updateServiceCount();renderProfileSpecialties();
@@ -804,14 +817,14 @@ const businessCopy={
  en:{title:"Helper status",id:"Business ID (Y-tunnus)",name:"Business name",save:"Submit for review",none:"Free help",pending:"Pending review",approved:"Business verified",rejected:"Review rejected",test_approved:"Permission for simulated paid orders",hint:"Without a verified Business ID, only approved free help is available. Paid private work is disabled.",verify:"The administrator checks YTJ. A Business ID is not a professional licence.",invalid:"Check the Business ID and business name.",denied:"This service is unavailable for your helper status.",sent:"Submitted for review"}
 };
 function businessMarkup(){
- const w=businessCopy[locale],status=me.business?.status||"none";
- return '<section class="helper-cv" id="businessForm"><h3>'+w.title+'</h3><p class="cv-status">'+w[status]+'</p><p>'+w.hint+'</p><label>'+w.id+'<input id="businessId" maxlength="9" placeholder="1234567-8" autocomplete="off"></label><label>'+w.name+'<input id="businessName" maxlength="160" autocomplete="organization"></label><small>'+w.verify+'</small><button type="button" id="saveBusiness">'+w.save+'</button></section>';
+ const w=businessCopy[locale],v=panelCopy[locale],status=me.business?.status||"none";const approved=["approved","test_approved"].includes(status);
+ return '<section class="helper-cv" id="businessForm"><h3>'+w.title+'</h3><p class="cv-status">'+w[status]+'</p><div class="business-status-cards"><div class="status-card '+(!approved?"selected":"")+'">'+volunteerIcon+'<div><strong>'+v.volunteerStatus+'</strong><small>'+v.freeHint+'</small></div></div><div class="status-card '+(approved?"selected":"")+'">'+uiIcon("taskList")+'<div><strong>'+v.businessStatus+'</strong><small>'+v.businessHint+'</small></div></div></div><p>'+w.hint+'</p><label>'+w.id+'<input id="businessId" maxlength="9" placeholder="1234567-8" autocomplete="off"></label><label>'+w.name+'<input id="businessName" maxlength="160" autocomplete="organization"></label><small>'+w.verify+'</small><button type="button" id="saveBusiness">'+w.save+'</button></section>';
 }
 const cvFields=["bio","experience","qualifications","references"];
 function cvReady(account){return (account?.helper_bio||"").trim().length>=30&&(account?.helper_experience||"").trim().length>=10;}
 function cvMarkup(){
  const w=cvCopy[locale];
- return '<section class="helper-cv" id="helperCv"><h3>'+w.title+'</h3><p id="cvStatus" class="cv-status">'+(cvReady(me)?w.ready:w.missing)+'</p><p>'+w.hint+'</p>'+cvFields.map((k,i)=>'<label>'+w[k]+'<textarea id="cv-'+k+'" rows="3" maxlength="'+(i<2?1500:1000)+'"'+(i<2?' required minlength="'+(i===0?30:10)+'" placeholder="'+w[i===0?"bioHint":"expHint"]+'"':'')+'></textarea></label>').join("")+'<button type="button" id="saveHelperCv">'+w.save+'</button></section>';
+ return '<section class="helper-cv" id="helperCv"><h3>'+w.title+'</h3><p id="cvStatus" class="cv-status '+(cvReady(me)?"ready":"")+'">'+(cvReady(me)?w.ready:w.missing)+'</p><p>'+w.hint+'</p>'+cvFields.map((k,i)=>'<label>'+w[k]+'<textarea id="cv-'+k+'" rows="3" maxlength="'+(i<2?1500:1000)+'"'+(i<2?' required minlength="'+(i===0?30:10)+'" placeholder="'+w[i===0?"bioHint":"expHint"]+'"':'')+'></textarea></label>').join("")+'<button type="button" id="saveHelperCv">'+w.save+'</button></section>';
 }
 function publicCv(data,prefix="helper_"){
  const w=cvCopy[locale],details=document.createElement("details");details.className="helper-cv public-cv";
@@ -834,7 +847,7 @@ function roleMenuMarkup(){
 function homeMarkup(){
   const w=screenCopy[locale],n=navCopy[locale],helper=me.pilot_role==="helper";
   const tile=(key,title,hint,count)=>'<button type="button" class="home-tile" data-screen-link="'+key+'"><span class="home-tile-title">'+title+(count?'<strong id="homeCount-'+count+'" class="home-count">0</strong>':'')+'</span><span class="home-tile-hint">'+hint+'</span></button>';
-  if(me.pilot_role&&!pilotRole)return roleMenuMarkup()+'<button type="button" id="homeDisputeNotice" class="home-dispute-notice" data-screen-link="orders" data-target-tab="disputes" hidden></button>';
+  if(me.pilot_role&&!pilotRole)return roleMenuMarkup()+volunteerCard()+'<button type="button" id="homeDisputeNotice" class="home-dispute-notice" data-screen-link="orders" data-target-tab="disputes" hidden></button>';
   return '<section class="home-welcome"><h2>'+(helper?w.helperWelcome:w.welcome)+'</h2>'+
     (!helper?'<button type="button" class="home-primary" data-screen-link="create">'+w.create+'<span>'+w.createHint+'</span></button>':'')+'</section>'+
     '<button type="button" id="homeDisputeNotice" class="home-dispute-notice" data-screen-link="orders" data-target-tab="disputes" hidden></button>'+
@@ -961,9 +974,9 @@ function render() {
       '</legend><div id="spokenLanguages" class="actions"></div></fieldset>' +
       '<button type="button" id="savePersonal" class="profile-edit-button">'+personalCopy[locale].save+'</button>'+
       field(51,'<input id="photo" type="file" accept="image/png,image/jpeg,image/webp">')+button(52)+'</div>'+
-      '<div id="helperSettings"'+(me.pilot_role==="customer"?" hidden":"")+'><hr><h2>'+personalCopy[locale].services+'</h2>'+(me.pilot_role==="helper"?cvMarkup()+businessMarkup():"")+
-      '<fieldset class="service-fieldset"><legend>'+servicesCopy[locale].title+'</legend><p class="service-hint">'+servicesCopy[locale].hint+'</p><div id="serviceChoices" class="service-choices"></div><div id="profileSpecialties"></div><p id="serviceCount" aria-live="polite"></p><button id="saveServices" data-action="16" type="button">'+servicesCopy[locale].save+'</button><p id="serviceNotice" role="status"></p></fieldset>' +
-      field(15, '<input id="available" type="checkbox">') +
+      '<div id="helperSettings"'+(me.pilot_role==="customer"?" hidden":"")+'><hr><h2>'+personalCopy[locale].services+'</h2>'+(me.pilot_role==="helper"?helperSteps()+'<div class="helper-dashboard"><div class="helper-main">'+cvMarkup()+businessMarkup()+'</div><div class="helper-side">':"")+
+      '<fieldset class="service-fieldset" id="serviceFieldset"><legend>'+panelCopy[locale].categories+'</legend><p class="service-hint">'+panelCopy[locale].access+'</p><p class="service-hint">'+servicesCopy[locale].hint+'</p><div id="serviceChoices" class="service-choices"></div><div id="profileSpecialties"></div><p id="serviceCount" aria-live="polite"></p><button id="saveServices" data-action="16" type="button">'+servicesCopy[locale].save+'</button><p id="serviceNotice" role="status"></p></fieldset>' +
+      (me.pilot_role==="helper"?'<section class="helper-cv" id="helperReview"><h3>'+panelCopy[locale].review+'</h3><p>'+panelCopy[locale].reviewHint+'</p><p class="pilot-policy-note">'+panelCopy[locale].draft+'</p>':"")+field(15, '<input id="available" type="checkbox">') +
       "<details><summary>" +
       t(53) +
       '</summary><select id="day"></select><input type="date" id="date"><div class="actions"><input type="time" id="begin" value="09:00"><input type="time" id="end" value="17:00">' +
@@ -971,14 +984,14 @@ function render() {
       button(55) +
       button(56) +
       '</div><p id="intervals"></p></details>' +
-      button(16) +
+      button(16) + (me.pilot_role==="helper"?"</section></div></div>":"")+
       '</div></article><article id="customerOrders"><h2>' +
       (me.pilot_role === "helper" ? w[3] : w[2]) +
       '</h2><div id="createOrderFields"'  + (me.pilot_role === 'helper' ? ' hidden' : '') + '><p>' + w[9] + '</p><label><span id="orderMunicipalityLabel">' + orderMunicipality + '</span><select id="orderMunicipality" required></select></label>' +
       field(13, '<select id="orderCity" required></select>') +
       field(14, '<select id="orderCategory"></select>') + '<div id="orderSpecialty" hidden></div>' +
       '<label class="task-description-field"><strong>'+taskCopy[locale].title+'</strong><textarea id="orderDescription" required minlength="10" maxlength="2000" rows="4" aria-describedby="orderDescriptionHint" placeholder="'+taskCopy[locale].placeholder+'"></textarea><small id="orderDescriptionHint">'+taskCopy[locale].hint+'</small></label>' +
-      '<label><strong>' + priceLabels[locale][0] + '</strong><input id="labour" inputmode="decimal" required placeholder="25"></label>' +
+      '<p id="volunteerPriceNote" class="pilot-policy-note" hidden>'+panelCopy[locale].volunteerDesc+'</p><label><strong>' + priceLabels[locale][0] + '</strong><input id="labour" inputmode="decimal" required placeholder="25"></label>' +
       '<p>Europe/Helsinki</p><div class="actions create-order-time">' +
       field(58, '<input type="date" id="orderDate">') +
       field(59, '<input type="time" id="orderStart" value="12:00">') +
@@ -1063,7 +1076,7 @@ function render() {
       el("orderCategory").add(new Option(category.icon + " " + category[locale], category.id));
     }
     el("orderCategory").value = me.category || 3;
-    renderOrderSpecialty();el("orderCategory").addEventListener("change",()=>renderOrderSpecialty());
+    renderOrderSpecialty();applyVolunteerPrice();el("orderCategory").addEventListener("change",()=>{renderOrderSpecialty();applyVolunteerPrice();});
     setLocationSelects({
       municipality: el("orderMunicipality"),
       city: el("orderCity"),
@@ -1148,7 +1161,7 @@ function openOrderDraft(order, target) {
     label: el("orderMunicipalityLabel"), locations, locale,
     required: true, selectedCity: order.city,
   });
-  el("orderCategory").value = order.category;renderOrderSpecialty(order.specialty);
+  el("orderCategory").value = order.category;renderOrderSpecialty(order.specialty);applyVolunteerPrice();
   el("orderDescription").value=order.task_description||"";
   el("orderDate").value = helsinkiDate(Date.now() + 86400000);
   el("fold").checked = false;
@@ -1514,6 +1527,8 @@ el("app").onclick = async (e) => {
     }catch(err){noticeToast(roleMenuCopy[locale].fail,{error:true});}
     finally{for(const b of document.querySelectorAll("[data-switch-role]"))b.disabled=false;}return;
   }
+  const step=e.target.closest("button[data-helper-step]");if(step){for(const b of document.querySelectorAll("[data-helper-step]"))b.setAttribute("aria-current",b===step?"step":"false");el(step.dataset.helperStep)?.scrollIntoView({block:"start",behavior:"smooth"});return;}
+  if(e.target.closest("button[data-volunteer-go]")){if(me.pilot_role==="helper"){navigateScreen("profile");el("serviceFieldset")?.scrollIntoView({block:"start"});const v=el("serviceChoices")?.querySelector('input[value="13"]');if(v&&!v.disabled){v.checked=true;v.dispatchEvent(new Event("change"));}}else{navigateScreen("create");el("orderCategory").value="13";renderOrderSpecialty();applyVolunteerPrice();el("orderCategory").focus();}return;}
   const orderTab=e.target.closest("button[data-order-tab]");if(orderTab){selectOrderTab(orderTab.dataset.orderTab);return;}
   const navButton=e.target.closest("button[data-nav],button[data-screen-link]");
   if(navButton){navigateScreen(navButton.dataset.nav||navButton.dataset.screenLink);const tab=navButton.dataset.targetTab||({"homeCount-attention":homeCounts.disputeAttention?"disputes":me?.pilot_role==="helper"?"incoming":"pending","homeCount-active":"active"}[navButton.querySelector(".home-count")?.id]);if(tab)selectOrderTab(tab);if(navButton.dataset.focusField){const field=el(navButton.dataset.focusField);field?.scrollIntoView({block:"start"});if(field?.matches("input,select,textarea"))field.focus();}return;}
