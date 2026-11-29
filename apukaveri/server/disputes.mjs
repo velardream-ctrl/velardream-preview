@@ -11,7 +11,7 @@ export async function disputeApi({path,post,b,user,sql,json,now,env,url}){
  if(!o)return json({},404);
  const tell=id=>{if(env.queuePush)env.queuePush(notifyUser(sql,id,url.origin));};
  if(!admin&&path.endsWith("/open")){
-  if(!reasons.includes(b.reason)||!requests.includes(b.requested)||!validText(b.description,1500))return json({},400);
+  if(!reasons.includes(b.reason)||!requests.includes(b.requested)||!validText(b.description,1200))return json({},400);
   const limit=o.refundable_cents||0;
   const requestedRefund=b.requested==="full_refund"?limit:b.requested==="partial_refund"?b.requestedRefundCents:null;
   if(b.requested==="partial_refund"&&(!Number.isSafeInteger(requestedRefund)||requestedRefund<=0||requestedRefund>=limit)||b.requested==="full_refund"&&limit<=0||!["full_refund","partial_refund"].includes(b.requested)&&b.requestedRefundCents!=null)return json({error:"invalid_refund_amount"},400);
