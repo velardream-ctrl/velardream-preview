@@ -1,3 +1,4 @@
+import {reviewReasons,reviewReason,reviewReasonText} from "./business-review-reasons.mjs";
 import {initTheme} from "./theme.mjs";
 const words = [
   ["Omistajan näkymä", "Панель владельца", "Owner dashboard"],
@@ -247,7 +248,7 @@ const adminReviewWords={
  fi:{stage:"Ylläpidon päätös",history:"Neuvotteluhistoria",attempt:"Kierros",pending:"Odottaa vastausta",accepted:"Hyväksytty",rejected:"Hylätty",legacy:"Riita siirrettiin aiempien sääntöjen mukaan; ehdotuksia ei tallennettu.",payment:"Alkuperäinen testimaksu",available:"Jaettavissa",unavailable:"Automaattinen palautus ei ole mahdollinen. Varat on jaettu, niitä ei ole tai tilaus on suljettu. Selvitä tilanne ennen riidan sulkemista.",choose:"Valitse päätös",noMoney:"Riita suljetaan ilman palautusta tai maksua.",update:"Päivitä sovellus",version:"Sovellusversio",updated:"Tarkistetaan versio",latest:"Uusin versio on käytössä",install:"Asennetaanko uusi versio?",draft:"Tallenna keskeneräiset lomakkeet ja päätökset ensin.",offline:"Version tarkistus epäonnistui. Tarkista yhteys.",read:"Osapuolten keskustelu",review:"Virallinen päätös",open:"Odottaa ylläpidon päätöstä",resolved:"Riita ratkaistu",confirmNoMoney:"Suljetaanko riita ilman maksutoimia? Maksua ei palauteta.",refresh:"Päivitä tiedot"},
  en:{stage:"Administration decision",history:"Negotiation history",attempt:"Attempt",pending:"Waiting for reply",accepted:"Accepted",rejected:"Declined",legacy:"Dispute escalated under earlier rules; no offers were recorded.",payment:"Original test payment",available:"Available for settlement",unavailable:"Automatic refund is unavailable: funds were distributed, are absent, or the order is closed. Review the circumstances before closing.",choose:"Select a decision",noMoney:"The dispute closes without refund or payout.",update:"Update application",version:"Application version",updated:"Checking version",latest:"Latest version is installed",install:"Install the new version?",draft:"Save unfinished forms and dispute decisions first.",offline:"Could not check version. Check your connection.",read:"Participants’ conversation",review:"Official decision",open:"Waiting for administration decision",resolved:"Dispute resolved",confirmNoMoney:"Close without financial action? No money will be refunded.",refresh:"Refresh data"}
 };
-function hasAdminDraft(){return [...document.querySelectorAll("#businessReviewPanel textarea")].some(x=>x.value.trim())|| [...document.querySelectorAll(".user-card details textarea")].some(x=>x.value.trim())||!!userReason.trim()||dirtyAdminFields.size>0||[...supportDrafts.values()].some(d=>d.reply.trim()||d.reason.trim()||d.amount.trim()||(d.choice&&d.choice!=="")); }
+function hasAdminDraft(){return businessReviewDraft()|| [...document.querySelectorAll(".user-card details textarea")].some(x=>x.value.trim())||!!userReason.trim()||dirtyAdminFields.size>0||[...supportDrafts.values()].some(d=>d.reply.trim()||d.reason.trim()||d.amount.trim()||(d.choice&&d.choice!=="")); }
 function adminInstalledVersion(){return document.querySelector('meta[name="apukaveri-release"]')?.content||"dev";}
 async function checkAdminRelease(button){
  const w=adminReviewWords[lang];if(hasAdminDraft()){supportNotice(w.draft);return;}
@@ -570,6 +571,8 @@ async function copyBusinessId(field){
  try{if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(field.value);return true;}}catch{}
  try{field.focus();field.select();field.setSelectionRange(0,field.value.length);return document.execCommand("copy");}catch{return false;}
 }
+const reviewFormCopy={ru:{choose:"Выберите основание решения",comment:"Дополнительный комментарий (необязательно, кроме другой причины)",more:"Запросить уточнение",save:"Сохранить решение"},fi:{choose:"Valitse päätöksen peruste",comment:"Lisäkommentti (valinnainen, paitsi muu peruste)",more:"Pyydä lisätietoja",save:"Tallenna päätös"},en:{choose:"Choose a decision reason",comment:"Additional comment (optional except other reason)",more:"Request clarification",save:"Save decision"}};
+function businessReviewDraft(root=document){const panel=root===document?el("businessReviewPanel"):root;return !!panel&&[...panel.querySelectorAll("textarea,select.business-reason-select")].some(x=>x.value.trim());}
 const businessReviewCopy={
  ru:{title:"Проверка предприятий",pending:"Ожидают проверки",approved:"Подтверждены",rejected:"Отклонены",test_approved:"Тестовый допуск",none:"Без заявки",all:"Все",refresh:"Обновить",empty:"В этой группе нет заявок.",reason:"Основание решения",approve:"Подтвердить",reject:"Отклонить / отозвать",test:"Только тестовый допуск",check:"Проверить в YTJ",note:"Проверьте регистрацию, полномочия представителя, необходимые разрешения и страхование. Тестовый допуск не означает проверку предприятия.",saved:"Решение сохранено",error:"Не удалось загрузить или сохранить. Обновите очередь.",new:"Новая заявка на проверку предприятия",confirm:"Подтвердить решение?",search:"Поиск по названию, имени или Y-tunnus",helper:"Исполнитель",draft:"Сначала завершите редактирование решения."},
  fi:{title:"Yritysten tarkistus",pending:"Odottaa tarkistusta",approved:"Hyväksytty",rejected:"Hylätty",test_approved:"Testilupa",none:"Ei hakemusta",all:"Kaikki",refresh:"Päivitä",empty:"Ei hakemuksia tässä ryhmässä.",reason:"Päätöksen peruste",approve:"Hyväksy",reject:"Hylkää / peru",test:"Vain testilupa",check:"Tarkista YTJ:stä",note:"Tarkista rekisteröinti, edustusoikeus, luvat ja vakuutus. Testilupa ei ole yrityksen tarkistus.",saved:"Päätös tallennettu",error:"Lataus tai tallennus epäonnistui. Päivitä jono.",new:"Uusi yrityksen tarkistuspyyntö",confirm:"Vahvista päätös?",search:"Hae nimellä tai Y-tunnuksella",helper:"Auttaja",draft:"Viimeistele päätös ensin."},
@@ -588,14 +591,14 @@ async function refreshBusinessReviews(force=false){
  businessLoading=true;try{
  const rows=await api("admin/business-reviews");businessCount(rows);
  const changed=JSON.stringify(rows)!==JSON.stringify(businessRows);businessRows=rows;
- if((changed||force)&&!panel.querySelector("textarea:not(:placeholder-shown)"))drawBusinessReviews(panel);
+ if((changed||force)&&!businessReviewDraft(panel))drawBusinessReviews(panel);
  }catch{if(force)panel.querySelector(".business-review-error").textContent=businessReviewCopy[lang].error;}finally{businessLoading=false;}
 }
 function drawBusinessReviews(panel){
  const w=businessReviewCopy[lang],n=(tag,text,cls)=>{const x=document.createElement(tag);if(text!=null)x.textContent=text;if(cls)x.className=cls;return x;};
  const counters=panel.querySelector(".business-review-counts"),holder=panel.querySelector(".business-review-list");counters.replaceChildren();holder.replaceChildren();
  for(const key of ["pending","approved","rejected"]){const b=n("button",null,"admin-kpi");b.type="button";b.dataset.businessFilter=key;b.setAttribute("aria-pressed",String(businessFilter===key));b.append(n("span",w[key]),n("strong",String(businessRows.filter(x=>x.status===key).length)));b.onclick=()=>filter(key);counters.append(b);}
- function filter(key){if(holder.querySelector("textarea:not(:placeholder-shown)"))return supportNotice(w.draft);businessFilter=key;drawBusinessReviews(panel);}
+ function filter(key){if(businessReviewDraft(holder))return supportNotice(w.draft);businessFilter=key;drawBusinessReviews(panel);}
  for(const b of panel.querySelectorAll("[data-business-extra-filter]"))b.setAttribute("aria-pressed",String(b.dataset.businessExtraFilter===businessFilter));
  const rows=businessRows.filter(x=>(businessFilter==="all"||x.status===businessFilter)&&[x.business_id,x.business_name,x.alias,String(x.id)].some(v=>String(v??"").toLocaleLowerCase().includes(businessSearch.toLocaleLowerCase()))).sort((a,b)=>Number(b.status==="pending")-Number(a.status==="pending")||b.id-a.id);
  for(const row of rows){
@@ -610,20 +613,28 @@ function drawBusinessReviews(panel){
  const link=n("a",c.check);link.href="https://www.ytj.fi/index.html";link.target="_blank";link.rel="noopener noreferrer";link.addEventListener("click",()=>{void copyId();});
  tools.append(copy,link);card.append(number,tools,status);
  }
- if(row.review_reason)card.append(n("p",w.reason+": "+row.review_reason));
- const reason=n("textarea");reason.placeholder=w.reason;reason.setAttribute("aria-label",w.reason);reason.maxLength=500;reason.rows=2;
- const actions=n("div",null,"business-review-actions");const choices=row.status==="pending"?[["approved",w.approve],["rejected",w.reject]]:row.status==="approved"?[["rejected",w.reject]]:row.status==="none"?[["test_approved",w.test]]:row.status==="test_approved"?[["rejected",w.reject]]:[];
- for(const [status,label] of choices){const button=n("button",label,status==="rejected"?"reject-business":"");button.type="button";button.disabled=true;button.onclick=async()=>{if(reason.value.trim().length<3||!confirm(w.confirm+" "+label))return;for(const b of actions.children)b.disabled=true;try{await api("admin/helper-access",{action:"review",id:row.id,status,reason:reason.value.trim(),expectedStatus:row.status,expectedBusinessId:row.business_id??null,expectedBusinessName:row.business_name??null});reason.value="";supportNotice(w.saved);await refreshBusinessReviews(true);}catch{supportNotice(w.error);for(const b of actions.children)b.disabled=false;}};actions.append(button);}
- reason.oninput=()=>{for(const b of actions.children)b.disabled=reason.value.trim().length<3;};
- if(choices.length)card.append(reason,actions);holder.append(card);
+ if(row.review_reason)card.append(n("p",w.reason+": "+reviewReasonText(row.review_reason,lang)));
+ const choices=row.status==="pending"?["approved","pending","rejected"]:row.status==="approved"||row.status==="test_approved"?["rejected"]:row.status==="none"?["test_approved"]:[];
+ if(choices.length){
+ const c=reviewFormCopy[lang],label=n("label",w.reason),select=n("select"),reason=n("textarea"),actions=n("div",null,"business-review-actions");
+ select.className="business-reason-select";select.setAttribute("aria-label",w.reason);select.add(new Option(c.choose,""));
+ for(const status of choices){const group=n("optgroup");group.label=status==="approved"?w.approve:status==="rejected"?w.reject:status==="pending"?c.more:w.test;
+ for(const [code,entry] of Object.entries(reviewReasons)){if(entry.status!==status)continue;if(status==="rejected"&&row.status==="pending"&&code==="revoked")continue;group.append(new Option(entry[lang],code));}select.append(group);}
+ label.append(select);reason.placeholder=c.comment;reason.setAttribute("aria-label",c.comment);reason.maxLength=500;reason.rows=2;
+ const button=n("button",c.save);button.type="button";button.disabled=true;actions.append(button);
+ const sync=()=>{const entry=reviewReason(select.value),required=select.value.startsWith("other_");button.disabled=!entry||(required&&reason.value.trim().length<3);button.textContent=entry?(entry.status==="approved"?w.approve:entry.status==="rejected"?w.reject:entry.status==="pending"?c.more:w.test):c.save;button.classList.toggle("reject-business",entry?.status==="rejected");reason.required=required;};
+ select.onchange=sync;reason.oninput=sync;
+ button.onclick=async()=>{const entry=reviewReason(select.value);if(!entry||button.disabled||!confirm(w.confirm+" "+entry[lang]))return;button.disabled=true;select.disabled=true;reason.disabled=true;try{await api("admin/helper-access",{action:"review",id:row.id,status:entry.status,reasonCode:select.value,reason:reason.value.trim(),expectedStatus:row.status,expectedBusinessId:row.business_id??null,expectedBusinessName:row.business_name??null,expectedReason:row.review_reason??null});select.value="";reason.value="";supportNotice(w.saved);await refreshBusinessReviews(true);}catch{supportNotice(w.error);}finally{select.disabled=false;reason.disabled=false;sync();}};
+ card.append(label,reason,actions);
+ }holder.append(card);
  }
  if(!rows.length)holder.append(n("p",w.empty));
 }
 function businessReviewPanel(){
  const w=businessReviewCopy[lang],n=(tag,text,cls)=>{const x=document.createElement(tag);if(text!=null)x.textContent=text;if(cls)x.className=cls;return x;};
  const panel=n("section",null,"business-review-panel");panel.id="businessReviewPanel";panel.append(n("p",w.note),n("div",null,"business-review-counts"));
- const filters=n("div",null,"business-review-filters");for(const key of ["all","test_approved","none"]){const b=n("button",w[key]);b.type="button";b.dataset.businessExtraFilter=key;b.onclick=()=>{if(panel.querySelector("textarea:not(:placeholder-shown)"))return supportNotice(w.draft);businessFilter=key;drawBusinessReviews(panel);};filters.append(b);}
- const search=n("input");search.type="search";search.value=businessSearch;search.placeholder=w.search;search.setAttribute("aria-label",w.search);search.oninput=()=>{if(panel.querySelector("textarea:not(:placeholder-shown)")){search.value=businessSearch;return supportNotice(w.draft);}businessSearch=search.value;drawBusinessReviews(panel);};
+ const filters=n("div",null,"business-review-filters");for(const key of ["all","test_approved","none"]){const b=n("button",w[key]);b.type="button";b.dataset.businessExtraFilter=key;b.onclick=()=>{if(businessReviewDraft(panel))return supportNotice(w.draft);businessFilter=key;drawBusinessReviews(panel);};filters.append(b);}
+ const search=n("input");search.type="search";search.value=businessSearch;search.placeholder=w.search;search.setAttribute("aria-label",w.search);search.oninput=()=>{if(businessReviewDraft(panel)){search.value=businessSearch;return supportNotice(w.draft);}businessSearch=search.value;drawBusinessReviews(panel);};
  const refresh=n("button",w.refresh);refresh.type="button";refresh.onclick=()=>refreshBusinessReviews(true);panel.append(filters,search,refresh,n("p",null,"business-review-error"),n("div",null,"business-review-list"));
  drawBusinessReviews(panel);queueMicrotask(()=>refreshBusinessReviews(true));return panel;
 }
