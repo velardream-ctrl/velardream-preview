@@ -646,7 +646,7 @@ const catalogueCopy={
 };
 let orderHelpMode="paid",catalogueView="tiles",lastPaidAmounts={labour:"",expenses:""};
 try{if(localStorage.getItem("apukaveri-catalogue-view")==="list")catalogueView="list";}catch{}
-function catalogueCategories(){return cats.filter(c=>orderHelpMode==="free"?!!c.free_allowed&&!c.restricted:c.id!==13);}
+function catalogueCategories(){return cats.filter(c=>orderHelpMode==="free"?!!c.free_allowed&&!c.restricted:c.id!==13).sort((a,b)=>Number(a.id===13)-Number(b.id===13));}
 function catalogueAllowed(c){return c&&!c.restricted&&(orderHelpMode==="free"?!!c.free_allowed:!!c.business_paid&&c.id!==13);}
 function catalogueMarkup(){
  const w=catalogueCopy[locale];
@@ -660,7 +660,7 @@ function drawCatalogue(){
  el("orderHelpMode").value=orderHelpMode;
  holder.className="catalogue-choices "+catalogueView;holder.replaceChildren();
  for(const c of items){
-  const b=document.createElement("button");b.type="button";b.className="catalogue-choice";b.dataset.catalogueCategory=String(c.id);b.setAttribute("aria-pressed",String(c.id===current));b.disabled=!catalogueAllowed(c);
+  const b=document.createElement("button");b.type="button";b.className="catalogue-choice"+(c.id===13?" catalogue-volunteer":"");b.dataset.catalogueCategory=String(c.id);b.setAttribute("aria-pressed",String(c.id===current));b.disabled=!catalogueAllowed(c);
   const icon=document.createElement("span");icon.className="catalogue-icon";icon.setAttribute("aria-hidden","true");if(c.id===13)icon.innerHTML=volunteerIcon;else icon.textContent=c.icon||"🤝";
   const body=document.createElement("span");body.className="catalogue-name";body.textContent=c[locale];
   const note=document.createElement("small");note.textContent=b.disabled?"🔒 "+(c.id===21?w.review:w.locked):w[orderHelpMode];body.append(note);
