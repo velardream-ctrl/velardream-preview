@@ -1331,6 +1331,7 @@ el("app").onclick = async (e) => {
       const {key} = await api("push/key");
       const sub = await registration.pushManager.getSubscription() || await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});
       await api("push/subscribe",{endpoint:sub.endpoint});
+      registration.active?.postMessage({type:"apukaveri-push-destination",path:"/#home"});
       button.textContent = pushCopy[locale][1];
       return;
     }
