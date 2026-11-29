@@ -428,6 +428,14 @@ export default {
       }
       const audience =
         "(audience='all' OR (audience='first' AND expand_at<=?) OR EXISTS(SELECT 1 FROM recipients WHERE order_id=orders.id AND helper=?))";
+      async function customerConflict(customer, start, end, except = null, assignedOnly = false) {
+        return sql(
+          "SELECT id FROM orders WHERE customer=? AND cancelled=0 AND start<? AND end>? AND (? IS NULL OR id<>?)" +
+            (assignedOnly ? " AND provider IS NOT NULL" : "") + " LIMIT 1",
+          customer, end, start, except, except,
+        ).first();
+      }
+      const customerBusy = "EXISTS(SELECT 1 FROM orders other WHERE other.customer=orders.customer AND other.id<>orders.id AND other.cancelled=0 AND other.provider IS NOT NULL AND other.start<orders.end AND other.end>orders.start)";
       async function offerAvailability() {
         const [profile, bookings] = await Promise.all([
           sql("SELECT schedule FROM profiles WHERE user=?", user.id).first(),
@@ -437,14 +445,18 @@ export default {
           ).all(),
         ]);
         const schedule = JSON.parse(profile?.schedule || "{}");
-        return (order) => order.start > now &&
-          covers(schedule, order.start, order.end) &&
-          !bookings.results.some(booking => booking.start < order.end && order.start < booking.end);
+        const reason = order => order.start <= now ? "started" :
+          order.customer_busy ? "customer_occupied" :
+          bookings.results.some(booking => booking.start < order.end && order.start < booking.end) ? "booked" :
+          !covers(schedule, order.start, order.end) ? "schedule" : null;
+        const canReceive = order => reason(order) === null;
+        canReceive.reason = reason;
+        return canReceive;
       }
       if (path === "/api/orders" && !post) {
         const rows = (
           await sql(
-            "SELECT orders.*,(SELECT stars FROM ratings WHERE order_id=orders.id) AS stars,EXISTS(SELECT 1 FROM test_wallet_entries WHERE ref='payment-'||orders.id) AS wallet_paid,(SELECT CASE WHEN status='reserved' AND expires<=unixepoch() THEN 'expired' ELSE status END FROM test_card_payments WHERE order_id=orders.id) AS card_status FROM orders WHERE customer=? OR provider=? OR (cancelled=0 AND customer<>? AND provider IS NULL AND (target IS NULL OR target=?) AND " +
+            "SELECT orders.*," + customerBusy + " AS customer_busy,(SELECT stars FROM ratings WHERE order_id=orders.id) AS stars,EXISTS(SELECT 1 FROM test_wallet_entries WHERE ref='payment-'||orders.id) AS wallet_paid,(SELECT CASE WHEN status='reserved' AND expires<=unixepoch() THEN 'expired' ELSE status END FROM test_card_payments WHERE order_id=orders.id) AS card_status FROM orders WHERE customer=? OR provider=? OR (cancelled=0 AND customer<>? AND provider IS NULL AND (target IS NULL OR target=?) AND " +
               audience +
               " AND EXISTS(SELECT 1 FROM profiles p WHERE p.user=? AND p.available=1 AND p.city=orders.city AND p.category=orders.category))",
             user.id,
@@ -488,13 +500,14 @@ export default {
             confirmations: byOrder.get(o.id) || [],
             can_claim: user.pilot_role !== "customer" && !o.cancelled && !o.provider &&
               o.customer !== user.id && canReceive(o),
+            claim_block_reason: !o.provider && o.customer !== user.id ? canReceive.reason(o) : null,
           })),
         );
       }
       if (path === "/api/inbox" && !post) {
         const rows = (
           await sql(
-            "SELECT f.order_id,f.seen,orders.start,orders.end,orders.provider FROM offers f JOIN orders ON orders.id=f.order_id WHERE f.helper=? AND orders.cancelled=0 AND orders.start>? AND (orders.provider=? OR (orders.provider IS NULL AND (orders.target IS NULL OR orders.target=?) AND " +
+            "SELECT f.order_id,f.seen,orders.start,orders.end,orders.provider," + customerBusy + " AS customer_busy FROM offers f JOIN orders ON orders.id=f.order_id WHERE f.helper=? AND orders.cancelled=0 AND orders.start>? AND (orders.provider=? OR (orders.provider IS NULL AND (orders.target IS NULL OR orders.target=?) AND " +
               audience +
               " AND EXISTS(SELECT 1 FROM profiles p WHERE p.user=? AND p.available=1 AND p.city=orders.city AND p.category=orders.category))) ORDER BY f.id DESC",
             user.id, now, user.id, user.id, now, user.id, user.id,
@@ -545,6 +558,8 @@ export default {
           if (!target || !covers(JSON.parse(target.schedule), b.start, b.end))
             return json({ error: "helper_unavailable" }, 409);
         }
+        const conflict = await customerConflict(user.id, b.start, b.end);
+        if (conflict) return json({ error: "customer_occupied", order_id: conflict.id }, 409);
         const group = b.audience ?? "all",
           labour = b.labour ?? 0,
           reimbursement = b.reimbursement ?? 0;
@@ -656,6 +671,8 @@ export default {
           user.id,
         ).first();
         if (!order) return json({}, 409);
+        if (await customerConflict(order.customer, order.start, order.end, order.id, true))
+          return json({ error: "customer_occupied" }, 409);
         const p = await sql(
           "SELECT * FROM profiles WHERE user=? AND available=1 AND category=? AND city=?",
           user.id,
@@ -765,6 +782,8 @@ export default {
     } catch (e) {
       if (/test_wallet_insufficient/.test(String(e.cause || e)))
         return json({ error: "test_wallet_insufficient" }, 409);
+      if (/customer_occupied/.test(String(e.cause || e)))
+        return json({ error: "customer_occupied" }, 409);
       if (/occupied|UNIQUE constraint/.test(String(e.cause || e)))
         return json({}, 409);
       return json({ error: "Request failed" }, e.status || 500);
