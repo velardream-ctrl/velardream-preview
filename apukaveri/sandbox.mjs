@@ -142,7 +142,10 @@ function euroCents(value) {
 }
 const field = (i, control) => "<label>" + t(i) + control + "</label>";
 const button = (i) => '<button data-action="' + i + '">' + t(i) + "</button>";
+let pendingWrites=0;
 async function api(name, data) {
+  if(data)pendingWrites++;
+  try{
   const r = await fetch(
     "api/" + name,
     data
@@ -171,7 +174,8 @@ async function api(name, data) {
     }[locale]), { code: detail.error });
     throw Error(String(r.status));
   }
-  return r.json();
+  return await r.json();
+  }finally{if(data)pendingWrites--;}
 }
 const pilotCopy = {
   fi: ["Käytä sinulle annettua testitiliä ja keksittyjä testitietoja.", "Omistajan paneeli"],
@@ -289,7 +293,7 @@ const toastQueue=[];let toastCurrent=null,toastCurrentKey=null,toastTimer=null,t
 function toastNode(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;}
 function clearToasts(){clearTimeout(toastTimer);clearTimeout(toastClosing);toastTimer=toastClosing=null;toastQueue.length=0;toastCurrent=null;toastCurrentKey=null;el("toastArea")?.replaceChildren();}
 function dismissToast(){if(!toastCurrent||toastClosing)return;clearTimeout(toastTimer);toastCurrent.classList.add("leaving");toastClosing=setTimeout(()=>{toastCurrent?.remove();toastCurrent=null;toastCurrentKey=null;toastClosing=null;nextToast();},300);}
-const toastKey=item=>JSON.stringify([item.title,item.body,item.dest,item.orderId,item.error]);
+const toastKey=item=>JSON.stringify([item.title,item.body,item.dest,item.orderId,item.error,item.release]);
 function nextToast(){
   if(toastCurrent||!toastQueue.length||document.hidden)return;
   const area=el("toastArea");if(!area)return;
@@ -297,13 +301,13 @@ function nextToast(){
   const card=toastNode("div","app-toast"+(item.error?" toast-error":""));
   card.setAttribute("role",item.error?"alert":"status");
   const action=toastNode("button","toast-action");action.type="button";
-  action.setAttribute("aria-label",item.title+(item.dest?" · "+w.open:""));
+  action.setAttribute("aria-label",item.title+(item.actionLabel?" · "+item.actionLabel:item.dest?" · "+w.open:""));
   const icon=toastNode("span","toast-icon",item.icon||"✓");icon.setAttribute("aria-hidden","true");
   const copy=toastNode("span","toast-copy");copy.append(toastNode("small","","APUKAVERI · "+w.now.toUpperCase()),toastNode("strong","",item.title),toastNode("span","toast-body",item.body||""));
   action.append(icon,copy);
   const close=toastNode("button","toast-close","×");close.type="button";close.setAttribute("aria-label",w.close);
   close.addEventListener("click",dismissToast);
-  action.addEventListener("click",()=>{dismissToast();if(item.dest&&me){navigateScreen(item.dest);if(item.dest==="chat"&&item.orderId)chatUI.openOrder(item.orderId);}});
+  action.addEventListener("click",()=>{dismissToast();if(item.onAction){item.onAction();return;}if(item.dest&&me){navigateScreen(item.dest);if(item.dest==="chat"&&item.orderId)chatUI.openOrder(item.orderId);}});
   card.append(action,close,toastNode("span","toast-progress"));area.append(card);toastCurrent=card;toastCurrentKey=toastKey(item);
   toastTimer=setTimeout(dismissToast,5000);
 }
@@ -316,6 +320,74 @@ function toast(item){
 }
 function noticeToast(body,{error=false,dest=null,title=null,icon=null}={}){
   toast({title:title||toastWords()[error?"error":"info"],body,error,dest,icon:icon||(error?"!":"✓")});
+}
+const releaseCopy={
+ ru:{title:"Обновления приложения",check:"Проверить обновления",checking:"Проверяем…",apply:"Обновить приложение",current:"Установлена последняя версия",available:"Доступна новая версия",tap:"Нажмите, чтобы обновить интерфейс без выхода из аккаунта.",confirm:"Обновить приложение? Аккаунт и сохранённые данные останутся. Незавершённые формы и неотправленные сообщения могут быть потеряны. Сначала сохраните их.",busy:"Дождитесь завершения текущего действия, затем обновите приложение.",failed:"Не удалось проверить обновления. Попробуйте снова.",version:"Версия",dev:"Локальная версия"},
+ fi:{title:"Sovelluspäivitykset",check:"Tarkista päivitykset",checking:"Tarkistetaan…",apply:"Päivitä sovellus",current:"Uusin versio on käytössä",available:"Uusi versio saatavilla",tap:"Päivitä käyttöliittymä kirjautumatta ulos.",confirm:"Päivitetäänkö sovellus? Tili ja tallennetut tiedot säilyvät. Keskeneräiset lomakkeet ja lähettämättömät viestit voivat kadota. Tallenna ne ensin.",busy:"Odota nykyisen toiminnon valmistumista ennen päivitystä.",failed:"Päivitysten tarkistus epäonnistui. Yritä uudelleen.",version:"Versio",dev:"Paikallinen versio"},
+ en:{title:"App updates",check:"Check for updates",checking:"Checking…",apply:"Update app",current:"You're using the latest version",available:"A new version is available",tap:"Tap to update the interface without signing out.",confirm:"Update the app? Your account and saved data will remain. Unfinished forms and unsent messages may be lost. Save them first.",busy:"Wait for the current action to finish before updating.",failed:"Could not check for updates. Try again.",version:"Version",dev:"Local version"}
+};
+const installedRelease=document.querySelector('meta[name="apukaveri-release"]')?.content||"dev";
+let availableRelease=null,releaseCheck=null,lastReleaseCheck=0,announcedRelease=null;
+const releaseWords=()=>releaseCopy[locale]||releaseCopy.fi;
+function updateReleasePanel(){
+  const panel=el("updatePanel");if(!panel)return;
+  const w=releaseWords();
+  panel.querySelector("h2").textContent=w.title;
+  panel.querySelector(".update-version").textContent=installedRelease==="dev"?w.dev:w.version+" "+installedRelease.slice(0,8);
+  const button=panel.querySelector("button");
+  button.disabled=!!releaseCheck;
+  button.textContent=releaseCheck?w.checking:availableRelease?w.apply:w.check;
+}
+function makeReleasePanel(){
+  const panel=toastNode("article","update-panel");panel.id="updatePanel";
+  const button=toastNode("button","","");button.type="button";button.id="checkReleaseButton";
+  button.addEventListener("click",event=>{event.stopPropagation();if(availableRelease)applyRelease();else checkRelease(true);});
+  panel.append(toastNode("h2","",""),toastNode("p","update-version",""),button);
+  return panel;
+}
+function applyRelease(){
+  const w=releaseWords();
+  if(!availableRelease)return;
+  if(pendingWrites>0){noticeToast(w.busy,{error:true});return;}
+  // Reload only after consent: the authenticated cookie is untouched.
+  if(!window.confirm(w.confirm))return;
+  const target=new URL(location.href);
+  target.searchParams.set("v",availableRelease);
+  location.replace(target.href);
+}
+async function checkRelease(manual=false){
+  if(document.hidden&&!manual)return;
+  if(installedRelease==="dev"){
+    if(manual){requestLiveSync();noticeToast(releaseWords().dev);}
+    return;
+  }
+  if(!manual&&Date.now()-lastReleaseCheck<30000)return;
+  if(!releaseCheck){
+    lastReleaseCheck=Date.now();
+    releaseCheck=(async()=>{
+      const controller=new AbortController();
+      const timeout=setTimeout(()=>controller.abort(),10000);
+      try{
+        const response=await fetch("/release.json",{cache:"no-store",credentials:"same-origin",signal:controller.signal});
+        if(!response.ok)throw Error("release");
+        const {version}=await response.json();
+        if(!/^[a-f0-9]{20}$/.test(version))throw Error("release");
+        availableRelease=version===installedRelease?null:version;
+        return true;
+      }catch{return false;}
+      finally{clearTimeout(timeout);}
+    })().finally(()=>{releaseCheck=null;updateReleasePanel();});
+    updateReleasePanel();
+  }
+  const ok=await releaseCheck;
+  if(!ok){if(manual)noticeToast(releaseWords().failed,{error:true});return;}
+  const w=releaseWords();
+  if(availableRelease){
+    if(manual||announcedRelease!==availableRelease){
+      announcedRelease=availableRelease;
+      toast({icon:"↻",title:w.available,body:w.tap,actionLabel:w.apply,release:availableRelease,onAction:applyRelease});
+    }
+  }else if(manual){requestLiveSync();noticeToast(w.current);}
 }
 function moneyText(cents){return new Intl.NumberFormat(locale,{style:"currency",currency:"EUR"}).format(cents/100);}
 let toastAccount=null,walletSeen=null,orderSeen=null,chatSeen=null,lastWalletBalance=null;
@@ -583,10 +655,12 @@ function organizeScreens(){
   pages.profile.append(me.pilot_role==="customer"?customerProfile:profile);
   if(me.pilot_role==="customer")pages.profile.append(profile); // keep hidden helper fields for existing initialization
   if(push)pages.profile.append(push);
+  pages.profile.append(makeReleasePanel());
   const logout=el("accountLogout");if(logout)pages.profile.append(logout);
   const owner=el("accountOwnerLink");if(owner)pages.profile.append(owner);
   // Remove the original long layout while keeping existing form nodes and event listeners.
   app.replaceChildren(wallet,...screenKeys.map(key=>pages[key]),nav);
+  updateReleasePanel();
   updateHomeCounts();
   navigateScreen(screenFromLocation(),{historyMode:"replace",resetScroll:false});
 }
@@ -1483,9 +1557,9 @@ function ensureLiveConnection(){
     clearTimeout(liveRenew);
     // Reauthorize regularly so a previously valid socket cannot outlive its login indefinitely.
     liveRenew=setTimeout(()=>{if(socket===liveSocket)socket.close();},240000);
-    requestLiveSync();
+    requestLiveSync();checkRelease();
   };
-  socket.onmessage=event=>{if(socket===liveSocket&&event.data==="changed")requestLiveSync();};
+  socket.onmessage=event=>{if(socket===liveSocket&&event.data==="changed"){requestLiveSync();checkRelease();}};
   socket.onerror=()=>{try{socket.close();}catch{}};
   socket.onclose=()=>{
     if(socket!==liveSocket)return;
@@ -1520,6 +1594,7 @@ try {
   }
   await refresh();
 } catch {}
+checkRelease();
 
 if (location.protocol !== "https:" && "serviceWorker" in navigator)
   navigator.serviceWorker.register("./sw.js").catch(() => {});
@@ -1527,7 +1602,7 @@ if (location.protocol !== "https:" && "serviceWorker" in navigator)
 function pollUnread(){
   if(!me)return;
   if(document.hidden){stopLiveConnection();clearToasts();return;}
-  ensureLiveConnection();requestLiveSync();
+  ensureLiveConnection();requestLiveSync();checkRelease();
 }
 document.addEventListener("visibilitychange",pollUnread);
 window.addEventListener("focus",pollUnread);
@@ -1539,7 +1614,7 @@ if("serviceWorker" in navigator)navigator.serviceWorker.addEventListener("messag
 let lastFallback=0;
 setInterval(()=>{
   if(!me||document.hidden)return;
-  ensureLiveConnection();
+  ensureLiveConnection();checkRelease();
   const interval=liveSocket?.readyState===1?30000:5000;
   if(Date.now()-lastFallback>=interval){lastFallback=Date.now();requestLiveSync();}
 },5000);
