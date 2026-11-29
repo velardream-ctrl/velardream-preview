@@ -23,9 +23,9 @@ export function validEndpoint(value) {
   } catch { return false; }
 }
 
-export async function notifyOffers(sql,order,origin) {
-  const devices = (await sql("SELECT DISTINCT d.endpoint FROM pilot_push_devices d JOIN tokens t ON t.hash=d.session JOIN offers f ON f.helper=t.user JOIN orders o ON o.id=f.order_id WHERE o.id=? AND o.cancelled=0 AND o.provider IS NULL AND o.candidate IS NULL AND f.declined_at IS NULL AND f.seen IS NULL AND (o.target IS NULL OR o.target=f.helper) AND t.expires>? AND t.purpose='session'",order,Date.now()).all()).results;
-  return deliverPush(sql,devices,origin);
+export async function notifyOffers(sql,order,origin,eligible=null) {
+  const devices = (await sql("SELECT DISTINCT d.endpoint,t.user FROM pilot_push_devices d JOIN tokens t ON t.hash=d.session JOIN offers f ON f.helper=t.user JOIN orders o ON o.id=f.order_id WHERE o.id=? AND o.cancelled=0 AND o.provider IS NULL AND o.candidate IS NULL AND f.declined_at IS NULL AND f.seen IS NULL AND (o.target IS NULL OR o.target=f.helper) AND t.expires>? AND t.purpose='session'",order,Date.now()).all()).results;
+  return deliverPush(sql,eligible===null?devices:devices.filter(d=>eligible.includes(d.user)),origin);
 }
 export async function notifyUser(sql,user,origin) {
   const devices=(await sql("SELECT DISTINCT d.endpoint FROM pilot_push_devices d JOIN tokens t ON t.hash=d.session WHERE t.user=? AND t.expires>? AND t.purpose='session'",user,Date.now()).all()).results;
