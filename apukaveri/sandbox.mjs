@@ -178,7 +178,7 @@ function saveOfflineRead(name,value){
  }else if(offlineSnapshot&&me?.id===offlineSnapshot.account&&offlineReads.has(name)){
   if(name==="avatar"||name==="inbox")return; // no persistent avatar or incoming-message payload
   if(name==="orders"){
-   const keys=["id","customer","provider","candidate","target","category","specialty","city","start","end","cancelled","kind","model","labour","reimbursement","percent","fee","wallet_paid","card_status","stars","revision","can_claim","can_edit","can_repeat","can_delete","target_declined","candidate_rating"];
+   const keys=["id","customer","provider","candidate","candidate_until","target","category","specialty","city","dispute_status","dispute_escalated","dispute_round","dispute_offer_status","dispute_proposer","dispute_decided_by","dispute_offer_cents","dispute_total","dispute_refund","dispute_earning","start","end","cancelled","kind","model","labour","reimbursement","percent","fee","wallet_paid","card_status","stars","revision","can_claim","can_edit","can_repeat","can_delete","target_declined","candidate_rating"];
    offlineSnapshot.data.orders=value.slice(0,200).map(row=>({...Object.fromEntries(keys.map(k=>[k,row[k]])),confirmations:(row.confirmations||[]).map(({actor,topic,answer})=>({actor,topic,answer}))}));
   }else if(name==="wallet"){
    offlineSnapshot.data.wallet={balance:value.balance,entries:(value.entries||[]).slice(0,100).map(({id,order_id,kind,cents,created})=>({id,order_id,kind,cents,created}))};
@@ -670,6 +670,7 @@ function allowedScreen(key,role){
 }
 function screenFromLocation(){return allowedScreen(location.hash.slice(1),me?.pilot_role);}
 function updateHomeCounts(){
+  const dispute=el("homeDisputeNotice");if(dispute){dispute.hidden=!homeCounts.disputes;dispute.textContent="⚖ "+orderWords[locale].dispute+" · "+(homeCounts.disputeAttention?orderWords[locale].yourReply:orderWords[locale].view)+" · "+(homeCounts.disputes||0);}
   for(const [key,count] of Object.entries({...homeCounts,unread:chatUnread})){
     const item=el("homeCount-"+key);if(item)item.textContent=String(count);
   }
@@ -764,7 +765,8 @@ function homeMarkup(){
   const tile=(key,title,hint,count)=>'<button type="button" class="home-tile" data-screen-link="'+key+'"><span class="home-tile-title">'+title+(count?'<strong id="homeCount-'+count+'" class="home-count">0</strong>':'')+'</span><span class="home-tile-hint">'+hint+'</span></button>';
   return '<section class="home-welcome"><h2>'+(helper?w.helperWelcome:w.welcome)+'</h2>'+
     (!helper?'<button type="button" class="home-primary" data-screen-link="create">'+w.create+'<span>'+w.createHint+'</span></button>':'')+'</section>'+
-    '<div class="home-grid">'+tile("orders",helper?w.incoming:w.pending,w.ordersHint,helper?"incoming":"pending")+
+    '<button type="button" id="homeDisputeNotice" class="home-dispute-notice" data-screen-link="orders" data-target-tab="disputes" hidden></button>'+
+    '<div class="home-grid">'+tile("orders",orderWords[locale].your,w.ordersHint,"attention")+
     tile("orders",w.active,w.ordersHint,"active")+tile("chat",n[2],w.chatHint,"unread")+
     tile("balance",n[3],w.balanceHint)+'</div>';
 }
@@ -778,6 +780,7 @@ function organizeScreens(){
   pages.home.innerHTML=homeMarkup();
   if(offer)pages.home.append(offer);
   const orderArticle=document.createElement("article");orderArticle.id="orderListPanel";
+  const tabs=document.createElement("div");tabs.id="orderTabs";tabs.setAttribute("role","tablist");orderArticle.append(tabs);
   if(me.pilot_role!=="helper"){
     const create=document.createElement("button");create.type="button";create.className="home-primary";create.dataset.screenLink="create";create.textContent=w.create;pages.orders.append(create);
   }
@@ -1062,7 +1065,36 @@ function openOrderDraft(order, target) {
   el("orderDate").focus();
 }
 
-let orderSnapshot="", orderRequest=0;
+const orderWords={"ru":{"incoming":"Новые","pending":"Ожидание","active":"Активные","disputes":"Споры","history":"История","your":"Требуют ответа","waiting":"Ожидается ответ исполнителя","customer":"Ожидается ответ заказчика","approve":"Одобрите исполнителя","declined":"Исполнитель отказался — выберите другого","pay":"Подтвердите оплату","waitPay":"Ожидается оплата заказчика","confirm":"Подтвердите выполнение работы","waitConfirm":"Ожидается подтверждение выполнения заказчиком","agreed":"Заказ согласован","during":"Время выполнения работы","dispute":"Открыт спор","yourReply":"Требуется ваш ответ","yourCounter":"Отправьте встречное предложение","admin":"Ожидается решение администрации","round":"Попытка","refund":"Предлагаемый возврат","frozen":"Выплата приостановлена до разрешения спора","reply":"Ответить по спору","view":"Открыть спор и переписку","expiry":"До окончания приёма заявок","reserve":"До окончания временного резерва","expired":"Срок истёк — исполнитель не найден","unavailable":"Заявка больше недоступна","reschedule":"Выбрать новое время","draft":"Сначала сохраните незавершённые данные или отмените редактирование.","resolved":"Спор решён"},"fi":{"incoming":"Uudet","pending":"Odottaa","active":"Aktiiviset","disputes":"Riidat","history":"Historia","your":"Vastausta vaativat","waiting":"Odottaa auttajan vastausta","customer":"Odottaa tilaajan vastausta","approve":"Hyväksy auttaja","declined":"Auttaja kieltäytyi – valitse toinen","pay":"Vahvista maksu","waitPay":"Odottaa tilaajan maksua","confirm":"Vahvista työn suoritus","waitConfirm":"Odottaa tilaajan vahvistusta","agreed":"Tilaus sovittu","during":"Työn suoritusaika","dispute":"Riita avattu","yourReply":"Vastauksesi tarvitaan","yourCounter":"Lähetä vastaehdotus","admin":"Odottaa ylläpidon päätöstä","round":"Kierros","refund":"Ehdotettu palautus","frozen":"Maksu keskeytetty riidan ajaksi","reply":"Vastaa riitaan","view":"Avaa riita ja keskustelu","expiry":"Aikaa pyynnön hyväksymiseen","reserve":"Varausaikaa jäljellä","expired":"Aika päättyi – auttajaa ei löytynyt","unavailable":"Pyyntö ei ole enää saatavilla","reschedule":"Valitse uusi aika","draft":"Tallenna keskeneräiset tiedot tai peru muokkaus ensin.","resolved":"Riita ratkaistu"},"en":{"incoming":"New","pending":"Waiting","active":"Active","disputes":"Disputes","history":"History","your":"Needs a reply","waiting":"Waiting for helper response","customer":"Waiting for customer response","approve":"Approve the helper","declined":"Helper declined – choose another","pay":"Confirm payment","waitPay":"Waiting for customer payment","confirm":"Confirm work completed","waitConfirm":"Waiting for customer completion confirmation","agreed":"Order agreed","during":"Scheduled work time","dispute":"Dispute opened","yourReply":"Your response is required","yourCounter":"Send a counteroffer","admin":"Waiting for administration decision","round":"Attempt","refund":"Proposed refund","frozen":"Payment paused until the dispute is resolved","reply":"Respond to dispute","view":"Open dispute and chat","expiry":"Time left to accept","reserve":"Temporary reservation expires in","expired":"Expired – no helper found","unavailable":"Request no longer available","reschedule":"Choose a new time","draft":"Save unfinished data or cancel editing first.","resolved":"Dispute resolved"}};
+let selectedOrderTab="pending",orderSnapshot="",orderRequest=0,lastOrderRows=[],deadlineRefresh=false;
+function isDisputed(row){return row.dispute_status==="open"||(!row.dispute_status&&row.confirmations.some(c=>c.answer==="dispute"));}
+function disputeAttention(row,id){
+ if(!isDisputed(row))return null;
+ if(row.dispute_escalated||!row.dispute_status)return "admin";
+ if(row.dispute_offer_status==="pending")return row.dispute_proposer===id?"other":"yourReply";
+ if(row.dispute_offer_status==="rejected")return row.dispute_decided_by===id?"yourCounter":"other";
+ return "other";
+}
+function selectOrderTab(key){
+ const tabs=el("orderTabs");if(!tabs)return;
+ if(!tabs.querySelector('[data-order-tab="'+key+'"]'))key=tabs.querySelector("button")?.dataset.orderTab||"pending";
+ selectedOrderTab=key;
+ for(const b of tabs.querySelectorAll("button"))b.setAttribute("aria-selected",String(b.dataset.orderTab===key));
+ for(const section of document.querySelectorAll("[data-order-section]"))section.hidden=section.dataset.orderSection!==key;
+}
+function tickOrderDeadlines(){
+ const now=Date.now();let elapsed=false;
+ for(const item of document.querySelectorAll("[data-order-deadline]")){
+  const seconds=Math.max(0,Math.ceil((Number(item.dataset.orderDeadline)-now)/1000));
+  const time=[Math.floor(seconds/3600),Math.floor(seconds%3600/60),seconds%60].map(x=>String(x).padStart(2,"0")).join(":");
+  item.querySelector("strong").textContent=seconds?time:orderWords[locale].unavailable;
+  item.dataset.urgency=seconds===0?"expired":seconds<=300?"soon":"normal";
+  if(seconds===0&&!item.dataset.elapsed){item.dataset.elapsed="1";const card=item.closest(".order-card");for(const b of card.querySelectorAll("[data-claim],[data-decision],[data-chat-helper]"))b.disabled=true;elapsed=true;}
+ }
+ if(elapsed&&!deadlineRefresh&&me&&!offlineMode){deadlineRefresh=true;orders().catch(()=>{}).finally(()=>{deadlineRefresh=false;});}
+}
+setInterval(tickOrderDeadlines,1000);
+
 async function orders(onlyIfChanged=false) {
   const request=++orderRequest;
   const ul = el("orders");
@@ -1073,33 +1105,38 @@ async function orders(onlyIfChanged=false) {
   if (!ul.isConnected || request!==orderRequest) return;
   observeOrders(rows);
   const snapshot=JSON.stringify(rows);
-  if(onlyIfChanged && snapshot===orderSnapshot)return;
+  if(onlyIfChanged && snapshot===orderSnapshot&&!deadlineRefresh)return;
   orderSnapshot=snapshot;
   ul.replaceChildren();
   const consent = consentCopy[locale];
   const helper = me.pilot_role === "helper";
-  const sections = {};
-  for (const [key,label] of [["incoming",consent.incoming],["pending",consent.pending],["active",consent.active],["history",consent.history]]) {
+  const sections = {},words=orderWords[locale],tabs=el("orderTabs");
+  tabs.replaceChildren();lastOrderRows=rows;
+  for (const key of ["incoming","pending","active","disputes","history"]) {
+    const label=words[key];
     if (!helper && key==="incoming" && me.pilot_role==="customer") continue;
     const section=document.createElement("li");
-    section.className="order-section";
+    section.className="order-section";section.dataset.orderSection=key;
+    const tab=document.createElement("button");tab.type="button";tab.dataset.orderTab=key;tab.setAttribute("role","tab");tab.textContent=label;tabs.append(tab);
     const heading=document.createElement("h3"); heading.textContent=label;
     const list=document.createElement("ul"); list.className="order-list";
     section.append(heading,list); ul.append(section); sections[key]=list;
   }
   const isCompleted = row => row.confirmations.some(c =>
     c.actor === row.customer && c.topic === "completion" && c.answer === "yes");
-  homeCounts={active:rows.filter(r=>!r.cancelled&&r.provider&&!isCompleted(r)).length,
+  const disputeRows=rows.filter(isDisputed),attention=disputeRows.filter(r=>["yourReply","yourCounter"].includes(disputeAttention(r,me.id))).length;
+  homeCounts={active:rows.filter(r=>!r.cancelled&&r.provider&&!isCompleted(r)&&!isDisputed(r)).length,
     pending:rows.filter(r=>!r.cancelled&&!r.provider&&r.start>Date.now()&&(r.customer===me.id||r.candidate===me.id)).length,
-    incoming:rows.filter(r=>r.can_claim).length};
+    incoming:rows.filter(r=>r.can_claim&&r.start>Date.now()).length,disputes:disputeRows.length,disputeAttention:attention,
+    attention:attention+rows.filter(r=>!r.cancelled&&!isDisputed(r)&&(r.can_claim&&r.start>Date.now()||r.customer===me.id&&(r.candidate&&!r.provider&&r.start>Date.now()||r.provider&&!isCompleted(r)&&r.end<=Date.now()))).length};
   updateHomeCounts();
   const priority = row => row.can_claim ? 0 : row.cancelled || isCompleted(row) ? 3 :
     row.provider ? 1 : 2;
   rows.sort((a,b) => priority(a)-priority(b) || a.start-b.start || b.id-a.id);
   for (const row of rows) {
     const li = document.createElement("li");
-    const buyer = row.customer === me.id;
-    const disputed = row.dispute_status==="open"||(row.dispute_total==null&&row.confirmations.some(c => c.answer === "dispute"));
+    const buyer = row.customer === me.id;if(!buyer&&!row.provider&&row.start<=Date.now())continue;
+    const disputed=isDisputed(row),attention=disputeAttention(row,me.id);
     const completed = !disputed &&
       row.confirmations.some(c => c.actor === row.customer && c.topic === "completion" && c.answer === "yes");
     const completion = completionCopy[locale];
@@ -1109,16 +1146,15 @@ async function orders(onlyIfChanged=false) {
     const expired = !row.provider && row.start <= Date.now();
     const unpaid = row.provider && row.model==="online" && row.labour+row.reimbursement>0 && !row.wallet_paid && row.card_status!=="reserved" && row.card_status!=="captured";
     const disputeStatus={ru:"Спор рассмотрен",fi:"Riita ratkaistu",en:"Dispute resolved"}[locale];
-    const status = disputed ? completion[4] : row.dispute_total!=null ? disputeStatus : row.cancelled ? t(63) : completed ? completion[3] :
-      expired ? repeatCopy[locale][5] : pendingCandidate ? consent[buyer?"review":"held"] :
-      row.provider ? consent[unpaid?"payment":"ready"] : buyer ? consent[row.target_declined?"declined":row.target?"waiting":"search"] : consent.new;
-    li.className="order-card";
+    const status=disputed?(attention==="other"?words[buyer?"waiting":"customer"]:words[attention]):row.dispute_total!=null||row.dispute_status==="resolved"?words.resolved:row.cancelled?t(63):completed?completion[3]:expired?words.expired:pendingCandidate?words[buyer?"approve":"customer"]:row.provider?unpaid?words[buyer?"pay":"waitPay"]:row.end<=Date.now()?words[buyer?"confirm":"waitConfirm"]:row.start<=Date.now()?words.during:words.agreed:buyer?row.target_declined?words.declined:row.target?words.waiting:consent.search:consent.new;
+    li.className="order-card";if(disputed)li.dataset.disputeTone=attention==="admin"?"admin":["yourReply","yourCounter"].includes(attention)?"action":"negotiation";
     const category=cats.find(c=>c.id===row.category);
     const head=document.createElement("div"); head.className="order-head";
     const title=document.createElement("strong"); title.textContent=(category?.icon||"🤝")+" "+(category?.[locale]||"");
-    const state=document.createElement("span"); state.className="order-state"; state.textContent=openOffer?displayCopy[locale].new:status;
-    if(openOffer)state.classList.add("new-state");
+    const state=document.createElement("span"); state.className="order-state"; state.textContent=openOffer&&!expired?displayCopy[locale].new:status;
+    if(openOffer&&!expired)state.classList.add("new-state");
     head.append(title,state); li.append(head);
+    if(disputed){const banner=document.createElement("div");banner.className="dispute-banner";const h=document.createElement("strong");h.textContent="⚖ "+words.dispute+(row.dispute_round?" · "+words.round+" "+row.dispute_round+"/3":"");const p=document.createElement("p");p.textContent=status;banner.append(h,p);if(row.dispute_offer_cents!=null){const sum=document.createElement("strong");sum.textContent=words.refund+": "+new Intl.NumberFormat(locale,{style:"currency",currency:"EUR"}).format(row.dispute_offer_cents/100);banner.append(sum);}const lock=document.createElement("p");lock.textContent=words.frozen;banner.append(lock);li.append(banner);}
     if(row.specialty){const p=document.createElement("p");p.className="order-hint";p.textContent=specialtyLabel(row.specialty,locale);li.append(p);}
     const meta=document.createElement("div"); meta.className="order-meta";
     const date=new Intl.DateTimeFormat(locale,{timeZone:"Europe/Helsinki",dateStyle:"long"});
@@ -1131,6 +1167,9 @@ async function orders(onlyIfChanged=false) {
       line.append(span);meta.append(line);
     }
     li.append(meta);
+    if(!row.provider&&!row.cancelled&&!expired){
+      const timer=document.createElement("div");timer.className="order-deadline";timer.dataset.orderDeadline=String(Math.min(row.start,row.candidate_until||row.start));const label=document.createElement("span");label.textContent=words[pendingCandidate?"reserve":"expiry"];timer.append(label,document.createElement("strong"));li.append(timer);
+    }
     const amount = (cents) =>
       new Intl.NumberFormat(locale, {
         style: "currency",
@@ -1146,7 +1185,7 @@ async function orders(onlyIfChanged=false) {
       li.append(hint);
     }
     const copy = repeatCopy[locale];
-    if (buyer && !row.cancelled && completed) {
+    if (buyer && !row.cancelled && (completed||expired)) {
       const expired = !row.provider && row.start <= Date.now();
       if (!completed) {
         const status = document.createElement("p");
@@ -1186,10 +1225,10 @@ async function orders(onlyIfChanged=false) {
     };
     const hint = value => {const p=document.createElement("p");p.className="order-hint";p.textContent=value;li.append(p);};
     const decisionActions=document.createElement("div"); decisionActions.className="decision-actions";
-    if (openOffer && row.can_claim) {
+    if (openOffer && row.can_claim && !expired) {
       hint(consent.pendingHint);
       decisionActions.append(action(consent[row.target?"accept":"respond"],{claim:row.id,revision:row.revision??0}),action(consent.decline,{decline:row.id,revision:row.revision??0},true));
-    } else if (pendingCandidate) {
+    } else if (pendingCandidate&&!expired) {
       hint(consent[buyer?"buyerHint":"heldHint"]);
       if (buyer) {
         const profile=document.createElement("div"); profile.className="candidate-profile";
@@ -1250,7 +1289,7 @@ async function orders(onlyIfChanged=false) {
       }
       if (row.stars) li.append(label);
     }
-    if (row.confirmations.length) {
+    if (row.confirmations.length&&!disputed) {
       const summary = document.createElement("p");
       summary.textContent = [
         completed ? completion[3] : disputed ? completion[4] : completion[0],
@@ -1290,7 +1329,7 @@ async function orders(onlyIfChanged=false) {
         const btn = document.createElement("button");
         btn.textContent = k === 42 ? card[8] : k === 44 ? ({ru:"Открыть спор",fi:"Avaa riita",en:"Open dispute"}[locale]) : t(k);
         btn.dataset.confirm = row.id;
-        btn.dataset.key = k;
+        btn.dataset.key = k;if(k===44)btn.classList.add("dispute-open");
         li.append(btn);
       }
     }
@@ -1301,7 +1340,7 @@ async function orders(onlyIfChanged=false) {
     if(row.provider&&(buyer||row.provider===me.id)){
       const chatActions=document.createElement("div");chatActions.className="decision-actions order-management";
       const labels=chatUI.labels();
-      chatActions.append(action("💬 "+labels.open,{chatOrder:row.id}));
+      chatActions.append(action(disputed?"⚖ "+words[["yourReply","yourCounter"].includes(attention)?"reply":"view"]:"💬 "+labels.open,{chatOrder:row.id}));
       if(!row.cancelled&&!disputed&&!row.confirmations.length&&row.start>Date.now()){
         chatActions.append(action(labels.move,{chatOrder:row.id,chatKind:"move"}),action(labels.cancel,{chatOrder:row.id,chatKind:"cancel"},true));
       }
@@ -1315,9 +1354,11 @@ async function orders(onlyIfChanged=false) {
       if(row.can_edit||row.can_repeat)li.append(orderTimeEditor(row));
     }
     li.append(detail);
-    const group=row.cancelled||completed||expired?"history":row.provider?"active":openOffer?"incoming":"pending";
+    const group=disputed?"disputes":row.cancelled||completed||expired||row.dispute_status==="resolved"?"history":row.provider?"active":openOffer?"incoming":"pending";
     (sections[group]||sections.pending).append(li);
   }
+  for(const [key,list] of Object.entries(sections)){const tab=tabs.querySelector('[data-order-tab="'+key+'"]');if(list.children.length)tab.textContent=words[key]+" · "+list.children.length;}
+  selectOrderTab(selectedOrderTab);tickOrderDeadlines();
   for (const list of Object.values(sections)) if(!list.children.length) {
     const item=document.createElement("li"); item.className="order-empty"; item.textContent=consent.empty; list.append(item);
   }
@@ -1352,8 +1393,9 @@ el("lang").onchange = async (e) => {
   if (me) await orders();
 };
 el("app").onclick = async (e) => {
+  const orderTab=e.target.closest("button[data-order-tab]");if(orderTab){selectOrderTab(orderTab.dataset.orderTab);return;}
   const navButton=e.target.closest("button[data-nav],button[data-screen-link]");
-  if(navButton){navigateScreen(navButton.dataset.nav||navButton.dataset.screenLink);return;}
+  if(navButton){navigateScreen(navButton.dataset.nav||navButton.dataset.screenLink);const tab=navButton.dataset.targetTab||({"homeCount-attention":homeCounts.disputeAttention?"disputes":me?.pilot_role==="helper"?"incoming":"pending","homeCount-active":"active"}[navButton.querySelector(".home-count")?.id]);if(tab)selectOrderTab(tab);return;}
   if (!e.target.matches("button")) return;
   const i = Number(e.target.dataset.action),
     val = (id) => el(id).value;
