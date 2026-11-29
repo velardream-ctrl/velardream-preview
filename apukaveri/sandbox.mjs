@@ -252,7 +252,9 @@ function render() {
           '<div class="actions">' + button(9) + button(10) + button(11)) +
       "</div></article>";
   else
-    html += walletPanel() +
+    html += (me.pilot_role === "helper" ? '<article id="my-card"><h2>' +
+      {fi:"Auttajakorttini",en:"My helper card",ru:"Моя карточка исполнителя"}[locale] +
+      '</h2><strong id="cardAlias"></strong><p id="cardDetails"></p></article>' : "") + walletPanel() +
       '<article id="providerProfile"' + (me.pilot_role === 'customer' ? ' hidden' : '') + '><h2>' +
       t(12) +
       " · " +
@@ -365,6 +367,11 @@ function render() {
       required: true,
       selectedCity: me.city,
     });
+    if (el("cardAlias")) {
+      el("cardAlias").textContent = me.alias || ("Demo " + me.id);
+      el("cardDetails").textContent = [el("city").selectedOptions[0]?.textContent,
+        el("category").selectedOptions[0]?.textContent].filter(Boolean).join(" · ");
+    }
     showLanguageChoices(el("spokenLanguages"), locale, JSON.parse(me.languages || "[]"));
     for (const category of cats.filter(c => !c.restricted)) {
       el("orderCategory").add(new Option(category.icon + " " + category[locale], category.id));
