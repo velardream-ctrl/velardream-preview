@@ -1,3 +1,4 @@
+import {reviewReason,encodeReviewReason} from "../business-review-reasons.mjs";
 import {validSpecialty,profileMatches} from "../service-categories.mjs";
 import {disputeApi} from "./disputes.mjs";
 import { orderChat } from "./order-chat.mjs";
@@ -396,8 +397,10 @@ export default {
           await sql("UPDATE private_work_policy SET proposed_monthly_cents=? WHERE id=1",b.cents).run();return json({});
         }
         if(b.action==="review"){
-          const reason=typeof b.reason==="string"?b.reason.trim():"";
-          if(!Number.isSafeInteger(b.id)||!["approved","rejected","test_approved"].includes(b.status)||reason.length<3||reason.length>500)return json({},400);
+          const comment=typeof b.reason==="string"?b.reason.trim():"",preset=reviewReason(b.reasonCode);
+          if(!Number.isSafeInteger(b.id)||!["approved","rejected","pending","test_approved"].includes(b.status)||comment.length>500)return json({},400);
+          if(b.reasonCode!==undefined?(!preset||preset.status!==b.status||(["other_pending","other_rejected"].includes(b.reasonCode)&&comment.length<3)):(b.status==="pending"||comment.length<3))return json({},400);
+          const reason=preset?encodeReviewReason(b.reasonCode,comment):comment;
           if(!await sql("SELECT 1 FROM accounts WHERE id=? AND pilot_role='helper' AND account_state='active'",b.id).first())return json({},404);
           const expected=b.expectedStatus!==undefined;
           if(expected&&(!["none","pending","approved","rejected","test_approved"].includes(b.expectedStatus)||!(b.expectedBusinessId===null||typeof b.expectedBusinessId==="string")||!(b.expectedBusinessName===null||typeof b.expectedBusinessName==="string")))return json({},400);
@@ -407,7 +410,7 @@ export default {
             const result=await sql("INSERT INTO helper_business(helper,business_id,business_name,status,reviewed_by,reviewed_at,review_reason) VALUES(?,'0000000-0','Synthetic pilot permission','test_approved',?,?,?) ON CONFLICT(helper) DO NOTHING",b.id,user.id,now,reason).run();
             if(!result.meta.changes)return json({},409);
           }else{
-            const result=await sql("UPDATE helper_business SET status=?,reviewed_by=?,reviewed_at=?,review_reason=? WHERE helper=? AND (?='rejected' OR (business_id<>'0000000-0' AND status='pending')) AND (?=0 OR (status=? AND business_id IS ? AND business_name IS ?))",b.status,user.id,now,reason,b.id,b.status,Number(expected),b.expectedStatus??null,b.expectedBusinessId??null,b.expectedBusinessName??null).run();
+            const result=await sql("UPDATE helper_business SET status=?,reviewed_by=?,reviewed_at=?,review_reason=? WHERE helper=? AND (?='rejected' OR (business_id<>'0000000-0' AND status='pending')) AND (?=0 OR (status=? AND business_id IS ? AND business_name IS ?)) AND (?=0 OR review_reason IS ?)",b.status,user.id,now,reason,b.id,b.status,Number(expected),b.expectedStatus??null,b.expectedBusinessId??null,b.expectedBusinessName??null,Number(Object.hasOwn(b,"expectedReason")),b.expectedReason??null).run();
             if(!result.meta.changes)return json({},409);
           }
           if(env.queuePush)env.queuePush(notifyUser(sql,b.id,url.origin));
@@ -534,7 +537,7 @@ export default {
         if(!/^\d{7}-\d$/.test(id)||name.length<2||name.length>160||id==="0000000-0")return json({error:"invalid_business_id"},400);
         const sum=[7,9,10,5,8,4,2].reduce((n,w,i)=>n+w*Number(id[i]),0)%11;
         if(sum===1||Number(id[8])!==(sum===0?0:11-sum))return json({error:"invalid_business_id"},400);
-        const submission=await sql("INSERT INTO helper_business(helper,business_id,business_name,status) VALUES(?,?,?,'pending') ON CONFLICT(helper) DO UPDATE SET business_id=excluded.business_id,business_name=excluded.business_name,status='pending',reviewed_by=NULL,reviewed_at=NULL,review_reason=NULL WHERE helper_business.business_id<>excluded.business_id OR helper_business.business_name<>excluded.business_name",user.id,id,name).run();
+        const submission=await sql("INSERT INTO helper_business(helper,business_id,business_name,status) VALUES(?,?,?,'pending') ON CONFLICT(helper) DO UPDATE SET business_id=excluded.business_id,business_name=excluded.business_name,status='pending',reviewed_by=NULL,reviewed_at=NULL,review_reason=NULL WHERE helper_business.business_id<>excluded.business_id OR helper_business.business_name<>excluded.business_name OR helper_business.status='rejected' OR (helper_business.status='pending' AND helper_business.review_reason IS NOT NULL)",user.id,id,name).run();
         if(submission.meta.changes&&env.queuePush)env.queuePush(notifyBusinessAdmins(sql,url.origin));
         return json({});
       }
