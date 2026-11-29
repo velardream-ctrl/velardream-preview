@@ -86,6 +86,7 @@ self.addEventListener("install",event=>{event.waitUntil(warmShell().catch(()=>{}
 self.addEventListener("activate",event=>{event.waitUntil(self.clients.claim());});
 self.addEventListener("message",event=>{
   if(event.data?.type==="apukaveri-warm-shell")event.waitUntil(warmShell(event.data.version).catch(()=>{}));
+  if(event.data?.type==="apukaveri-push-destination"&&["/admin","/#home"].includes(event.data.path))event.waitUntil(caches.open("apukaveri-notification-settings").then(cache=>cache.put("/__push-destination",new Response(event.data.path))));
 });
 self.addEventListener("fetch",event=>{
   const request=event.request,url=new URL(request.url);
@@ -118,15 +119,17 @@ self.addEventListener("push", event => {
     const windows=await clients.matchAll({type:"window",includeUncontrolled:true});
     for(const client of windows)client.postMessage({type:"apukaveri-changed"});
     // Visible notification is required for background Web Push.
-    await self.registration.showNotification("Apukaveri",{body,icon:"/icon192.png",tag:"apukaveri-updates",data:"/#home"});
+    const settings=await caches.open("apukaveri-notification-settings");const saved=await settings.match("/__push-destination");const destination=(await saved?.text())==="/admin"?"/admin":"/#home";
+    await self.registration.showNotification("Apukaveri",{body,icon:"/icon192.png",tag:"apukaveri-updates",data:destination});
   })());
 });
 self.addEventListener("notificationclick", event => {
   event.notification.close();
   event.waitUntil((async()=>{
     const windows=await clients.matchAll({type:"window",includeUncontrolled:true});
-    const client=windows.find(w=>new URL(w.url).origin===self.location.origin);
+    const destination=event.notification.data==="/admin"?"/admin":"/#home";
+    const client=windows.find(w=>new URL(w.url).origin===self.location.origin&&(destination==="/admin"?new URL(w.url).pathname==="/admin":new URL(w.url).pathname!=="/admin"));
     if(client){client.postMessage({type:"apukaveri-changed"});await client.focus();}
-    else await clients.openWindow("/#home");
+    else await clients.openWindow(destination);
   })());
 });`;
