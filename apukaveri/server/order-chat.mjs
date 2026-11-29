@@ -52,6 +52,7 @@ export async function orderChat({path,post,b,user,sql,json,now,env,url,covers}) 
     return json({order:{id,alias:order.alias,category:order.category,start:order.start,end:order.end,cancelled:order.cancelled,revision:order.revision},messages:results.reverse(),can_propose:!!open&&!inDispute,can_write:!!writable||inDispute,dispute:dispute||null,other_read:read?.last_id||0,pending_id:pending?.id||null});
   }
   if(path==="/api/chat/support"&&post){
+    if(dispute)return json({error:"order_locked"},409);
     const r=await sql("INSERT INTO events(actor,order_id,kind) SELECT ?,?,'chat_support_requested' WHERE NOT EXISTS(SELECT 1 FROM events WHERE order_id=? AND kind='chat_support_requested' AND actor=? AND seq>COALESCE((SELECT MAX(seq) FROM events WHERE order_id=? AND kind='chat_support_resolved'),0))",user.id,id,id,user.id,id).run();
     if(r.meta.changes){
       const {results}=await sql("SELECT id FROM accounts WHERE owner=1").all();
