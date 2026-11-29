@@ -355,6 +355,8 @@ const conflictCopy = {
 };
 const walletKinds = ["topup", "payment", "earning", "refund", "withdrawal"];
 const uiIcons = {
+  taskList:'<rect x="5" y="4" width="14" height="17" rx="2"/><rect x="9" y="2" width="6" height="4" rx="1"/><path d="M8 10h.01M11 10h5M8 14h.01M11 14h5M8 18h.01M11 18h5"/>',
+  helpingHand:'<path d="M18.5 3.5a2.8 2.8 0 0 0-4 0L13 5l-1.5-1.5a2.8 2.8 0 0 0-4 4l5.5 5.5 5.5-5.5a2.8 2.8 0 0 0 0-4ZM2 14h3v7H2zM5 15l4-2h3a2 2 0 0 1 0 4H10m-5 3 7 2 9-5a2 2 0 0 0-2-3l-5 3"/>',
   person:'<circle cx="12" cy="7" r="4"/><path d="M4 22v-2a8 8 0 0 1 16 0v2"/>',
   people:'<circle cx="9" cy="7" r="3.5"/><path d="M2 21v-2a7 7 0 0 1 14 0v2M16 4a3.5 3.5 0 0 1 0 7m2 3a6 6 0 0 1 4 5v2"/>',
   calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/>',
@@ -791,10 +793,21 @@ function navigateScreen(key,{historyMode="push",resetScroll=true}={}){
   if(key==="chat")chatUI.showScreen();
   else chatUI.hideScreen();
 }
+const roleMenuCopy={
+ ru:{active:"Активен",switch:"Переключиться",activate:"Подключить роль",confirm:"Подключить второй кабинет к вашему личному аккаунту? История и пароль сохранятся.",fail:"Не удалось переключить роль. Обновите приложение и повторите.",customer:["Создать заявку","Найти помощника","Мои заказы","Сообщения","Оплата","Профиль"],helper:["Новые заявки","Рабочий график","Мои задания","Сообщения","Заработок","Моя анкета"]},
+ fi:{active:"Käytössä",switch:"Vaihda",activate:"Ota rooli käyttöön",confirm:"Otetaanko toinen näkymä käyttöön? Tunnukset ja historia säilyvät.",fail:"Roolin vaihto epäonnistui. Päivitä sovellus ja yritä uudelleen.",customer:["Luo pyyntö","Etsi auttaja","Omat tilaukset","Viestit","Maksut","Profiili"],helper:["Uudet pyynnöt","Työaikataulu","Omat tehtävät","Viestit","Ansiot","Oma profiili"]},
+ en:{active:"Active",switch:"Switch",activate:"Enable role",confirm:"Enable the second workspace on your account? Your password and history are retained.",fail:"Could not switch role. Refresh the app and try again.",customer:["Create request","Find a helper","My orders","Messages","Payments","Profile"],helper:["New requests","Work schedule","My tasks","Messages","Earnings","My profile"]}
+};
+function roleMenuMarkup(){
+ const role=me.pilot_role,w=roleMenuCopy[locale],names=currentRoleCopy[locale];
+ const cards=["customer","helper"].map(r=>'<button type="button" class="role-choice '+r+'" data-switch-role="'+r+'" aria-pressed="'+(r===role)+'">'+uiIcon(r==="customer"?"taskList":"helpingHand")+'<strong>'+names[r]+'</strong><small>'+(r===role?'✓ '+w.active:me.linked_account?w.switch:w.activate)+'</small></button>').join("");
+ const destinations=role==="helper"?[["orders","incoming","taskList"],["profile","","calendar"],["orders","active","taskList"],["chat","","people"],["balance","","wallet"],["profile","","person"]]:[["create","","taskList"],["create","","people"],["orders","pending","calendar"],["chat","","people"],["balance","","wallet"],["profile","","person"]];
+ return '<section class="role-menu"><p class="role-menu-label">'+names.label+'</p><div class="role-choices">'+cards+'</div><div class="role-links '+role+'">'+destinations.map(([screen,tab,icon],i)=>'<button type="button" data-screen-link="'+screen+'"'+(tab?' data-target-tab="'+tab+'"':'')+'>'+uiIcon(icon)+'<span>'+w[role][i]+'</span><span aria-hidden="true">›</span></button>').join("")+'</div></section>';
+}
 function homeMarkup(){
   const w=screenCopy[locale],n=navCopy[locale],helper=me.pilot_role==="helper";
   const tile=(key,title,hint,count)=>'<button type="button" class="home-tile" data-screen-link="'+key+'"><span class="home-tile-title">'+title+(count?'<strong id="homeCount-'+count+'" class="home-count">0</strong>':'')+'</span><span class="home-tile-hint">'+hint+'</span></button>';
-  return '<section class="home-welcome"><h2>'+(helper?w.helperWelcome:w.welcome)+'</h2>'+
+  return (me.pilot_role&&!pilotRole?roleMenuMarkup():"")+'<section class="home-welcome"><h2>'+(helper?w.helperWelcome:w.welcome)+'</h2>'+
     (!helper?'<button type="button" class="home-primary" data-screen-link="create">'+w.create+'<span>'+w.createHint+'</span></button>':'')+'</section>'+
     '<button type="button" id="homeDisputeNotice" class="home-dispute-notice" data-screen-link="orders" data-target-tab="disputes" hidden></button>'+
     '<div class="home-grid">'+tile("orders",orderWords[locale].your,w.ordersHint,"attention")+
@@ -846,21 +859,21 @@ fi:{headline:"Apu on lähempänä kuin luulet",intro:"Löydä auttaja tai tarjoa
 en:{headline:"Help is closer than you think",intro:"Find a helper or offer your own help.",customer:"I need help",helper:"I can help",customerHint:"Request services and find helpers.",helperHint:"Find tasks and offer your services.",customerLogin:"Customer sign-in",helperLogin:"Helper sign-in",back:"Back to role selection",switch:"Switch to the other workspace",switchHint:"Sign in to the other account. Your current session will end.",invite:"Closed pilot. Sign-in by invitation.",wrong:"Sign-in failed. Check your email, password and selected role.",documents:"Test terms and privacy",tag:"One platform. Two possibilities."}
 };
 const entryExplain={
- ru:{title:"Как это работает?",intro:"Один человек — один или два кабинета по желанию.",identity:"Один человек",future:"Будущая модель подтверждённой личности",customer:"Кабинет заказчика",helper:"Кабинет исполнителя",customerList:["Создать заявку","Найти помощника","Мои заказы","Сообщения","Оплата","Профиль"],helperList:["Новые заявки","Рабочий график","Мои задания","Сообщения","Заработок","Моя анкета"],optional:"Вы можете пользоваться только кабинетом заказчика или только кабинетом исполнителя. Второй кабинет необязателен.",protect:"Связанные кабинеты одного человека не получают предложения по его собственным заявкам и не могут принять их.",testTitle:"Тестовый режим",test:"Вход по существующим отдельным тестовым аккаунтам. Регистрация пока закрыта. Связь двух кабинетов подтверждает владелец сервиса; логины и пароли сохраняются.",switchNote:"Переключение кабинетов сейчас требует входа в другой аккаунт."},
- fi:{title:"Miten tämä toimii?",intro:"Yksi henkilö – yksi tai kaksi näkymää tarpeen mukaan.",identity:"Yksi henkilö",future:"Tuleva varmennetun henkilöllisyyden malli",customer:"Tilaajan näkymä",helper:"Auttajan näkymä",customerList:["Luo pyyntö","Etsi auttaja","Omat tilaukset","Viestit","Maksut","Profiili"],helperList:["Uudet pyynnöt","Työaikataulu","Omat tehtävät","Viestit","Ansiot","Oma profiili"],optional:"Voit käyttää vain tilaajan tai vain auttajan näkymää. Toinen näkymä on vapaaehtoinen.",protect:"Saman henkilön yhdistetyt tilit eivät saa tarjouksia omista pyynnöistään eivätkä voi hyväksyä niitä.",testTitle:"Testitila",test:"Kirjaudu olemassa olevilla erillisillä testitileillä. Rekisteröinti on suljettu. Palvelun omistaja vahvistaa tilien yhteyden; tunnukset ja salasanat säilyvät.",switchNote:"Näkymän vaihto edellyttää nyt kirjautumista toiselle tilille."},
- en:{title:"How does it work?",intro:"One person — one or two workspaces, as needed.",identity:"One person",future:"Future verified identity model",customer:"Customer workspace",helper:"Helper workspace",customerList:["Create request","Find a helper","My orders","Messages","Payments","Profile"],helperList:["New requests","Work schedule","My tasks","Messages","Earnings","My profile"],optional:"You can use only the customer or only the helper workspace. The second workspace is optional.",protect:"Linked accounts belonging to one person do not receive or accept offers for their own requests.",testTitle:"Test mode",test:"Sign in with existing separate test accounts. Registration is closed. The service owner verifies account links; usernames and passwords stay unchanged.",switchNote:"Switching workspaces currently requires signing in to the other account."}
+ ru:{title:"Как это работает?",intro:"Один человек — один или два кабинета по желанию.",identity:"Один человек",future:"Один личный логин и пароль",customer:"Кабинет заказчика",helper:"Кабинет исполнителя",customerList:["Создать заявку","Найти помощника","Мои заказы","Сообщения","Оплата","Профиль"],helperList:["Новые заявки","Рабочий график","Мои задания","Сообщения","Заработок","Моя анкета"],optional:"Вы можете пользоваться только кабинетом заказчика или только кабинетом исполнителя. Второй кабинет необязателен.",protect:"Связанные кабинеты одного человека не получают предложения по его собственным заявкам и не могут принять их.",testTitle:"Тестовый режим",test:"Вход по существующему личному логину. Регистрация пока закрыта. Второй кабинет можно подключить по желанию.",switchNote:"Переключайтесь между кабинетами без повторного ввода пароля."},
+ fi:{title:"Miten tämä toimii?",intro:"Yksi henkilö – yksi tai kaksi näkymää tarpeen mukaan.",identity:"Yksi henkilö",future:"Yksi henkilökohtainen tunnus ja salasana",customer:"Tilaajan näkymä",helper:"Auttajan näkymä",customerList:["Luo pyyntö","Etsi auttaja","Omat tilaukset","Viestit","Maksut","Profiili"],helperList:["Uudet pyynnöt","Työaikataulu","Omat tehtävät","Viestit","Ansiot","Oma profiili"],optional:"Voit käyttää vain tilaajan tai vain auttajan näkymää. Toinen näkymä on vapaaehtoinen.",protect:"Saman henkilön yhdistetyt tilit eivät saa tarjouksia omista pyynnöistään eivätkä voi hyväksyä niitä.",testTitle:"Testitila",test:"Kirjaudu omalla testitunnuksella. Rekisteröinti on suljettu. Toinen näkymä on vapaaehtoinen.",switchNote:"Vaihda näkymää ilman uutta kirjautumista."},
+ en:{title:"How does it work?",intro:"One person — one or two workspaces, as needed.",identity:"One person",future:"One personal login and password",customer:"Customer workspace",helper:"Helper workspace",customerList:["Create request","Find a helper","My orders","Messages","Payments","Profile"],helperList:["New requests","Work schedule","My tasks","Messages","Earnings","My profile"],optional:"You can use only the customer or only the helper workspace. The second workspace is optional.",protect:"Linked accounts belonging to one person do not receive or accept offers for their own requests.",testTitle:"Test mode",test:"Sign in with your existing personal test login. Registration is closed. The second workspace is optional.",switchNote:"Switch workspaces without signing in again."}
 };
 function entryExplanation(){
  const w=entryExplain[locale];
- const roleBox=role=>'<div class="entry-role-box '+role+'">'+uiIcon(role==="customer"?"person":"people")+'<strong>'+w[role]+'</strong><ul>'+w[role+"List"].map(v=>'<li>'+v+'</li>').join("")+'</ul></div>';
+ const roleBox=role=>'<div class="entry-role-box '+role+'">'+uiIcon(role==="customer"?"taskList":"helpingHand")+'<strong>'+w[role]+'</strong><ul>'+w[role+"List"].map(v=>'<li>'+v+'</li>').join("")+'</ul></div>';
  return '<details class="entry-explain" id="entryHow"><summary><span class="entry-info-icon" aria-hidden="true">ⓘ</span><span><strong>'+w.title+'</strong><small>'+w.intro+'</small></span></summary><div class="entry-explain-body"><div class="entry-identity">'+uiIcon("person")+'<strong>'+w.identity+'</strong><small>'+w.future+'</small></div><svg class="entry-branch" viewBox="0 0 300 36" preserveAspectRatio="none" aria-hidden="true"><path d="M150 0 V16 H75 V33 M150 16 H225 V33 M69 27 L75 33 L81 27 M219 27 L225 33 L231 27" fill="none" stroke="currentColor" stroke-width="1.5"/></svg><div class="entry-role-grid">'+roleBox("customer")+roleBox("helper")+'</div><p>'+w.optional+'</p><p>'+w.protect+'</p><p>'+w.switchNote+'</p></div></details><aside class="entry-test"><strong>'+w.testTitle+'</strong><p>'+w.test+'</p></aside>';
 }
 let entryRole=null;
 function entryMarkup(){
  const c=entryCopy[locale],docs=registrationCopy[locale];
  const legal='<details class="entry-legal"><summary>'+c.documents+'</summary><h3>'+docs.termsTitle+' · '+termsVersion+'</h3><ul>'+docs.terms.map(x=>'<li>'+x+'</li>').join('')+'</ul><h3>'+docs.privacyTitle+' · '+privacyVersion+'</h3><p>'+docs.privacy+'</p></details>';
- if(!entryRole)return '<section class="entry-welcome"><h1>'+c.headline+'</h1><p>'+c.intro+'</p></section><div class="entry-choices">'+["customer","helper"].map(role=>'<button type="button" class="entry-choice '+role+'" data-entry-role="'+role+'">'+uiIcon(role==="customer"?"person":"people")+'<span><strong>'+c[role]+'</strong><small>'+c[role+"Hint"]+'</small></span><span aria-hidden="true" class="entry-chevron">›</span></button>').join('')+'</div>'+entryExplanation()+'<p class="entry-tag">'+c.tag+'</p>'+legal;
- return '<button type="button" class="entry-back" data-entry-role="back">‹ '+c.back+'</button><article class="entry-login '+entryRole+'"><div class="entry-login-heading">'+uiIcon(entryRole==="customer"?"person":"people")+'<h1>'+c[entryRole+"Login"]+'</h1></div><p>'+c.invite+'</p>'+field(3,'<input id="email" type="email" required autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="name@example.invalid">')+field(4,'<input id="pwd" type="password" required autocomplete="current-password">')+'<label class="entry-remember"><input id="remember" type="checkbox" checked><span>'+t(5)+'</span></label><button type="button" data-action="7" class="entry-submit">'+t(7)+'</button></article>'+legal;
+ if(!entryRole)return '<section class="entry-welcome"><h1>'+c.headline+'</h1><p>'+c.intro+'</p></section><div class="entry-choices">'+["customer","helper"].map(role=>'<button type="button" class="entry-choice '+role+'" data-entry-role="'+role+'">'+uiIcon(role==="customer"?"taskList":"helpingHand")+'<span><strong>'+c[role]+'</strong><small>'+c[role+"Hint"]+'</small></span><span aria-hidden="true" class="entry-chevron">›</span></button>').join('')+'</div>'+entryExplanation()+'<p class="entry-tag">'+c.tag+'</p>'+legal;
+ return '<button type="button" class="entry-back" data-entry-role="back">‹ '+c.back+'</button><article class="entry-login '+entryRole+'"><div class="entry-login-heading">'+uiIcon(entryRole==="customer"?"taskList":"helpingHand")+'<h1>'+c[entryRole+"Login"]+'</h1></div><p>'+c.invite+'</p>'+field(3,'<input id="email" type="email" required autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="name@example.invalid">')+field(4,'<input id="pwd" type="password" required autocomplete="current-password">')+'<label class="entry-remember"><input id="remember" type="checkbox" checked><span>'+t(5)+'</span></label><button type="button" data-action="7" class="entry-submit">'+t(7)+'</button></article>'+legal;
 }
 function render() {
   resetNotificationState(me?.id??null);
@@ -1460,7 +1473,19 @@ el("lang").onchange = async (e) => {
 el("app").onclick = async (e) => {
   const entry=e.target.closest("button[data-entry-role]");if(entry&&!me){entryRole=entry.dataset.entryRole==="back"?null:entry.dataset.entryRole;render();return;}
   const switcher=e.target.closest("button[data-switch-role]");
-  if(switcher&&me){if(!permitDraftDiscard()||!confirm(entryCopy[locale].switchHint))return;switcher.disabled=true;try{await leaveForEntry(switcher.dataset.switchRole);}catch(err){noticeToast(err.message,{error:true});switcher.disabled=false;}return;}
+  if(switcher&&me){
+    const role=switcher.dataset.switchRole;if(role===me.pilot_role)return;
+    if(offlineMode||!permitDraftDiscard())return;
+    const enableRole=!me.linked_account;if(enableRole&&!confirm(roleMenuCopy[locale].confirm))return;
+    for(const b of document.querySelectorAll("[data-switch-role]"))b.disabled=true;
+    try{
+      await api("workspace/switch",{role,enableRole});
+      clearOfflineSnapshot();stopLiveConnection();clearToasts();chatUI.discardDrafts();
+      orderSnapshot="";lastOrderRows=[];selectedOrderTab=null;chatUnread=0;homeCounts={active:0,pending:0,incoming:0};activeScreen=activeNav="home";
+      pushAccount=null;lastPushSync=0;history.replaceState(null,"",location.pathname+location.search+"#home");await refresh();
+    }catch(err){noticeToast(roleMenuCopy[locale].fail,{error:true});}
+    finally{for(const b of document.querySelectorAll("[data-switch-role]"))b.disabled=false;}return;
+  }
   const orderTab=e.target.closest("button[data-order-tab]");if(orderTab){selectOrderTab(orderTab.dataset.orderTab);return;}
   const navButton=e.target.closest("button[data-nav],button[data-screen-link]");
   if(navButton){navigateScreen(navButton.dataset.nav||navButton.dataset.screenLink);const tab=navButton.dataset.targetTab||({"homeCount-attention":homeCounts.disputeAttention?"disputes":me?.pilot_role==="helper"?"incoming":"pending","homeCount-active":"active"}[navButton.querySelector(".home-count")?.id]);if(tab)selectOrderTab(tab);return;}
@@ -1632,7 +1657,7 @@ el("app").onclick = async (e) => {
         email: val("email"),
         password: val("pwd"),
         remember: el("remember").checked,
-        ...(i===7&&entryRole?{role:entryRole}:{}),
+        ...(i===7&&entryRole?{role:entryRole,enableRole:true}:{}),
         ...(i === 6 ? { termsVersion, privacyVersion, locale } : {}),
       });
     if ([9, 11].includes(i))
