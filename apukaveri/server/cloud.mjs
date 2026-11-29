@@ -103,7 +103,7 @@ export default {
 
 const publicPaths = new Set([
   "/release.json", "/", "/index.html", "/account.html", "/account.webmanifest", "/account-worker.js", "/dispatch.html", "/sandbox.html",
-  "/location-select.mjs", "/finnish-cities.mjs", "/availability.mjs", "/helper-profile.js", "/sandbox.mjs", "/order-chat-ui.mjs", "/theme.mjs", "/registration-terms.mjs", "/owner.mjs",
+  "/location-select.mjs", "/finnish-cities.mjs", "/availability-calendar.mjs", "/availability.mjs", "/helper-profile.js", "/sandbox.mjs", "/order-chat-ui.mjs", "/theme.mjs", "/registration-terms.mjs", "/owner.mjs",
   "/service-categories.mjs", "/profile-languages.mjs", "/profile-tools.mjs", "/helsinki.mjs", "/manifest.webmanifest", "/sw.js",
   "/logo.svg", "/icon192.png", "/icon512.png",
 ]);
@@ -111,7 +111,7 @@ const publicPaths = new Set([
 const pilotPaths = new Set([
   "/manifest.webmanifest", "/release.json",
   "/", "/sandbox.html", "/sandbox.mjs", "/order-chat-ui.mjs", "/theme.mjs", "/registration-terms.mjs", "/owner.mjs",
-  "/availability.mjs", "/location-select.mjs", "/profile-languages.mjs", "/profile-tools.mjs", "/service-categories.mjs",
+  "/availability-calendar.mjs", "/availability.mjs", "/location-select.mjs", "/profile-languages.mjs", "/profile-tools.mjs", "/service-categories.mjs",
   "/helsinki.mjs", "/logo.svg", "/icon192.png", "/icon512.png",
 ]);
 
