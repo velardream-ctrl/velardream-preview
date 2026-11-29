@@ -1,0 +1,57 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {database} from "../server/local.mjs";
+import worker,{password} from "../server/worker.mjs";
+
+test("required task, correct recipient, author-only revisions and promotion",async()=>{
+ const db=database(),run=(q,...a)=>db.prepare(q).bind(...a).run(),one=(q,...a)=>db.prepare(q).bind(...a).first();
+ const origin="https://pilot.example.invalid",pass="test-chat-password-000",env={MODE:"synthetic",DB:db,invitationPilot:true};
+ const call=(path,body,cookie)=>worker.fetch(new Request(origin+"/api/"+path,{method:body===undefined?"GET":"POST",headers:{...(body===undefined?{}:{"Content-Type":"application/json",Origin:origin}),...(cookie?{Cookie:cookie}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})}),env);
+ const signIn=async id=>{const r=await call("login",{email:"demo-task"+id+"@example.invalid",password:pass});assert.equal(r.status,200,await r.clone().text());return r.headers.get("Set-Cookie").split(";")[0];};
+ const schedule=JSON.stringify({weekly:Object.fromEntries(Array.from({length:7},(_,i)=>[i,[{start:"00:00",end:"24:00"}]]))});
+ for(const [id,role] of [[101,"customer"],[102,"helper"],[103,"helper"]]){
+  run("INSERT INTO accounts(id,email,password,verified,pilot_role) VALUES(?,?,?,1,?)",id,"demo-task"+id+"@example.invalid",await password(pass,"test-"+id),role);
+  run("INSERT INTO profiles(user,alias,city,category,schedule,available) VALUES(?,?,?,?,?,1)",id,"Same display name","Kitee",3,schedule);
+ }
+ const buyer=await signIn(101),helper=await signIn(102),outsider=await signIn(103);
+ const start=Math.ceil(Date.now()/60000)*60000+86400000,slot={kind:"planned",target:102,city:"Kitee",category:3,start,end:start+3600000,labour:2500};
+ assert.equal((await call("orders",slot,buyer)).status,400);
+ assert.equal((await call("orders",{...slot,description:"    x    "},buyer)).status,400);
+ const description="Walk the dog for an hour; keep it on a leash.";
+ assert.equal((await call("orders",{...slot,target:101,description},buyer)).status,409);
+ const created=await call("orders",{...slot,description},buyer);assert.equal(created.status,201,await created.clone().text());const {id}=await created.json();
+ const updated=description+" Use the blue leash.";
+ const edit=await call("orders/reschedule",{id,revision:0,start,end:slot.end,description:updated},buyer);assert.equal(edit.status,200,await edit.clone().text());
+ const rows=await (await call("orders",undefined,helper)).json();assert.equal(rows.find(o=>o.id===id).task_description,updated);
+ const pair={id,helper:102},pre="chat/pre/thread?id="+id+"&helper=102";
+ const thread=await (await call(pre,undefined,helper)).json();assert.equal(thread.order.customer,101);assert.equal(thread.order.helper,102);assert.equal(thread.order.task_description,updated);
+ assert.equal((await call("chat/pre/thread?id="+id+"&helper=101",undefined,buyer)).status,404);
+ assert.equal((await call(pre,undefined,outsider)).status,404);
+ assert.equal((await call("chat/pre/send",{...pair,text:"Wrong original message"},helper)).status,201);
+ const message=(await (await call(pre,undefined,buyer)).json()).messages[0];
+ assert.equal((await call("chat/pre/edit",{...pair,message:message.id,text:"Not mine"},buyer)).status,409);
+ const revised=await call("chat/pre/edit",{...pair,message:message.id,text:"Corrected message"},helper);assert.equal(revised.status,200,await revised.clone().text());const rev=(await revised.json()).revision;
+ assert.equal((await call("chat/pre/edit",{...pair,message:message.id,text:"Stale edit"},helper)).status,409);
+ const seen=(await (await call(pre,undefined,buyer)).json()).messages[0];assert.equal(seen.body,"Corrected message");assert.equal(seen.revision_id,rev);assert.ok(seen.edited_at);
+ assert.equal((await call("chat/pre/delete",{...pair,message:message.id,revision:rev},helper)).status,200);
+ assert.equal((await call("chat/pre/edit",{...pair,message:message.id,revision:rev,text:"Restore"},helper)).status,409);
+ const deleted=(await (await call(pre,undefined,buyer)).json()).messages[0];assert.equal(deleted.deleted,1);assert.equal(deleted.body,"");assert.equal(one("SELECT body FROM pre_order_messages WHERE id=?",message.id).body,"Wrong original message");
+ assert.equal((await call("chat/pre/send",{...pair,text:"I will bring the leash"},buyer)).status,201);
+ const claim=await call("claim",{id,revision:1},helper);assert.equal(claim.status,200,await claim.clone().text());
+ assert.equal((await (await call(pre,undefined,buyer)).json()).promoted,true);
+ const final="chat/thread?id="+id;let full=await (await call(final,undefined,buyer)).json();
+ assert.equal(full.order.task_description,updated);assert.equal(full.messages[0].deleted,1);assert.equal(full.messages[0].body,"");
+ const promoted=full.messages.find(m=>m.body==="I will bring the leash");
+ assert.equal((await call("chat/edit",{id,message:promoted.id,text:"I will bring two leashes"},buyer)).status,200);
+ assert.equal((await call("chat/send",{id,text:"Another accidental message"},helper)).status,201);
+ full=await (await call(final,undefined,buyer)).json();assert.ok(full.messages.some(m=>m.body==="I will bring two leashes"));
+ const own=full.messages.find(m=>m.body==="Another accidental message");
+ assert.equal((await call("chat/delete",{id,message:own.id},buyer)).status,409);
+ assert.equal((await call("chat/delete",{id,message:own.id},helper)).status,200);
+ assert.equal((await (await call(final,undefined,buyer)).json()).messages.find(m=>m.id===own.id).deleted,1);
+ assert.equal((await call(final,undefined,outsider)).status,404);
+ run("INSERT INTO order_disputes(order_id,opened_by,reason,description,requested,created) VALUES(?,101,'quality','Formal dispute evidence','other',?)",id,Date.now());
+ full=await (await call(final,undefined,buyer)).json();const formal=full.messages.find(m=>m.body==="Formal dispute evidence");
+ assert.equal(formal.editable,0);assert.equal((await call("chat/delete",{id,message:formal.id},buyer)).status,409);
+ assert.ok(one("SELECT count(*) n FROM chat_text_revisions").n>=4);
+});
