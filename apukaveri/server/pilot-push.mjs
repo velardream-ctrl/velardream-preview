@@ -48,10 +48,20 @@ async function deliverPush(sql,devices,origin) {
 export const pushWorker = `
 self.addEventListener("push", event => {
   const lang = (self.navigator.language || "").slice(0,2);
-  const body = {fi:"Tilauksesi on päivittynyt. Avaa tilaukset.",ru:"У вас обновление заказа. Откройте Apukaveri."}[lang] || "Your orders have an update. Open Apukaveri.";
-  event.waitUntil(self.registration.showNotification("Apukaveri",{body,icon:"/icon192.png",tag:"apukaveri-orders",data:"/#customerOrders"}));
+  const body = {fi:"Apukaverissa on uusi päivitys.",ru:"В Apukaveri новое обновление."}[lang] || "There is a new update in Apukaveri.";
+  event.waitUntil((async()=>{
+    const windows=await clients.matchAll({type:"window",includeUncontrolled:true});
+    for(const client of windows)client.postMessage({type:"apukaveri-changed"});
+    // Visible notification is required for background Web Push.
+    await self.registration.showNotification("Apukaveri",{body,icon:"/icon192.png",tag:"apukaveri-updates",data:"/#home"});
+  })());
 });
 self.addEventListener("notificationclick", event => {
   event.notification.close();
-  event.waitUntil(clients.openWindow("/#customerOrders"));
+  event.waitUntil((async()=>{
+    const windows=await clients.matchAll({type:"window",includeUncontrolled:true});
+    const client=windows.find(w=>new URL(w.url).origin===self.location.origin);
+    if(client){client.postMessage({type:"apukaveri-changed"});await client.focus();}
+    else await clients.openWindow("/#home");
+  })());
 });`;
