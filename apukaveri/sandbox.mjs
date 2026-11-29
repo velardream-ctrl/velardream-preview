@@ -142,11 +142,74 @@ function euroCents(value) {
 }
 const field = (i, control) => "<label>" + t(i) + control + "</label>";
 const button = (i) => '<button data-action="' + i + '">' + t(i) + "</button>";
+// Offline snapshots are read-only, bounded to the fictional pilot and never contain session tokens.
+const offlineKey="apukaveri-pilot-offline-v1",offlineTTL=86400000;
+const offlineCopy={
+ ru:{status:"Офлайн",blocked:"Нет подтверждённого соединения. Действие не отправлено. Подключитесь к интернету и повторите.",last:"Последние сохранённые данные",missing:"Подключитесь к интернету для входа и первой синхронизации.",expired:"Сессия закончилась. Войдите снова."},
+ fi:{status:"Offline",blocked:"Yhteyttä ei ole vahvistettu. Toimintoa ei lähetetty. Yhdistä internetiin ja yritä uudelleen.",last:"Viimeksi tallennetut tiedot",missing:"Yhdistä internetiin kirjautumista ja ensimmäistä synkronointia varten.",expired:"Istunto on päättynyt. Kirjaudu uudelleen."},
+ en:{status:"Offline",blocked:"Connection not verified. Action was not sent. Connect to the internet and try again.",last:"Last saved data",missing:"Connect to the internet to sign in and sync for the first time.",expired:"Session expired. Sign in again."}
+};
+let offlineMode=false,offlineSnapshot=null,sessionCheck=null;
+const offlineWords=()=>offlineCopy[locale]||offlineCopy.fi;
+const offlineReads=new Set(["me","categories","locations","wallet","orders","avatar","inbox"]);
+function loadOfflineSnapshot(){
+ try{
+  const x=JSON.parse(localStorage.getItem(offlineKey)||"null");
+  if(x&&Number.isSafeInteger(x.account)&&["customer","helper"].includes(x.data?.me?.pilot_role)&&x.account===x.data.me.id&&Date.now()-x.verifiedAt<offlineTTL&&x.verifiedAt<=Date.now())return x;
+ }catch{}
+ return null;
+}
+function clearOfflineSnapshot(){
+ offlineSnapshot=null;
+ try{localStorage.removeItem(offlineKey);}catch{}
+}
+function saveOfflineRead(name,value){
+ if(name==="me"){
+  if(!["customer","helper"].includes(value?.pilot_role)){clearOfflineSnapshot();return;}
+  const old=offlineSnapshot||loadOfflineSnapshot();
+  offlineSnapshot=old?.account===value.id?old:{account:value.id,data:{}};
+  offlineSnapshot.verifiedAt=Date.now();
+  const {id,pilot_role,alias,city,category,services,schedule,available,languages}=value;
+  offlineSnapshot.data.me={id,pilot_role,alias,city,category,services,schedule,available,languages,owner:0};
+ }else if(offlineSnapshot&&me?.id===offlineSnapshot.account&&offlineReads.has(name)){
+  if(name==="avatar"||name==="inbox")return; // no persistent avatar or incoming-message payload
+  if(name==="orders"){
+   const keys=["id","customer","provider","candidate","target","category","city","start","end","cancelled","kind","model","labour","reimbursement","percent","fee","wallet_paid","card_status","stars","revision","can_claim","can_edit","can_repeat","can_delete","target_declined","candidate_rating"];
+   offlineSnapshot.data.orders=value.slice(0,200).map(row=>({...Object.fromEntries(keys.map(k=>[k,row[k]])),confirmations:(row.confirmations||[]).map(({actor,topic,answer})=>({actor,topic,answer}))}));
+  }else if(name==="wallet"){
+   offlineSnapshot.data.wallet={balance:value.balance,entries:(value.entries||[]).slice(0,100).map(({id,order_id,kind,cents,created})=>({id,order_id,kind,cents,created}))};
+  }else offlineSnapshot.data[name]=value;
+ }
+ if(offlineSnapshot)try{localStorage.setItem(offlineKey,JSON.stringify(offlineSnapshot));}catch{}
+}
+function setOffline(value){
+ offlineMode=value;
+ document.documentElement.classList.toggle("app-offline",value);
+ const badge=el("offlineIndicator");
+ if(badge){badge.hidden=!value;badge.textContent=offlineWords().status;badge.title=offlineWords().last;}
+}
+function offlineRead(name,error){
+ setOffline(true);
+ offlineSnapshot=offlineSnapshot||loadOfflineSnapshot();
+ const snapshot=offlineSnapshot;
+ if(!snapshot||(!me&&Date.now()-snapshot.verifiedAt>=offlineTTL)||me&&snapshot.account!==me.id)throw error;
+ if(name==="avatar")return {};
+ if(name==="inbox")return {unread:0};
+ if(!offlineReads.has(name)||!(name in snapshot.data))throw error;
+ return structuredClone(snapshot.data[name]);
+}
 let pendingWrites=0;
 async function api(name, data) {
+  if(data&&(navigator.onLine===false||(offlineMode&&me)))throw Object.assign(Error(offlineWords().blocked),{code:"offline"});
+
   if(data)pendingWrites++;
   try{
-  const r = await fetch(
+  let r;
+  const controller=!data?new AbortController():null;
+  const timeout=controller?setTimeout(()=>controller.abort(),12000):null;
+  try{
+  if(navigator.onLine===false)throw Error("offline");
+  r = await fetch(
     "api/" + name,
     data
       ? {
@@ -154,8 +217,14 @@ async function api(name, data) {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(data),
         }
-      : {},
+      : {signal:controller.signal,cache:"no-store"},
   );
+  }catch(error){
+    if(!data&&offlineReads.has(name))return offlineRead(name,error);
+    if(!data||navigator.onLine===false)setOffline(true);
+    throw error;
+  }finally{clearTimeout(timeout);}
+  if(!data&&r.status>=500&&offlineReads.has(name))return offlineRead(name,Error(String(r.status)));
   if (!r.ok) {
     const detail = await r.json().catch(() => null);
     if (detail?.error === "test_wallet_insufficient") throw Error(walletCopy[locale][7]);
@@ -172,9 +241,15 @@ async function api(name, data) {
       ru: "Исполнитель недоступен на весь выбранный период.",
       en: "The helper is unavailable for the full selected period.",
     }[locale]), { code: detail.error });
-    throw Error(String(r.status));
+    if(name==="me"&&!data&&r.status===401)clearOfflineSnapshot();
+    throw Object.assign(Error(String(r.status)),{status:r.status});
   }
-  return await r.json();
+  const result=await r.json();
+  if(!data&&offlineReads.has(name)){
+    if(name==="me")setOffline(false);
+    saveOfflineRead(name,result);
+  }
+  return result;
   }finally{if(data)pendingWrites--;}
 }
 const pilotCopy = {
@@ -466,7 +541,7 @@ async function refreshWallet() {
   if (!balance || !history) return;
   let wallet;
   try { wallet = await api("wallet"); } catch (error) {
-    if (balance.isConnected&&request===walletRequest) balance.textContent=displayCopy[locale].unavailable;
+    if (balance.isConnected&&request===walletRequest&&lastWalletBalance===null) balance.textContent=displayCopy[locale].unavailable;
     return;
   }
   if (!balance.isConnected||request!==walletRequest) return;
@@ -700,6 +775,7 @@ function render() {
   el("lang").value = locale;
   renderBrandMenu();
   showCurrentRole();
+  setOffline(offlineMode);
   closeCompactMenus();
   renderCompactSettings();
   const pilot = location.protocol === "https:";
@@ -930,7 +1006,7 @@ async function orders(onlyIfChanged=false) {
   const ul = el("orders");
   if (!ul) return;
   const rows = await api("orders");
-  await Promise.all([refreshUnread(), refreshWallet()]);
+  await Promise.allSettled([refreshUnread(), refreshWallet()]);
   if (!ul.isConnected || request!==orderRequest) return;
   observeOrders(rows);
   const snapshot=JSON.stringify(rows);
@@ -1179,8 +1255,8 @@ async function orders(onlyIfChanged=false) {
 async function refresh() {
   me = await api("me");
   resetNotificationState(me.id);
-  pixels = (await api("avatar")).pixels;
-  draft = JSON.parse(me.schedule);
+  pixels = (await api("avatar").catch(()=>({}))).pixels;
+  draft = JSON.parse(me.schedule||"{}");
   draft.weekly ??= Object.fromEntries(
     Array.from({ length: 7 }, (_, n) => [
       n,
@@ -1524,6 +1600,8 @@ el("app").onclick = async (e) => {
     }
     if (i === 21) {
       await api("logout", {});
+      clearOfflineSnapshot();
+      setOffline(false);
       me = null;
       stopLiveConnection();
       activeScreen=activeNav="home";chatUnread=0;homeCounts={active:0,pending:0,incoming:0};
@@ -1587,7 +1665,7 @@ function stopLiveConnection(){
   const ws=liveSocket;liveSocket=null;if(ws)try{ws.close();}catch{}
 }
 function ensureLiveConnection(){
-  if(!me||document.hidden||location.protocol!=="https:"||!("WebSocket" in window)||liveSocket||liveReconnect)return;
+  if(!me||offlineMode||navigator.onLine===false||document.hidden||location.protocol!=="https:"||!("WebSocket" in window)||liveSocket||liveReconnect)return;
   let socket;
   try{socket=new WebSocket("wss://"+location.host+"/api/live");}catch{return;}
   liveSocket=socket;
@@ -1611,7 +1689,7 @@ function ensureLiveConnection(){
   };
 }
 function requestLiveSync(){
-  if(!me||document.hidden)return;
+  if(!me||offlineMode||navigator.onLine===false||document.hidden)return;
   if(syncRunning){syncAgain=true;return;}
   if(syncTimer)return;
   syncTimer=setTimeout(async()=>{
@@ -1626,34 +1704,57 @@ function requestLiveSync(){
     }
   },100);
 }
-render();
+async function restoreConnection(){
+  if(sessionCheck||document.hidden||navigator.onLine===false)return;
+  sessionCheck=(async()=>{
+    try{
+      if(!me){await refresh();return;}
+      const current=await api("me");
+      if(offlineMode)return;
+      if(current.id!==me.id||current.pilot_role!==me.pilot_role){clearToasts();await refresh();return;}
+      me=current;showCurrentRole();ensureLiveConnection();requestLiveSync();checkRelease();
+    }catch(error){
+      if(error.status===401){clearOfflineSnapshot();setOffline(false);me=null;stopLiveConnection();render();noticeToast(offlineWords().expired,{error:true});}
+      // A network failure never means that the user has signed out.
+    }
+  })().finally(()=>{sessionCheck=null;});
+  return sessionCheck;
+}
 try {
-  if (location.protocol === "https:") {
-    pilotRole = (await api("pilot-role")).role;
-    render();
+  if (location.protocol === "https:" && navigator.onLine!==false) {
+    try{pilotRole=(await api("pilot-role")).role;}catch{}
   }
   await refresh();
-} catch {}
+} catch {render();if(navigator.onLine===false||offlineMode)noticeToast(offlineWords().missing,{error:true});}
 checkRelease();
 
-if (location.protocol !== "https:" && "serviceWorker" in navigator)
-  navigator.serviceWorker.register("./sw.js").catch(() => {});
+if("serviceWorker" in navigator){
+  if(location.protocol==="https:"&&location.hostname.endsWith(".workers.dev")){
+    navigator.serviceWorker.register("/pilot-push.js").then(()=>navigator.serviceWorker.ready).then(registration=>{
+      registration.active?.postMessage({type:"apukaveri-warm-shell",version:installedRelease});
+    }).catch(()=>{});
+  }else if(location.protocol!=="https:")navigator.serviceWorker.register("./sw.js").catch(()=>{});
+}
 
 function pollUnread(){
-  if(!me)return;
   if(document.hidden){stopLiveConnection();clearToasts();return;}
+  if(navigator.onLine===false){setOffline(true);return;}
+  if(offlineMode){restoreConnection();return;}
+  if(!me)return;
   ensureLiveConnection();requestLiveSync();checkRelease();
 }
 document.addEventListener("visibilitychange",pollUnread);
 window.addEventListener("focus",pollUnread);
 window.addEventListener("online",pollUnread);
-window.addEventListener("offline",()=>{if(me)toast({icon:"!",title:toastWords().connection,body:toastWords().retry,error:true});});
+window.addEventListener("offline",()=>{setOffline(true);stopLiveConnection();if(me)toast({icon:"!",title:toastWords().connection,body:toastWords().retry,error:true});});
 if("serviceWorker" in navigator)navigator.serviceWorker.addEventListener("message",event=>{
   if(event.data?.type==="apukaveri-changed")requestLiveSync();
 });
 let lastFallback=0;
 setInterval(()=>{
-  if(!me||document.hidden)return;
+  if(document.hidden||navigator.onLine===false)return;
+  if(offlineMode){restoreConnection();return;}
+  if(!me)return;
   ensureLiveConnection();checkRelease();
   const interval=liveSocket?.readyState===1?30000:5000;
   if(Date.now()-lastFallback>=interval){lastFallback=Date.now();requestLiveSync();}
