@@ -441,9 +441,9 @@ const draftWarning={
 };
 let formBaselines={},allowReleaseNavigation=false;
 function formFingerprint(key){
- const id={order:"createOrderFields",personal:"personalFields",services:"helperSettings",cv:"helperCv"}[key],root=el(id);
+ const id={order:"createOrderFields",personal:"personalFields",services:"helperSettings",cv:"helperCv",business:"businessForm"}[key],root=el(id);
  if(!root)return null;
- const fields=[...root.querySelectorAll("input,select,textarea")].filter(n=>n.type!=="file"&&n.type!=="password"&&(key!=="services"||(!n.id.startsWith("cv-")&&!["day","date","begin","end"].includes(n.id))));
+ const fields=[...root.querySelectorAll("input,select,textarea")].filter(n=>n.type!=="file"&&n.type!=="password"&&(key!=="services"||(!n.id.startsWith("cv-")&&!["businessId","businessName","day","date","begin","end"].includes(n.id))));
  const values=fields.map(n=>[n.id||n.name||"",n.type==="checkbox"?n.checked:n.value]);
  if(key==="services")values.push([...selectedSpecialties].sort(),draft);
  return JSON.stringify(values);
@@ -798,6 +798,15 @@ const cvCopy={
  fi:{title:"Auttajan esittely",bio:"Tietoa minusta *",experience:"Työ- ja auttamiskokemus *",qualifications:"Koulutus, taidot ja todistukset",references:"Suositukset (jos on)",hint:"Tiedot näkyvät tilaajille ennen auttajan valintaa. Älä ilmoita yksityisiä osoitteita, asiakirjanumeroita tai muiden yhteystietoja.",bioHint:"Kerro, miten voit auttaa ja mitkä ovat vahvuutesi.",expHint:"Kerro kokemuksestasi. Voit myös kertoa olevasi aloittelija.",ready:"Esittely täytetty",missing:"Täytä esittely ennen uusien tilausten vastaanottamista.",save:"Tallenna esittely",saved:"Esittely tallennettu",invalid:"Esittely vähintään 30 ja kokemus vähintään 10 merkkiä.",self:"Auttajan ilmoittamat tiedot eivät ole vielä alustan tarkistamia.",view:"Katso esittely",empty:"Esittelyä ei ole vielä täytetty."},
  en:{title:"Helper profile",bio:"About me *",experience:"Work and helping experience *",qualifications:"Education, skills and certificates",references:"References (if any)",hint:"Customers can see these details before choosing a helper. Do not include private addresses, document numbers or other people's contact details.",bioHint:"Explain how you can help, your approach and strengths.",expHint:"Describe your experience. It is fine to say you are just starting.",ready:"Profile completed",missing:"Complete your profile before becoming available for new requests.",save:"Save profile",saved:"Profile saved",invalid:"About me: at least 30 characters; experience: at least 10.",self:"Information supplied by the helper has not yet been verified by the platform.",view:"View profile",empty:"Profile has not yet been completed."}
 };
+const businessCopy={
+ ru:{title:"Статус исполнителя",id:"Y-tunnus (бизнес-ID)",name:"Название предприятия",save:"Отправить на проверку",none:"Бесплатная помощь",pending:"Ожидает проверки",approved:"Предприниматель подтверждён",rejected:"Проверка не пройдена",test_approved:"Допуск к имитации платных заказов",hint:"Без подтверждённого бизнес-ID доступны только разрешённые бесплатные услуги. Платные заказы частных лиц пока отключены.",verify:"Проверка осуществляется администрацией через YTJ. Номер сам по себе не является лицензией.",invalid:"Проверьте Y-tunnus и название предприятия.",denied:"Эта услуга недоступна для вашего статуса исполнителя.",sent:"Данные отправлены на проверку"},
+ fi:{title:"Auttajan asema",id:"Y-tunnus",name:"Yrityksen nimi",save:"Lähetä tarkistettavaksi",none:"Maksuton apu",pending:"Odottaa tarkistusta",approved:"Yrittäjä tarkistettu",rejected:"Tarkistus hylätty",test_approved:"Lupa testimaksullisiin tilauksiin",hint:"Ilman tarkistettua Y-tunnusta voit tarjota vain sallittua maksutonta apua. Yksityishenkilöiden maksulliset työt eivät ole käytössä.",verify:"Ylläpito tarkistaa tiedot YTJ:stä. Y-tunnus ei ole toimilupa.",invalid:"Tarkista Y-tunnus ja yrityksen nimi.",denied:"Palvelu ei ole käytettävissä nykyisellä asemallasi.",sent:"Tiedot lähetetty tarkistettavaksi"},
+ en:{title:"Helper status",id:"Business ID (Y-tunnus)",name:"Business name",save:"Submit for review",none:"Free help",pending:"Pending review",approved:"Business verified",rejected:"Review rejected",test_approved:"Permission for simulated paid orders",hint:"Without a verified Business ID, only approved free help is available. Paid private work is disabled.",verify:"The administrator checks YTJ. A Business ID is not a professional licence.",invalid:"Check the Business ID and business name.",denied:"This service is unavailable for your helper status.",sent:"Submitted for review"}
+};
+function businessMarkup(){
+ const w=businessCopy[locale],status=me.business?.status||"none";
+ return '<section class="helper-cv" id="businessForm"><h3>'+w.title+'</h3><p class="cv-status">'+w[status]+'</p><p>'+w.hint+'</p><label>'+w.id+'<input id="businessId" maxlength="9" placeholder="1234567-8" autocomplete="off"></label><label>'+w.name+'<input id="businessName" maxlength="160" autocomplete="organization"></label><small>'+w.verify+'</small><button type="button" id="saveBusiness">'+w.save+'</button></section>';
+}
 const cvFields=["bio","experience","qualifications","references"];
 function cvReady(account){return (account?.helper_bio||"").trim().length>=30&&(account?.helper_experience||"").trim().length>=10;}
 function cvMarkup(){
@@ -951,7 +960,7 @@ function render() {
       '</legend><div id="spokenLanguages" class="actions"></div></fieldset>' +
       '<button type="button" id="savePersonal" class="profile-edit-button">'+personalCopy[locale].save+'</button>'+
       field(51,'<input id="photo" type="file" accept="image/png,image/jpeg,image/webp">')+button(52)+'</div>'+
-      '<div id="helperSettings"'+(me.pilot_role==="customer"?" hidden":"")+'><hr><h2>'+personalCopy[locale].services+'</h2>'+(me.pilot_role==="helper"?cvMarkup():"")+
+      '<div id="helperSettings"'+(me.pilot_role==="customer"?" hidden":"")+'><hr><h2>'+personalCopy[locale].services+'</h2>'+(me.pilot_role==="helper"?cvMarkup()+businessMarkup():"")+
       '<fieldset class="service-fieldset"><legend>'+servicesCopy[locale].title+'</legend><p class="service-hint">'+servicesCopy[locale].hint+'</p><div id="serviceChoices" class="service-choices"></div><div id="profileSpecialties"></div><p id="serviceCount" aria-live="polite"></p><button id="saveServices" data-action="16" type="button">'+servicesCopy[locale].save+'</button><p id="serviceNotice" role="status"></p></fieldset>' +
       field(15, '<input id="available" type="checkbox">') +
       "<details><summary>" +
@@ -1004,7 +1013,7 @@ function render() {
   if(me)html+=navMarkup();
   document.body.classList.toggle("has-bottom-nav",!!me);
   el("app").innerHTML = html;
-  if(me){el("profileAlias").value=me.alias||("Demo "+me.id);for(const k of cvFields){const field=el("cv-"+k);if(field)field.value=me["helper_"+k]||"";}}
+  if(me){el("profileAlias").value=me.alias||("Demo "+me.id);for(const k of cvFields){const field=el("cv-"+k);if(field)field.value=me["helper_"+k]||"";}if(el("businessId")){el("businessId").value=me.business?.business_id==="0000000-0"?"":me.business?.business_id||"";el("businessName").value=me.business?.business_id==="0000000-0"?"":me.business?.business_name||"";}}
   chatUI.mount(el("chatCenter"));
   if (me) {
     el("orderDate").value = helsinkiDate(Date.now() + 86400000);
@@ -1066,7 +1075,7 @@ function render() {
     el("orderMunicipalityLabel").textContent = orderMunicipality;
     el("available").checked = !!me.available;
     organizeScreens();
-    formBaselines={};for(const key of ["order","personal","services"])markFormSaved(key);
+    formBaselines={};for(const key of ["order","personal","services","cv","business"])markFormSaved(key);
     chatUI.refresh();
   }
 }
@@ -1511,6 +1520,11 @@ el("app").onclick = async (e) => {
   const i = Number(e.target.dataset.action),
     val = (id) => el(id).value;
   try {
+    if(e.target.id==="saveBusiness"){
+      const w=businessCopy[locale];e.target.disabled=true;
+      try{await api("profile/business",{businessId:el("businessId").value.trim(),name:el("businessName").value.trim()});me=await api("me");markFormSaved("business");render();await orders();noticeToast(w.sent,{dest:"profile"});}
+      catch(err){noticeToast(err.code==="invalid_business_id"?w.invalid:err.message,{error:true});}finally{e.target.disabled=false;}return;
+    }
     if(e.target.id==="saveHelperCv"){
       const w=cvCopy[locale],data=Object.fromEntries(cvFields.map(k=>[k,el("cv-"+k).value.trim()]));
       if(data.bio.length<30||data.experience.length<10){noticeToast(w.invalid,{error:true});return;}
@@ -1630,7 +1644,7 @@ el("app").onclick = async (e) => {
       const id=Number(e.target.dataset.chooseHelper);
       const row=(await api("orders")).find(o=>o.id===id);
       if(!row)return;
-      const matches=await api("search",{city:row.city,category:row.category,specialty:row.specialty,start:row.start,end:row.end});
+      const matches=await api("search",{city:row.city,category:row.category,specialty:row.specialty,start:row.start,end:row.end,labour:row.labour,reimbursement:row.reimbursement});
       const parent=e.target.closest(".decision-actions");
       for(const m of matches.filter(m=>m.user!==row.target)) {
         const b=document.createElement("button");b.type="button";b.textContent=m.alias; b.dataset.reopen=id;b.dataset.target=m.user;parent.append(b);
@@ -1660,7 +1674,7 @@ el("app").onclick = async (e) => {
         if(result.status==="awaiting_approval")noticeToast(consentCopy[locale].sent+" № "+id,{dest:"orders"});
       } catch (err) {
         await orders();
-        noticeToast(err.code==="customer_occupied"?conflictCopy[locale].customer_occupied:offerCopy[locale][5],{error:true});
+        noticeToast(err.code==="helper_access_denied"?businessCopy[locale].denied:err.code==="customer_occupied"?conflictCopy[locale].customer_occupied:offerCopy[locale][5],{error:true});
       } finally {
         target.disabled = false;
       }
@@ -1739,7 +1753,8 @@ el("app").onclick = async (e) => {
       if (search) {
         repeatTarget = null;
         el("repeatOrder").hidden = true;
-        const matches = await api("search", slot),
+        const labour=euroCents(el("labour").value.trim()),reimbursement=euroCents(el("expenses").value.trim()||"0");
+        const matches = await api("search", {...slot,labour:labour??undefined,reimbursement:reimbursement??0}),
           favs = await api("favourites"),
           holder = el("matches");
         holder.replaceChildren();
