@@ -125,11 +125,13 @@ test("closed pilot protects routes and supports orders in both owner roles", asy
     assert.equal((await buyer.send("wallet/pay", { id })).status, 200);
     assert.equal(await balance(buyer), 0);
     assert.equal(await balance(provider), 0);
-    for (const actor of [provider, buyer]) {
-      assert.equal((await actor.send("confirm", {
-        id, topic: "completion", answer: "yes",
-      })).status, actor === provider ? 403 : 200);
-    }
+    assert.equal((await provider.send("confirm", { id, topic: "completion", answer: "yes" })).status, 403);
+    assert.equal(await balance(provider), 0);
+    assert.equal((await buyer.send("rating", { id, stars: 5 })).status, 403);
+    assert.equal((await buyer.send("confirm", { id, topic: "completion", answer: "yes" })).status, 200);
+    assert.equal((await buyer.send("confirm", { id, topic: "completion", answer: "yes" })).status, 200);
+    assert.equal((await buyer.send("cancel", { id })).status, 409);
+    assert.equal((await provider.send("cancel", { id })).status, 409);
     assert.equal((await buyer.send("rating", { id, stars: 5 })).status, 201);
     const wallet = await (await provider.send("wallet")).json();
     assert.equal(wallet.balance, 3400);
