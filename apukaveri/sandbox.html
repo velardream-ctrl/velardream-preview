@@ -213,5 +213,28 @@ html[data-theme="dark"] .brand-menu{background:#1c211e;border-color:#53685a;box-
 html[data-theme="dark"] .brand-menu button{color:#f0f4f1}
 html[data-theme="dark"] .brand-menu button[aria-current="page"]{background:#243f2d;color:#8ce2a6}
 @media(max-width:560px){#brandMenuButton{font-size:.95rem;gap:4px}.brand-chevron{width:12px}}
+
+/* Minimal header: two compact controls, full-size tap targets. */
+header{flex-wrap:nowrap;justify-content:space-between}
+header .header-settings{flex:0 0 auto;flex-wrap:nowrap;gap:4px;margin-left:auto}
+.header-settings select[hidden],.compact-menu[hidden]{display:none!important}
+.compact-setting{position:relative}
+.header-icon-button{display:flex;align-items:center;justify-content:center;width:44px;height:44px;padding:0;border:0;background:transparent;color:inherit;border-radius:10px;font-weight:700;line-height:1}
+.header-icon-button[aria-expanded="true"],.header-icon-button:hover{background:#e5f0e7}
+.header-icon-button:focus-visible{outline:2px solid #bf7620;outline-offset:1px}
+.header-icon-button .theme-icon{width:25px;height:25px;display:none}
+#themeButton .theme-auto{display:block}
+html[data-theme-mode="light"] #themeButton .theme-auto,html[data-theme-mode="dark"] #themeButton .theme-auto{display:none}
+html[data-theme-mode="light"] #themeButton .theme-light,html[data-theme-mode="dark"] #themeButton .theme-dark{display:block}
+.language-code{font-size:.96rem;letter-spacing:.04em}
+.compact-menu{position:absolute;top:calc(100% + 8px);right:0;z-index:46;width:max-content;min-width:155px;max-width:calc(100vw - 30px);padding:5px;border:1px solid #cad8ce;border-radius:13px;background:#fff;box-shadow:0 8px 24px #183e3026}
+.compact-menu button{display:flex;align-items:center;gap:9px;justify-content:space-between;width:100%;min-height:44px;border:0;border-radius:8px;background:transparent;color:#183e30;padding:8px 11px;text-align:left;font-size:.95rem;white-space:nowrap}
+.compact-menu button[aria-pressed="true"]{background:#e5f4e9;color:#176c3d;font-weight:650}
+.compact-menu .setting-check{font-weight:700;min-width:16px;text-align:center}
+html[data-theme="dark"] .header-icon-button[aria-expanded="true"],html[data-theme="dark"] .header-icon-button:hover{background:#314638}
+html[data-theme="dark"] .compact-menu{background:#1c211e;border-color:#53685a;box-shadow:0 8px 24px #0006}
+html[data-theme="dark"] .compact-menu button{color:#f0f4f1}
+html[data-theme="dark"] .compact-menu button[aria-pressed="true"]{background:#243f2d;color:#8ce2a6}
+@media(max-width:360px){header{gap:4px}header .header-settings{gap:0}}
 </style>
-<header><div class="brand-menu-wrap"><button type="button" id="brandMenuButton" class="brand-link" aria-expanded="false" aria-controls="brandMenu" disabled><img src="logo.svg" alt="" width="54" height="54"><span>Apukaveri</span><svg class="brand-chevron" aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m4 6 4 4 4-4"/></svg></button><nav id="brandMenu" class="brand-menu" hidden></nav></div><div class="header-settings"><select id="themeMode" aria-label="Ulkoasu"><option value="auto">Automaattinen</option><option value="light">Vaalea</option><option value="dark">Tumma</option></select><select id="lang" aria-label="FI / RU / EN"><option value="fi">Suomi</option><option value="en">English</option><option value="ru">Русский</option></select></div></header><main id="app"></main><output id="status" aria-live="polite"></output><script type="module" src="sandbox.mjs"></script></html>
+<header><div class="brand-menu-wrap"><button type="button" id="brandMenuButton" class="brand-link" aria-expanded="false" aria-controls="brandMenu" disabled><img src="logo.svg" alt="" width="54" height="54"><span>Apukaveri</span><svg class="brand-chevron" aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m4 6 4 4 4-4"/></svg></button><nav id="brandMenu" class="brand-menu" hidden></nav></div><div class="header-settings"><div class="compact-setting"><button type="button" id="themeButton" class="header-icon-button" aria-controls="themeMenu" aria-expanded="false" aria-label="Ulkoasu"><svg class="theme-icon theme-auto" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v2M3 12h2M5.6 5.6 7 7M5.6 18.4 7 17M12 19v2M12 7a5 5 0 0 0 0 10"/><path d="M15 3a9 9 0 1 0 6 14A8 8 0 0 1 15 3Z"/></svg><svg class="theme-icon theme-light" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M19 5l-1.5 1.5m-11 11L5 19"/></svg><svg class="theme-icon theme-dark" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 14.2A9 9 0 0 1 9.8 3.2a9 9 0 1 0 11 11Z"/></svg></button><div id="themeMenu" class="compact-menu" hidden></div></div><div class="compact-setting"><button type="button" id="languageButton" class="header-icon-button language-code" aria-controls="languageMenu" aria-expanded="false" aria-label="Kieli">FI</button><div id="languageMenu" class="compact-menu" hidden></div></div><select id="themeMode" hidden aria-hidden="true" tabindex="-1"><option value="auto">Automaattinen</option><option value="light">Vaalea</option><option value="dark">Tumma</option></select><select id="lang" hidden aria-hidden="true" tabindex="-1"><option value="fi">Suomi</option><option value="en">English</option><option value="ru">Русский</option></select></div></header><main id="app"></main><output id="status" aria-live="polite"></output><script type="module" src="sandbox.mjs"></script></html>
