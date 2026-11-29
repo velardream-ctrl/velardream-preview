@@ -774,7 +774,7 @@ export default {
         )
           return json({}, 400);
         const cat = await sql(
-          "SELECT id,commission,specialty_kind FROM categories WHERE id=? AND restricted=0",
+          "SELECT c.id,c.commission,c.specialty_kind,COALESCE(r.free_allowed,0) free_allowed,COALESCE(r.business_paid,0) business_paid FROM categories c LEFT JOIN service_access_rules r ON r.category=c.id WHERE c.id=? AND c.restricted=0",
           b.category,
         ).first();
         if (!cat) return json({}, 403);
@@ -803,6 +803,8 @@ export default {
           (cat.id === 13 && (labour !== 0 || reimbursement !== 0))
         )
           return json({}, 400);
+        if(b.helpMode!==undefined&&(!["paid","free"].includes(b.helpMode)||(b.helpMode==="free"&&(labour!==0||reimbursement!==0))||(b.helpMode==="paid"&&labour<=0)))return json({error:"invalid_help_mode"},400);
+        if(env.invitationPilot&&(labour||reimbursement?!cat.business_paid:!cat.free_allowed))return json({error:"helper_access_denied"},403);
         const policy = await sql("SELECT * FROM policy").first(),
           model = labour ? (b.model ?? "online") : "free";
         if (
@@ -1059,7 +1061,7 @@ export default {
         return json({}, rated ? (rated.stars === b.stars ? 200 : 409) : 403);
       }
       if (path === "/api/search" && post) {
-        const searchCat=await sql("SELECT specialty_kind FROM categories WHERE id=? AND restricted=0",b.category).first();
+        const searchCat=await sql("SELECT c.specialty_kind,COALESCE(r.free_allowed,0) free_allowed,COALESCE(r.business_paid,0) business_paid FROM categories c LEFT JOIN service_access_rules r ON r.category=c.id WHERE c.id=? AND c.restricted=0",b.category).first();
         if(!searchCat|| (searchCat.specialty_kind?(!validSpecialty(searchCat.specialty_kind,b.specialty)||searchCat.specialty_kind==="legal"&&!env.invitationPilot):b.specialty!=null))return json({error:"invalid_specialty"},400);
         if (
           !(await activeCity(b.city)) ||
@@ -1071,6 +1073,8 @@ export default {
           b.end - b.start > 86400000
         )
           return json({}, 400);
+        if(b.helpMode!==undefined&&(!["paid","free"].includes(b.helpMode)||!Number.isSafeInteger(b.labour)||!Number.isSafeInteger(b.reimbursement??0)||b.labour<0||(b.reimbursement??0)<0||(b.helpMode==="free"&&(b.labour!==0||(b.reimbursement??0)!==0))||(b.helpMode==="paid"&&b.labour<=0)))return json({error:"invalid_help_mode"},400);
+        if(env.invitationPilot&&(b.labour===0&&(b.reimbursement??0)===0?!searchCat.free_allowed:!searchCat.business_paid))return json([]);
         const rows = (
           await sql(
             "WITH scores AS (SELECT o.provider,AVG(r.stars) rating,COUNT(*) rating_count FROM ratings r JOIN orders o ON o.id=r.order_id GROUP BY o.provider) SELECT p.user,p.alias,p.city,p.category,p.schedule,p.specialties,p.languages,p.helper_bio,p.helper_experience,p.helper_qualifications,p.helper_references,s.rating,COALESCE(s.rating_count,0) rating_count FROM profiles p LEFT JOIN scores s ON s.provider=p.user WHERE user<>? AND NOT EXISTS(SELECT 1 FROM same_person_accounts s WHERE s.account_id=? AND s.related_id=p.user) AND available=1 AND city=? AND EXISTS(SELECT 1 FROM json_each(COALESCE(p.service_categories,json_array(p.category))) s JOIN categories allowed ON allowed.id=s.value AND allowed.restricted=0 WHERE s.value=?) AND NOT EXISTS(SELECT 1 FROM orders o WHERE o.cancelled=0 AND (o.provider=p.user OR (o.candidate=p.user AND o.candidate_until>unixepoch()*1000)) AND o.start<? AND o.end>?) ORDER BY s.rating DESC,s.rating_count DESC,p.user",
