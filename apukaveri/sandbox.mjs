@@ -1,3 +1,4 @@
+import { createOrderChat } from "./order-chat-ui.mjs";
 import { initTheme } from "./theme.mjs";
 import { termsVersion, privacyVersion, registrationCopy } from "./registration-terms.mjs";
 import { showLanguageChoices, readLanguageChoices } from "./profile-languages.mjs";
@@ -161,7 +162,7 @@ async function api(name, data) {
       ru: "У вас уже есть заявка на эту услугу или к этому исполнителю на пересекающееся время. Выберите другое время либо другую услугу и другого исполнителя.",
       en: "You already have an order for this service or this helper at an overlapping time. Choose another time, or a different service and helper.",
     }[locale]), { code: detail.error, orderId: detail.order_id });
-    if (["order_locked","order_changed","invalid_time"].includes(detail?.error))
+    if (["order_locked","order_changed","invalid_time","hold_too_short"].includes(detail?.error))
       throw Object.assign(Error(detail.error),{code:detail.error});
     if (detail?.error === "helper_unavailable") throw Object.assign(Error({
       fi: "Tekijä ei ole vapaa koko valituksi ajaksi.",
@@ -356,6 +357,7 @@ function showSavedServices(){
   el("cardAlias").textContent=me.alias||("Demo "+me.id);
   el("cardDetails").textContent=[el("city").selectedOptions[0]?.textContent,servicesCopy[locale][me.available?"available":"unavailable"]].filter(Boolean).join(" · ");
 }
+const chatUI=createOrderChat({api,getLocale:()=>locale,getUser:()=>me,getCategories:()=>cats,resolveHelsinki,helsinkiDate,onChanged:()=>orders()});
 const themeController = initTheme();
 function render() {
   repeatTarget = null;
@@ -369,7 +371,7 @@ function render() {
   if (!pilot) html += '<a href="/">' + t(27) + "</a> ";
   if (me?.owner) html += ownerLink;
   const [findHelp, offerHelp, orderMunicipality] = roleCopy[locale];
-  if (me) html += walletPanel();
+  if (me) html += walletPanel()+'<article id="chatCenter"></article>';
   if (me) html += '<div class="actions">' +
     (me.pilot_role !== "helper" ? '<a href="#customerOrders">' + findHelp + '</a>' : "") +
     (me.pilot_role !== "customer" ? '<a href="#providerProfile">' + offerHelp + '</a>' : "") +
@@ -462,6 +464,8 @@ function render() {
       '<span id="unread" role="status" aria-live="polite" aria-atomic="true"></span></div><ul id="orders"></ul></div></article>' +
       (pilotRole ? '<a href="/cdn-cgi/access/logout">' + t(21) + "</a>" : button(21));
   el("app").innerHTML = html;
+  chatUI.mount(el("chatCenter"));
+  if(me)chatUI.refresh();
   if (me) {
     if (me.pilot_role === "helper") el("customerOrders").after(el("providerProfile"));
     el("orderDate").value = helsinkiDate(Date.now() + 86400000);
@@ -790,7 +794,7 @@ async function orders(onlyIfChanged=false) {
       ].join(" · ");
       li.append(summary);
     }
-    if (!row.cancelled && !row.confirmations.length && (buyer || row.provider === me.id)) {
+    if (!row.cancelled && !row.confirmations.length && buyer && !row.provider) {
       const cancel = document.createElement("button");
       cancel.textContent = t(62);
       cancel.dataset.cancel = row.id;
@@ -813,6 +817,15 @@ async function orders(onlyIfChanged=false) {
         btn.dataset.key = k;
         li.append(btn);
       }
+    }
+    if(row.provider&&(buyer||row.provider===me.id)){
+      const chatActions=document.createElement("div");chatActions.className="decision-actions order-management";
+      const labels=chatUI.labels();
+      chatActions.append(action("💬 "+labels.open,{chatOrder:row.id}));
+      if(!row.cancelled&&!row.confirmations.length&&row.start>Date.now()){
+        chatActions.append(action(labels.move,{chatOrder:row.id,chatKind:"move"}),action(labels.cancel,{chatOrder:row.id,chatKind:"cancel"},true));
+      }
+      li.append(chatActions);
     }
     if (row.can_edit || row.can_repeat || row.can_delete) {
       const management=document.createElement("div");management.className="decision-actions order-management";
@@ -891,6 +904,7 @@ el("app").onclick = async (e) => {
       const id = Number(e.target.dataset.rateOrder);
       await api("rating", { id, stars: Number(val("stars-" + id)) });
     }
+    if(e.target.dataset.chatOrder){await chatUI.openOrder(Number(e.target.dataset.chatOrder),e.target.dataset.chatKind);return;}
     if(e.target.dataset.editTime || e.target.dataset.closeTime){
       const panel=e.target.closest(".order-card").querySelector(".order-time-editor");
       panel.hidden=!!e.target.dataset.closeTime;
@@ -1186,6 +1200,7 @@ if (location.protocol !== "https:" && "serviceWorker" in navigator)
 
 function pollUnread() {
   if (me && !document.hidden) {
+    chatUI.refresh();
     if(document.querySelector(".order-time-editor:not([hidden])")) Promise.allSettled([refreshWallet(),refreshUnread()]);
     else orders(true).catch(()=>{});
   }
