@@ -40,6 +40,11 @@ export function disputeStage(row,my,locale){
 }
 
 const centsInput=value=>{const s=String(value).trim().replace(",",".");if(!/^\d+(?:\.\d{1,2})?$/.test(s))return null;const n=Math.round(Number(s)*100);return Number.isSafeInteger(n)?n:null;};
+const messageActionsCopy={
+ ru:{edit:"Редактировать",remove:"Удалить",save:"Сохранить",cancel:"Отмена",edited:"Изменено",deleted:"Сообщение удалено",confirm:"Удалить это сообщение у обоих участников? В архиве разбирательства исходный текст сохраняется.",customer:"Заказчик",helper:"Исполнитель",you:"Вы",to:"Получатель",task:"Описание задачи",legacy:"Описание не было указано в старой заявке.",self:"Нельзя начать переписку с самим собой."},
+ fi:{edit:"Muokkaa",remove:"Poista",save:"Tallenna",cancel:"Peruuta",edited:"Muokattu",deleted:"Viesti poistettu",confirm:"Poistetaanko viesti molemmilta? Alkuperäinen teksti säilyy riidan selvittämistä varten.",customer:"Tilaaja",helper:"Auttaja",you:"Sinä",to:"Vastaanottaja",task:"Tehtävän kuvaus",legacy:"Vanhaan pyyntöön ei lisätty kuvausta.",self:"Et voi keskustella itsesi kanssa."},
+ en:{edit:"Edit",remove:"Delete",save:"Save",cancel:"Cancel",edited:"Edited",deleted:"Message deleted",confirm:"Delete this message for both participants? The original is retained for dispute review.",customer:"Customer",helper:"Helper",you:"You",to:"Recipient",task:"Task description",legacy:"No description was provided for this older request.",self:"You cannot start a conversation with yourself."}
+};
 export function createOrderChat({api,getLocale,getUser,getCategories,resolveHelsinki,helsinkiDate,onChanged,onUnread,onList,onNotice}){
   let active=null, host=null, thread=null, list=[], snapshot="", busy=false, generation=0, older=[], lastVisible=0, visible=false;
   const lang=()=>getLocale(), t=key=>(copy[lang()]||copy.fi)[key],d=key=>(negotiationCopy[lang()]||negotiationCopy.fi)[key]??(disputeCopy[lang()]||disputeCopy.fi)[key];
@@ -48,12 +53,15 @@ export function createOrderChat({api,getLocale,getUser,getCategories,resolveHels
   const fmt=ms=>new Intl.DateTimeFormat(lang(),{timeZone:"Europe/Helsinki",dateStyle:"medium",timeStyle:"short"}).format(ms);
   const category=id=>{const c=getCategories().find(c=>c.id===id);return c?(c.icon||"🤝")+" "+c[lang()]:"";};
   const showError=err=>{const message=({hold_too_short:t("hold"),customer_occupied:t("conflict"),helper_unavailable:t("unavailable"),invalid_time:t("invalid"),order_locked:t("locked")})[err.code]||t("error");onNotice?.(message,true);};
-  const composerDrafts=new Map();let draftAccount=null;
-  const hasDraft=()=>[...composerDrafts.values()].some(v=>v.trim())||!!host?.querySelector(".chat-proposal-form > *");
-  const discardDrafts=()=>{composerDrafts.clear();host?.querySelector(".chat-proposal-form")?.replaceChildren();};
+  const composerDrafts=new Map(),editDrafts=new Map();let draftAccount=null;const mw=()=>messageActionsCopy[lang()]||messageActionsCopy.fi;
+  const peer=o=>o.customer===getUser()?.id?(o.helper??o.provider):o.customer;
+  const party=o=>peer(o)===o.customer?mw().customer:mw().helper;
+  const safePeer=o=>Number.isSafeInteger(peer(o))&&peer(o)>0&&peer(o)!==getUser()?.id;
+  const hasDraft=()=>editDrafts.size>0||[...composerDrafts.values()].some(v=>v.trim())||!!host?.querySelector(".chat-proposal-form > *");
+  const discardDrafts=()=>{editDrafts.clear();composerDrafts.clear();host?.querySelector(".chat-proposal-form")?.replaceChildren();};
   const reset=()=>{generation++;active=null;thread=null;older=[];snapshot="";lastVisible=0;busy=false;};
   function mount(element){
-    const account=getUser()?.id??null;if(account!==draftAccount){composerDrafts.clear();draftAccount=account;}
+    const account=getUser()?.id??null;if(account!==draftAccount){editDrafts.clear();composerDrafts.clear();draftAccount=account;}
     reset();list=[];host=element;visible=false;
     if(!host)return;
     host.replaceChildren();
@@ -67,10 +75,10 @@ export function createOrderChat({api,getLocale,getUser,getCategories,resolveHels
     if(!host||active)return;
     const target=host.querySelector(".chat-content");target.replaceChildren();
     if(!list.length)target.append(node("p","chat-muted",t("empty")));
-    for(const item of list){
+    for(const item of list.filter(safePeer)){
       const b=btn("",()=>openOrder(item.id,undefined,item.helper),"chat-list-item");
-      const text=node("span","chat-list-text");text.append(node("strong","",item.alias),node("span","chat-muted",category(item.category)+" · #"+item.id+(item.preliminary?" · "+t(item.can_write?"pre":"preClosed"):item.dispute_status?" · "+d(item.dispute_status==="open"?"active":"resolved"):"")));
-      if(item.last_kind)text.append(node("span","chat-preview",item.last_kind==="text"?(item.last_admin?d("admin")+": ":"")+item.last_body:item.last_kind==="proposal"?t("pending"):t(item.last_body)||t("title")));
+      const text=node("span","chat-list-text");text.append(node("strong","",party(item)+" · "+item.alias+" (#"+peer(item)+")"),node("span","chat-muted",category(item.category)+" · #"+item.id+(item.preliminary?" · "+t(item.can_write?"pre":"preClosed"):item.dispute_status?" · "+d(item.dispute_status==="open"?"active":"resolved"):"")));
+      if(item.last_kind)text.append(node("span","chat-preview",item.last_kind==="text"?(item.last_deleted?mw().deleted:(item.last_admin?d("admin")+": ":"")+item.last_body):item.last_kind==="proposal"?t("pending"):t(item.last_body)||t("title")));
       b.append(text);if(item.unread)b.append(node("span","chat-badge",String(item.unread)));target.append(b);
     }
   }
@@ -80,7 +88,7 @@ export function createOrderChat({api,getLocale,getUser,getCategories,resolveHels
     try{
       const data=await api("chat/list");
       if(current!==generation||root!==host||!root.isConnected)return;
-      const changed=JSON.stringify(list)!==JSON.stringify(data);list=data;
+      const valid=data.filter(safePeer);const changed=JSON.stringify(list)!==JSON.stringify(valid);list=valid;
       onList?.(data);
       const count=list.reduce((sum,x)=>sum+x.unread,0);
       onUnread?.(count);
@@ -90,6 +98,7 @@ export function createOrderChat({api,getLocale,getUser,getCategories,resolveHels
       const next=await api(threadPath(id));
       if(current!==generation||id!==active||root!==host||!visible||document.hidden)return;
       if(next.promoted){const saved=composerDrafts.get(id);if(saved&&!composerDrafts.has(next.id))composerDrafts.set(next.id,saved);composerDrafts.delete(id);await openOrder(next.id);return;}
+      if(!next.order||!safePeer(next.order)){reset();renderList();onNotice?.(mw().self,true);return;}
       thread=next;
       const key=JSON.stringify(next);
       if(key!==snapshot){
@@ -146,9 +155,10 @@ export function createOrderChat({api,getLocale,getUser,getCategories,resolveHels
       target.replaceChildren();shell=node("div","chat-thread");
       shell.append(btn("‹ "+t("back"),()=>{reset();renderList();refresh();},"chat-back"),node("h3","chat-person"),node("p","chat-order-meta"),node("div","chat-commands"),node("div","chat-proposal-form"),node("div","chat-messages"),node("div","chat-compose"));target.append(shell);
     }
-    const o=thread.order;shell.querySelector(".chat-person").textContent=o.alias;
+    const o=thread.order;shell.querySelector(".chat-person").textContent=party(o)+" · "+o.alias+" (#"+peer(o)+")";
     shell.querySelector(".chat-order-meta").textContent=category(o.category)+" · #"+o.id+" · "+fmt(o.start)+" – "+fmt(o.end);
     const command=shell.querySelector(".chat-commands");command.replaceChildren();
+    const task=node("div","task-description-card");task.append(node("strong","",mw().task),node("p","",o.task_description||mw().legacy));command.append(task,node("p","chat-recipient",mw().you+": "+(o.customer===getUser().id?mw().customer:mw().helper)+" · #"+getUser().id+" → "+mw().to+": "+party(o)+" · #"+peer(o)));
     const pending=!!thread.pending_id;
     if(thread.can_propose&&!pending)command.append(btn(t("move"),()=>showProposalForm("move")),btn(t("cancel"),()=>showProposalForm("cancel"),"secondary-action"));
     if(thread.preliminary)command.append(node("p","chat-muted",t("preHint")));
@@ -179,18 +189,30 @@ export function createOrderChat({api,getLocale,getUser,getCategories,resolveHels
     for(const m of all){
       if(m.kind==="proposal"){messages.append(proposalCard(m));continue;}
       if(m.kind==="decision"){messages.append(node("p","chat-system",t(m.body)+" · "+fmt(m.created)));continue;}
-      const bubble=node("div","chat-bubble"+(m.dispute_admin?" admin-message":m.sender===getUser().id?" own":""));if(m.dispute_admin)bubble.append(node("strong","",d("admin")));bubble.append(node("p","",m.body),node("small","",fmt(m.created)+(m.sender===getUser().id?(m.id<=thread.other_read?" · ✓✓ "+t("read"):" · ✓"):"")));messages.append(bubble);
+      const own=m.sender===getUser().id&&!m.dispute_admin,bubble=node("div","chat-bubble"+(m.dispute_admin?" admin-message":own?" own":"")+(m.deleted?" message-deleted":""));
+      if(m.dispute_admin)bubble.append(node("strong","",d("admin")));
+      const key=String(active)+":"+m.id,draft=editDrafts.get(key),editable=own&&m.editable===1&&!m.deleted;
+      if(editable&&draft){
+        const input=node("textarea","chat-edit-input");input.rows=3;input.maxLength=2000;input.value=draft.text;input.setAttribute("aria-label",mw().edit);input.oninput=()=>{draft.text=input.value;};
+        const buttons=node("div","chat-text-actions");
+        buttons.append(btn(mw().save,async b=>{const text=input.value.trim();if(!text||text.length>2000)return input.focus();b.disabled=true;await mutate("chat/edit",{message:m.id,revision:draft.revision,text},()=>{editDrafts.delete(key);older=older.map(x=>x.id===m.id?{...x,body:text,edited_at:Date.now()}:x);});b.disabled=false;}),btn(mw().cancel,()=>{editDrafts.delete(key);renderThread();}));
+        bubble.append(input,buttons);
+      }else{
+        bubble.append(node("p","",m.deleted?mw().deleted:m.body));
+        if(editable){const menu=node("div","chat-text-actions");menu.append(btn(mw().edit,()=>{editDrafts.set(key,{text:m.body,revision:m.revision_id??null});renderThread();host.querySelector(".chat-edit-input")?.focus();}),btn(mw().remove,async b=>{if(!confirm(mw().confirm))return;b.disabled=true;await mutate("chat/delete",{message:m.id,revision:m.revision_id??null},()=>{editDrafts.delete(key);older=older.map(x=>x.id===m.id?{...x,body:"",deleted:1}:x);});b.disabled=false;}));bubble.append(menu);}
+      }
+      bubble.append(node("small","",fmt(m.created)+(m.edited_at&&!m.deleted?" · "+mw().edited:"")+(own&&!m.deleted?(m.id<=thread.other_read?" · ✓✓ "+t("read"):" · ✓"):"")));messages.append(bubble);
     }
     if(atBottom)messages.scrollTop=messages.scrollHeight;
     const composer=shell.querySelector(".chat-compose");
     if(thread.can_write&&!composer.querySelector("textarea:not([readonly])")){
-      composer.replaceChildren();const input=node("textarea","");input.maxLength=2000;input.rows=2;input.placeholder=t("placeholder");input.setAttribute("aria-label",t("placeholder"));
+      composer.replaceChildren();const input=node("textarea","");input.maxLength=2000;input.rows=2;input.placeholder=mw().to+": "+o.alias;input.setAttribute("aria-label",mw().to+": "+party(o)+" "+o.alias);
       const draftKey=active;input.value=composerDrafts.get(draftKey)||"";input.addEventListener("input",()=>{if(input.value.trim())composerDrafts.set(draftKey,input.value);else composerDrafts.delete(draftKey);});
       composer.append(input,btn(t("send"),async b=>{const text=input.value.trim(),sent=input.value;if(!text)return;b.disabled=true;const ok=await mutate("chat/send",{text},()=>{if(input.value===sent){input.value="";composerDrafts.delete(draftKey);}});if(ok&&composerDrafts.get(draftKey)===sent)composerDrafts.delete(draftKey);b.disabled=false;}));
     }else if(!thread.can_write){composer.replaceChildren(node("p","chat-muted",t(thread.preliminary?"preClosed":"readOnly")));const saved=composerDrafts.get(active);if(saved){const key=active,notice={ru:"Неотправленный черновик (чат закрыт)",fi:"Lähettämätön luonnos (keskustelu suljettu)",en:"Unsent draft (conversation closed)"}[lang()];const text=node("textarea","");text.value=saved;text.readOnly=true;text.setAttribute("aria-label",notice);composer.append(node("p","chat-muted",notice),text,btn({ru:"Удалить черновик",fi:"Poista luonnos",en:"Discard draft"}[lang()],()=>{composerDrafts.delete(key);renderThread();},"secondary-action"));}}
   }
   async function mutate(path,body,after){
-    if(busy||!active)return;
+    if(busy||!active||!thread?.order||!safePeer(thread.order))return false;
     const id=active;busy=true;
     try{await api(typeof id==="string"?chatRoute(id,path.split("/").at(-1)):path,{...chatArgs(id),...body});if(active===id){after?.();host.querySelector(".chat-notice").textContent="";}await onChanged?.();}
     catch(err){showError(err);return false;}
