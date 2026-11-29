@@ -273,7 +273,7 @@ function render() {
     (me.pilot_role !== "customer" ? '<a href="#providerProfile">' + offerHelp + '</a>' : "") +
     (me.pilot_role === "customer" ? ' <a href="#orderHistory">' + w[4] + '</a>' : "") +
     '</div>';
-  if (me?.pilot_role === "helper") html += '<p id="offerNotice" role="status" hidden></p><button type="button" id="enablePush">' + pushCopy[locale][0] + '</button>';
+  if (me?.pilot_role) html += '<p id="offerNotice" role="status" hidden></p><button type="button" id="enablePush">' + pushCopy[locale][0] + '</button>';
   if (!me && pilotRole) {
     const title = pilotRegistration[locale][pilotRole === "helper" ? 1 : 0];
     html += '<article><h2>' + title + '</h2>' + registrationTerms() +
@@ -505,12 +505,17 @@ function openOrderDraft(order, target) {
   el("orderDate").scrollIntoView({block: "center"});
 }
 
-async function orders() {
+let orderSnapshot="", orderRequest=0;
+async function orders(onlyIfChanged=false) {
+  const request=++orderRequest;
   const ul = el("orders");
   if (!ul) return;
   const rows = await api("orders");
   await Promise.all([refreshUnread(), refreshWallet()]);
-  if (!ul.isConnected) return;
+  if (!ul.isConnected || request!==orderRequest) return;
+  const snapshot=JSON.stringify(rows);
+  if(onlyIfChanged && snapshot===orderSnapshot)return;
+  orderSnapshot=snapshot;
   ul.replaceChildren();
   const consent = consentCopy[locale];
   const helper = me.pilot_role === "helper";
@@ -588,13 +593,14 @@ async function orders() {
     const gross = row.labour + row.reimbursement;
     const amounts = document.createElement("p");
     amounts.className="order-money";
-    amounts.textContent = [
-      t(45) + " · " + amount(row.labour),
-      t(46) + " · " + amount(row.reimbursement),
-      t(30) + " · " + row.percent + "% (" + amount(row.fee) + ")",
-      ...(needsPayment && !row.wallet_paid ? [card[6] + " · " + amount(gross + row.fee)] : []),
-      t(65) + " · " + amount(row.wallet_paid || !needsPayment ? gross - row.fee : gross),
-    ].join(" / ");
+    const total=document.createElement("strong");
+    total.className="order-total";
+    const earning=row.wallet_paid || !needsPayment ? gross-row.fee : gross;
+    total.textContent=(buyer?card[6]:offer[6])+" · "+amount(buyer?(needsPayment && !row.wallet_paid?gross+row.fee:gross):earning);
+    const detail=document.createElement("span");
+    detail.className="order-money-detail";
+    detail.textContent=[t(45)+" "+amount(row.labour),t(46)+" "+amount(row.reimbursement),t(30)+" "+row.percent+"% ("+amount(row.fee)+")"].join(" · ");
+    amounts.append(total,detail);
     li.append(amounts);
     const action = (label,data,secondary=false) => {
       const b=document.createElement("button"); b.type="button"; b.textContent=label;
@@ -1029,7 +1035,7 @@ if (location.protocol !== "https:" && "serviceWorker" in navigator)
   navigator.serviceWorker.register("./sw.js").catch(() => {});
 
 function pollUnread() {
-  if (me && !document.hidden && !el("orders")?.contains(document.activeElement)) orders().catch(()=>{});
+  if (me && !document.hidden) orders(true).catch(()=>{});
 }
 document.addEventListener("visibilitychange", pollUnread);
 setInterval(pollUnread, 5000);
