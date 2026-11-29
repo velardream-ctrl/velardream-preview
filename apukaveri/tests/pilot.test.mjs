@@ -128,7 +128,7 @@ test("closed pilot protects routes and supports orders in both owner roles", asy
     for (const actor of [provider, buyer]) {
       assert.equal((await actor.send("confirm", {
         id, topic: "completion", answer: "yes",
-      })).status, 200);
+      })).status, actor === provider ? 403 : 200);
     }
     assert.equal((await buyer.send("rating", { id, stars: 5 })).status, 201);
     const wallet = await (await provider.send("wallet")).json();
@@ -181,8 +181,7 @@ test("closed pilot protects routes and supports orders in both owner roles", asy
   assert.equal(await status(direct), "reserved");
   assert.equal(await balance(helper), 2400);
   assert.equal((await helper.send("wallet/pay", { id: direct })).status, 409);
-  assert.equal((await confirm(helper, direct)).status, 409);
-  assert.equal((await confirm(owner, direct)).status, 200);
+  assert.equal((await confirm(owner, direct)).status, 403);
   assert.equal(await balance(owner), 3400);
   await env.DB.prepare("UPDATE test_card_payments SET expires=0 WHERE order_id=?").bind(direct).run();
   assert.equal(await status(direct), "expired");
@@ -203,7 +202,7 @@ test("closed pilot protects routes and supports orders in both owner roles", asy
 
   const disputed = await acceptedOrder(10);
   assert.equal((await helper.send("payment/reserve", { id: disputed })).status, 200);
-  assert.equal((await confirm(owner, disputed)).status, 200);
+  assert.equal((await confirm(owner, disputed)).status, 403);
   assert.equal((await confirm(helper, disputed, "dispute")).status, 200);
   assert.equal((await confirm(helper, disputed)).status, 409);
   assert.equal((await helper.send("admin/release-test-payment", { id: disputed })).status, 403);
@@ -252,7 +251,7 @@ test("closed pilot protects routes and supports orders in both owner roles", asy
   assert.equal((await helperRequest("claim", { id: created.id })).status, 200);
   assert.equal((await buyerRequest("payment/reserve", { id: created.id })).status, 200);
   const confirmation = { id: created.id, topic: "completion", answer: "yes" };
-  assert.equal((await helperRequest("confirm", confirmation)).status, 200);
+  assert.equal((await helperRequest("confirm", confirmation)).status, 403);
   assert.equal((await buyerRequest("confirm", confirmation)).status, 200);
   assert.equal((await buyerRequest("rating", { id: created.id, stars: 5 })).status, 201);
 
