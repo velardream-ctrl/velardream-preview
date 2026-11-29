@@ -166,6 +166,38 @@ test("synthetic account, permissions, persistence, concurrent claims and reset",
   assert.equal((await api("profile",languageProfile,p)).status,200);
   assert.deepEqual((await (await api("me",null,p)).json()).services,[3]);
 
+  // Editing a public request must invalidate stale acceptance and preserve its ID and price.
+  const editSlot={...order,start:start+1036800000,end:order.end+1036800000};
+  const editCreated=await api("orders",editSlot,customer);
+  assert.equal(editCreated.status,201);
+  const editId=(await editCreated.json()).id;
+  const editTime={id:editId,revision:0,start:editSlot.start+7200000,end:editSlot.end+7200000};
+  assert.equal((await api("orders/reschedule",editTime,q)).status,409);
+  assert.equal((await api("orders/reschedule",editTime,customer)).status,200);
+  const edited=(await (await api("orders",null,customer)).json()).find(o=>o.id===editId);
+  assert.equal(edited.start,editTime.start);
+  assert.equal(edited.revision,1);
+  assert.equal(edited.labour,editSlot.labour??0);
+  assert.equal((await api("claim",{id:editId,revision:0},p)).status,409);
+  assert.equal((await api("claim",{id:editId,revision:1},p)).status,200);
+  assert.equal((await api("orders/delete",{id:editId,revision:1},customer)).status,409);
+  assert.equal((await api("orders/reschedule",{...editTime,revision:1},customer)).status,409);
+  assert.equal((await api("offers/decision",{id:editId,candidate:2,decision:"approve"},customer)).status,200);
+  assert.equal((await api("orders/delete",{id:editId,revision:1},customer)).status,409);
+  assert.equal((await api("cancel",{id:editId},customer)).status,200);
+  const repeat=await api("orders/reschedule",{...editTime,revision:1,start:editTime.start+86400000,end:editTime.end+86400000},customer);
+  assert.equal(repeat.status,201);
+  const newId=(await repeat.json()).id;
+  assert.notEqual(newId,editId);
+  const history=(await (await api("orders",null,customer)).json());
+  assert.ok(history.find(o=>o.id===editId).cancelled);
+  assert.equal(history.find(o=>o.id===newId).repeated_from,editId);
+  assert.equal((await api("orders/delete",{id:newId,revision:0},q)).status,409);
+  assert.equal((await api("orders/delete",{id:newId,revision:0},customer)).status,200);
+  assert.ok(!(await (await api("orders",null,customer)).json()).some(o=>o.id===newId));
+  assert.ok(!(await (await api("inbox",null,p)).json()).items.some(o=>o.order_id===newId));
+  assert.equal((await api("claim",{id:newId},p)).status,409);
+
   const make = async () =>
     (await (await api("orders", order, customer)).json()).id;
   const id = await make();
