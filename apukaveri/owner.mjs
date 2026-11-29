@@ -236,7 +236,7 @@ async function syncAdminPush(interactive=false){
  })().finally(()=>{adminPushSync=null;paintAdminPush();});
  return adminPushSync;
 }
-let supportSnapshot="",supportSeen=null,supportBusy=false;
+let supportSnapshot="",supportSeen=null,supportBusy=false,supportRefreshQueued=false;
 const supportDrafts=new Map();
 
 const adminReviewWords={
@@ -317,21 +317,21 @@ function disputeControls(item){
  if(value===null||!allowed(value)||choice.value==="partial"&&(value<=0||value>=total)){summary.textContent=choice.value==="none"?review.noMoney:"";return null;}
  const fee=Math.round((total-value)*Math.min(item.order_fee,total)/total);summary.textContent=[w.total+": "+money(total),w.returned+": "+money(value),w.helper+": "+money(total-value-fee),w.fee+": "+money(fee)].join(" · ");return value;};
  choice.onchange=calc;amount.oninput=calc;calc();
- button(w.resolve,async()=>{if(!choice.value){choice.focus();return;}if(reason.value.trim().length<3)return reason.focus();const refundCents=calc();if(choice.value!=="none"&&refundCents===null){amount.focus();supportNotice(supportWords[lang].error);return;}if(!confirm((choice.value==="none"?review.confirmNoMoney:w.confirm)+"\n"+summary.textContent))return;await api("admin/disputes/resolve",{id:item.id,reason:reason.value.trim(),refundCents,expectedTotal:total});supportDrafts.delete(item.id);supportNotice(w.saved);await refreshSupport(true);await render();});
+ button(w.resolve,async()=>{if(!choice.value){choice.focus();return;}if(reason.value.trim().length<3)return reason.focus();const refundCents=calc();if(choice.value!=="none"&&refundCents===null){amount.focus();supportNotice(supportWords[lang].error);return;}if(!confirm((choice.value==="none"?review.confirmNoMoney:w.confirm)+"\n"+summary.textContent))return;await api("admin/disputes/resolve",{id:item.id,reason:reason.value.trim(),refundCents,expectedTotal:total});supportDrafts.delete(item.id);supportNotice(w.saved);await refreshSupport(true).catch(()=>{});await render().catch(()=>{});});
  return root;
 }
 function supportNotice(text){
  const n=el("adminToast");if(!n)return;n.textContent=text;n.hidden=false;clearTimeout(n.timer);n.timer=setTimeout(()=>{n.hidden=true},5000);
 }
 async function refreshSupport(force=false){
- const section=el("supportCenter");if(!section||supportBusy)return;
+ const section=el("supportCenter");if(!section)return;if(supportBusy){if(force)supportRefreshQueued=true;return;}
  supportBusy=true;
  try{
- const items=await api("chat/support-list"),w=supportWords[lang],next=JSON.stringify(items);adminSupportCount(items);
+ const items=await api("chat/support-list"),w=supportWords[lang],next=JSON.stringify(items);if(section!==el("supportCenter")){supportRefreshQueued=true;return;}adminSupportCount(items);
  const ids=new Set(items.filter(x=>x.status==="new").map(x=>x.seq));
  if(supportSeen&&[...ids].some(x=>!supportSeen.has(x)))supportNotice(w.newNotice);
  supportSeen=ids;
- if(!force&&(next===supportSnapshot||section.contains(document.activeElement)&&["TEXTAREA","INPUT","SELECT"].includes(document.activeElement.tagName)))return;
+ if(!force&&(next===supportSnapshot&&section.childElementCount>0||section.contains(document.activeElement)&&["TEXTAREA","INPUT","SELECT"].includes(document.activeElement.tagName)))return;
  supportSnapshot=next;
  const previouslyOpen=new Set([...section.querySelectorAll("[data-support-open=true]")].map(x=>x.dataset.order));
  section.replaceChildren();
@@ -359,7 +359,7 @@ async function refreshSupport(force=false){
   row.append(title,status,detail,actions,messages);if(item.dispute_id)row.append(disputeControls(item));section.append(row);
   if(previouslyOpen.has(String(item.id))){try{await load();}catch{supportNotice(w.error);}}
  }
- }finally{supportBusy=false;}
+ }finally{supportBusy=false;if(supportRefreshQueued){supportRefreshQueued=false;queueMicrotask(()=>refreshSupport(true).catch(()=>{}));}}
 }
 window.addEventListener("focus",()=>{refreshSupport().catch(()=>{});syncAdminPush().catch(()=>{});});
 setInterval(()=>{if(!document.hidden)refreshSupport().catch(()=>{})},5000);
