@@ -152,7 +152,7 @@ export function createOrderChat({api,getLocale,getUser,getCategories,resolveHels
     }
     if(atBottom)messages.scrollTop=messages.scrollHeight;
     const composer=shell.querySelector(".chat-compose");
-    if(thread.can_write&&!composer.querySelector("textarea")){
+    if(thread.can_write&&!composer.querySelector("textarea:not([readonly])")){
       composer.replaceChildren();const input=node("textarea","");input.maxLength=2000;input.rows=2;input.placeholder=t("placeholder");input.setAttribute("aria-label",t("placeholder"));
       const draftKey=active;input.value=composerDrafts.get(draftKey)||"";input.addEventListener("input",()=>{if(input.value.trim())composerDrafts.set(draftKey,input.value);else composerDrafts.delete(draftKey);});
       composer.append(input,btn(t("send"),async b=>{const text=input.value.trim(),sent=input.value;if(!text)return;b.disabled=true;const ok=await mutate("chat/send",{text},()=>{if(input.value===sent){input.value="";composerDrafts.delete(draftKey);}});if(ok&&composerDrafts.get(draftKey)===sent)composerDrafts.delete(draftKey);b.disabled=false;}));
