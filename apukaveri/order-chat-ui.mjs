@@ -133,7 +133,9 @@ export function createOrderChat({api,getLocale,getUser,getCategories,resolveHels
       command.append(info);
     }
     const formRoot=shell.querySelector(".chat-proposal-form");
-    if((!thread.can_propose||pending)&&!formRoot.querySelector(".dispute-form")||thread.dispute&&!formRoot.querySelector(".negotiation-form"))formRoot.replaceChildren();
+    const lastOffer=thread.negotiation?.at(-1);
+    const keepCounter=formRoot.querySelector(".negotiation-form")&&thread.dispute?.status==="open"&&!thread.dispute.escalated&&lastOffer?.status==="rejected"&&lastOffer.decided_by===getUser().id;
+    if(!keepCounter&&((!thread.can_propose||pending)&&!formRoot.querySelector(".dispute-form")||thread.dispute))formRoot.replaceChildren();
     const messages=shell.querySelector(".chat-messages"),atBottom=messages.scrollHeight-messages.scrollTop-messages.clientHeight<60;
     messages.replaceChildren();
     const all=[...older,...thread.messages];
@@ -200,7 +202,7 @@ export function createOrderChat({api,getLocale,getUser,getCategories,resolveHels
     const toggle=()=>{amountLabel.hidden=request.value!=="partial_refund";};request.addEventListener("change",toggle);
     if(thread.order&&getUser()?.pilot_role==="helper"){reason.value="payment";request.value="payment";}
     toggle();form.append(node("p","chat-muted",d("negotiationHint")));
-    const description=node("textarea","");description.rows=4;description.maxLength=1500;description.placeholder=d("description");description.setAttribute("aria-label",d("description"));form.append(description);
+    const description=node("textarea","");description.rows=4;description.maxLength=1200;description.placeholder=d("description");description.setAttribute("aria-label",d("description"));form.append(description);
     const actions=node("div","decision-actions");
     actions.append(btn(d("submit"),async b=>{if(description.value.trim().length<3){description.focus();return;}const cents=request.value==="partial_refund"?centsInput(amount.value):null;if(request.value==="partial_refund"&&(cents===null||cents<=0||cents>=limit)){onNotice?.(d("invalidAmount"),true);amount.focus();return;}b.disabled=true;const ok=await mutate("chat/dispute/open",{reason:reason.value,requested:request.value,description:description.value.trim(),requestedRefundCents:cents},()=>root.replaceChildren());if(ok)onNotice?.(d("sent"));b.disabled=false;}),btn(t("close"),()=>root.replaceChildren(),"secondary-action"));form.append(actions);root.append(form);
   }
