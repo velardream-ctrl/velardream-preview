@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { readdirSync, readFileSync } from "node:fs";
 
 const root=new URL("../server/migrations/",import.meta.url);
-const names=readdirSync(root).filter(n=>n.endsWith(".sql")).sort();
+const names=readdirSync(root).filter(n=>n.endsWith(".sql")&&n.localeCompare("0030_paid_disputes.sql")<=0).sort();
 const apply=(db,name)=>db.exec(readFileSync(new URL(name,root),"utf8"));
 test("upgrade 29 to 30 preserves existing order and applies post-payment decision",()=>{
  const db=new DatabaseSync(":memory:");
