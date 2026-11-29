@@ -31,6 +31,10 @@ export async function notifyUser(sql,user,origin) {
   const devices=(await sql("SELECT DISTINCT d.endpoint FROM pilot_push_devices d JOIN tokens t ON t.hash=d.session WHERE (t.user=? OR (t.purpose='session' AND EXISTS(SELECT 1 FROM same_person_accounts l WHERE l.account_id=t.user AND l.related_id=?))) AND t.expires>? AND t.purpose IN ('session','admin_session')",user,user,Date.now()).all()).results;
   return deliverPush(sql,devices,origin);
 }
+export async function notifyBusinessAdmins(sql,origin) {
+  const devices=(await sql("SELECT DISTINCT d.endpoint FROM pilot_push_devices d JOIN tokens t ON t.hash=d.session JOIN accounts a ON a.id=t.user WHERE t.purpose='admin_session' AND t.expires>? AND a.owner=1 AND a.account_state='active'",Date.now()).all()).results;
+  return deliverPush(sql,devices,origin);
+}
 async function deliverPush(sql,devices,origin) {
   if (!devices.length) return;
   const saved = await signingKey(sql);
