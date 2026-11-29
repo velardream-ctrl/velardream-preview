@@ -546,6 +546,34 @@ export default {
         const result=await sql("UPDATE profiles SET helper_bio=?,helper_experience=?,helper_qualifications=?,helper_references=? WHERE user=?",...values,user.id).run();
         return json({ok:!!result.meta.changes},result.meta.changes?200:409);
       }
+      if(path==="/api/profile/availability"&&post){
+        if(!env.invitationPilot||user.pilot_role!=="helper"||adminMode)return json({},403);
+        const profile=await sql("SELECT schedule,available,helper_bio,helper_experience,service_categories,category FROM profiles WHERE user=?",user.id).first();
+        if(!profile)return json({},404);
+        if(typeof b.expectedSchedule!=="string"||typeof b.expectedAvailable!=="boolean"||typeof b.available!=="boolean"||profile.schedule!==b.expectedSchedule||Boolean(profile.available)!==b.expectedAvailable)return json({error:"schedule_changed"},409);
+        const schedule=b.schedule;
+        if(!schedule||typeof schedule!=="object"||Array.isArray(schedule)||Object.keys(schedule).some(k=>!["weekly","overrides"].includes(k)))return json({error:"invalid_schedule"},400);
+        try{
+          for(const key of ["weekly","overrides"]){
+            const rows=schedule[key];if(!rows||typeof rows!=="object"||Array.isArray(rows)||Object.keys(rows).length>(key==="weekly"?7:3660))throw Error();
+            for(const [day,intervals] of Object.entries(rows)){
+              if(!(key==="weekly"?/^[0-6]$/.test(day):validDate(day))||!Array.isArray(intervals)||intervals.length>48)throw Error();
+              normalizeIntervals(intervals);
+            }
+          }
+        }catch{return json({error:"invalid_schedule"},400);}
+        if(b.available){
+          if(profile.helper_bio.trim().length<30||profile.helper_experience.trim().length<10)return json({error:"helper_cv_required"},409);
+          const services=JSON.parse(profile.service_categories||JSON.stringify([profile.category]));
+          const eligible=(await sql("SELECT category FROM helper_category_access WHERE helper=? AND (free_allowed=1 OR paid_allowed=1)",user.id).all()).results;
+          if(!eligible.some(x=>services.includes(x.category)))return json({error:"helper_access_denied"},409);
+          if(!Object.values(schedule.weekly).concat(Object.values(schedule.overrides)).some(x=>x.length))return json({error:"invalid_schedule"},400);
+        }
+        const saved=JSON.stringify(schedule);
+        const result=await sql("UPDATE profiles SET schedule=?,available=? WHERE user=? AND schedule=? AND available=?",saved,Number(b.available),user.id,profile.schedule,profile.available).run();
+        if(!result.meta.changes)return json({error:"schedule_changed"},409);
+        return json({schedule:saved,available:b.available});
+      }
       if (path === "/api/profile" && post) {
         if(user.pilot_role==="helper"&&b.available===true&&!await sql("SELECT 1 FROM profiles WHERE user=? AND length(trim(helper_bio))>=30 AND length(trim(helper_experience))>=10",user.id).first())return json({error:"helper_cv_required"},409);
         if (
