@@ -646,7 +646,7 @@ function renderOrderSpecialty(preset){
  holder.onchange=()=>el("matches").replaceChildren();
 }
 function selectedServices(){
-  return [...el("serviceChoices").querySelectorAll("input:checked")].map(input=>Number(input.value));
+  return [...el("serviceChoices").querySelectorAll("input:checked:not(:disabled)") ].map(input=>Number(input.value));
 }
 function updateServiceCount(){
   const count=selectedServices().length;
@@ -660,14 +660,14 @@ function showServiceChoices(){
   try{selectedSpecialties=JSON.parse(me.specialties||"[]");}catch{selectedSpecialties=[];}
   for(const category of cats.filter(c=>!c.restricted)){
     const tile=document.createElement("label");tile.className="service-tile";
-    const input=document.createElement("input");input.type="checkbox";input.value=category.id;input.checked=saved.includes(category.id);
+    const input=document.createElement("input");input.type="checkbox";input.value=category.id;const access=me.permissions?.find(x=>x.category===category.id),locked=me.pilot_role==="helper"&&!access?.free_allowed&&!access?.paid_allowed;input.disabled=locked;input.checked=!locked&&saved.includes(category.id);
     const content=document.createElement("span");content.className="service-tile-content";
     const top=document.createElement("span");top.className="service-tile-top";
     const icon=document.createElement("span");icon.className="service-tile-icon";icon.textContent=category.icon||"🤝";icon.setAttribute("aria-hidden","true");
     const check=document.createElement("span");check.className="service-tile-check";check.setAttribute("aria-hidden","true");check.textContent="✓";
     top.append(icon,check);
     const title=document.createElement("span");title.className="service-tile-name";title.textContent=category[locale];
-    content.append(top,title);tile.append(input,content);holder.append(tile);
+    content.append(top,title);if(me.pilot_role==="helper"){const note=document.createElement("small");note.textContent=locked?"🔒 "+businessCopy[locale].denied:!access?.paid_allowed?businessCopy[locale].none:"";if(note.textContent)content.append(note);if(locked)tile.classList.add("service-locked");}tile.append(input,content);holder.append(tile);
     input.addEventListener("change",()=>{updateServiceCount();renderProfileSpecialties();el("serviceNotice").textContent="";});
   }
   updateServiceCount();renderProfileSpecialties();
@@ -828,13 +828,14 @@ const roleMenuCopy={
 function roleMenuMarkup(){
  const role=me.pilot_role,w=roleMenuCopy[locale],names=currentRoleCopy[locale];
  const cards=["customer","helper"].map(r=>'<button type="button" class="role-choice '+r+'" data-switch-role="'+r+'" aria-pressed="'+(r===role)+'">'+uiIcon(r==="customer"?"taskList":"helpingHand")+'<strong>'+names[r]+'</strong><small>'+(r===role?'✓ '+w.active:me.linked_account?w.switch:w.activate)+'</small></button>').join("");
- const destinations=role==="helper"?[["orders","incoming","taskList"],["profile","","calendar"],["orders","active","taskList"],["chat","","people"],["balance","","wallet"],["profile","","person"]]:[["create","","taskList"],["create","","people"],["orders","pending","calendar"],["chat","","people"],["balance","","wallet"],["profile","","person"]];
- return '<section class="role-menu"><p class="role-menu-label">'+names.label+'</p><div class="role-choices">'+cards+'</div><div class="role-links '+role+'">'+destinations.map(([screen,tab,icon],i)=>'<button type="button" data-screen-link="'+screen+'"'+(tab?' data-target-tab="'+tab+'"':'')+'>'+uiIcon(icon)+'<span>'+w[role][i]+'</span><span aria-hidden="true">›</span></button>').join("")+'</div></section>';
+ const destinations=role==="helper"?[["orders","incoming","taskList","incoming"],["profile","","calendar","","helperSettings"],["orders","active","taskList","active"],["chat","","people","unread"],["balance","","wallet"],["profile","","person","","helperCv"]]:[["create","","taskList"],["create","","people","","orderCategory"],["orders","pending","calendar","pending"],["chat","","people","unread"],["balance","","wallet"],["profile","","person"]];
+ return '<section class="role-menu"><p class="role-menu-label">'+names.label+'</p><div class="role-choices">'+cards+'</div><div class="role-links '+role+'">'+destinations.map(([screen,tab,icon,count,focus],i)=>'<button type="button" data-screen-link="'+screen+'"'+(tab?' data-target-tab="'+tab+'"':'')+(focus?' data-focus-field="'+focus+'"':'')+'>'+uiIcon(icon)+'<span>'+w[role][i]+(count?' <strong id="homeCount-'+count+'" class="home-count">0</strong>':'')+'</span><span aria-hidden="true">›</span></button>').join("")+'</div></section>';
 }
 function homeMarkup(){
   const w=screenCopy[locale],n=navCopy[locale],helper=me.pilot_role==="helper";
   const tile=(key,title,hint,count)=>'<button type="button" class="home-tile" data-screen-link="'+key+'"><span class="home-tile-title">'+title+(count?'<strong id="homeCount-'+count+'" class="home-count">0</strong>':'')+'</span><span class="home-tile-hint">'+hint+'</span></button>';
-  return (me.pilot_role&&!pilotRole?roleMenuMarkup():"")+'<section class="home-welcome"><h2>'+(helper?w.helperWelcome:w.welcome)+'</h2>'+
+  if(me.pilot_role&&!pilotRole)return roleMenuMarkup()+'<button type="button" id="homeDisputeNotice" class="home-dispute-notice" data-screen-link="orders" data-target-tab="disputes" hidden></button>';
+  return '<section class="home-welcome"><h2>'+(helper?w.helperWelcome:w.welcome)+'</h2>'+
     (!helper?'<button type="button" class="home-primary" data-screen-link="create">'+w.create+'<span>'+w.createHint+'</span></button>':'')+'</section>'+
     '<button type="button" id="homeDisputeNotice" class="home-dispute-notice" data-screen-link="orders" data-target-tab="disputes" hidden></button>'+
     '<div class="home-grid">'+tile("orders",orderWords[locale].your,w.ordersHint,"attention")+
@@ -1515,12 +1516,13 @@ el("app").onclick = async (e) => {
   }
   const orderTab=e.target.closest("button[data-order-tab]");if(orderTab){selectOrderTab(orderTab.dataset.orderTab);return;}
   const navButton=e.target.closest("button[data-nav],button[data-screen-link]");
-  if(navButton){navigateScreen(navButton.dataset.nav||navButton.dataset.screenLink);const tab=navButton.dataset.targetTab||({"homeCount-attention":homeCounts.disputeAttention?"disputes":me?.pilot_role==="helper"?"incoming":"pending","homeCount-active":"active"}[navButton.querySelector(".home-count")?.id]);if(tab)selectOrderTab(tab);return;}
+  if(navButton){navigateScreen(navButton.dataset.nav||navButton.dataset.screenLink);const tab=navButton.dataset.targetTab||({"homeCount-attention":homeCounts.disputeAttention?"disputes":me?.pilot_role==="helper"?"incoming":"pending","homeCount-active":"active"}[navButton.querySelector(".home-count")?.id]);if(tab)selectOrderTab(tab);if(navButton.dataset.focusField){const field=el(navButton.dataset.focusField);field?.scrollIntoView({block:"start"});if(field?.matches("input,select,textarea"))field.focus();}return;}
   if (!e.target.matches("button")) return;
   const i = Number(e.target.dataset.action),
     val = (id) => el(id).value;
   try {
     if(e.target.id==="saveBusiness"){
+      if(Object.keys(formBaselines).some(k=>k!=="business"&&formBaselines[k]!==formFingerprint(k))&&!confirm(draftWarning[locale]))return;
       const w=businessCopy[locale];e.target.disabled=true;
       try{await api("profile/business",{businessId:el("businessId").value.trim(),name:el("businessName").value.trim()});me=await api("me");markFormSaved("business");render();await orders();noticeToast(w.sent,{dest:"profile"});}
       catch(err){noticeToast(err.code==="invalid_business_id"?w.invalid:err.message,{error:true});}finally{e.target.disabled=false;}return;
