@@ -194,6 +194,11 @@ const cardCopy = {
   en: ["Reserve on test card", "Card hold active", "Test payment captured", "Card hold released", "Card hold expired", "Reservation opens 6 days before the job ends", "Customer total", "Mark work complete", "Confirm work completed", "Report a problem"],
   ru: ["Зарезервировать на тестовой карте", "Сумма зарезервирована", "Тестовая оплата списана", "Резерв снят", "Срок резерва истёк", "Резерв доступен за 6 дней до окончания работы", "Итого для заказчика", "Отметить работу выполненной", "Подтвердить выполнение заказа", "Сообщить о проблеме"],
 };
+const completionCopy = {
+  fi: ["Odottaa asiakkaan vahvistusta", "Vahvista, kun sovittu työ on tehty.", "Asiakas vahvistaa työn. Maksu vapautuu vasta vahvistuksen jälkeen.", "Työ valmis", "Asia selvityksessä"],
+  en: ["Awaiting customer confirmation", "Confirm once the agreed work is complete.", "The customer confirms the work. Payment is released only after confirmation.", "Work completed", "Under review"],
+  ru: ["Ожидает подтверждения заказчика", "Подтвердите, когда согласованная работа выполнена.", "Работу подтверждает заказчик. Оплата поступит только после подтверждения.", "Работа выполнена", "На рассмотрении"],
+};
 const walletKinds = ["topup", "payment", "earning", "refund", "withdrawal"];
 function walletPanel() {
   const copy = walletCopy[locale];
@@ -490,13 +495,20 @@ async function orders() {
   if (!rows.length) ul.textContent = me.pilot_role === "helper" ? workflow[locale][10] : t(26);
   for (const row of rows) {
     const li = document.createElement("li");
+    const buyer = row.customer === me.id;
+    const disputed = row.confirmations.some(c => c.answer === "dispute");
+    const completed = !disputed &&
+      row.confirmations.some(c => c.actor === row.customer && c.topic === "completion" && c.answer === "yes");
+    const completion = completionCopy[locale];
+    const status = row.cancelled ? t(63) : disputed ? completion[4] : completed ? completion[3] :
+      row.provider ? t(25) : t(24);
     li.textContent =
       "#" +
       row.id +
       " · " +
       cats.find((c) => c.id === row.category)?.[locale] +
       " · " +
-      t(row.cancelled ? 63 : row.provider ? 25 : 24) +
+      status +
       " · " +
       new Intl.DateTimeFormat(locale, {
         timeZone: "Europe/Helsinki",
@@ -510,13 +522,14 @@ async function orders() {
         currency: "EUR",
       }).format(cents / 100);
     const card = cardCopy[locale];
-    const buyer = row.customer === me.id;
     const needsPayment = row.model === "online" && row.labour + row.reimbursement > 0;
-    const disputed = row.confirmations.some(c => c.answer === "dispute");
-
     const alreadyAnswered = row.confirmations.some(c => c.actor === me.id && c.topic === "completion");
-    const completed = !disputed &&
-      row.confirmations.some(c => c.actor === row.customer && c.topic === "completion" && c.answer === "yes");
+    if (!row.cancelled && row.provider && !completed && !disputed &&
+        (buyer || row.provider === me.id)) {
+      const hint = document.createElement("p");
+      hint.textContent = completion[0] + ". " + completion[buyer ? 1 : 2];
+      li.append(hint);
+    }
     const copy = repeatCopy[locale];
     if (buyer && !row.cancelled && (completed || (!row.provider && row.kind !== "listing"))) {
       const expired = !row.provider && row.start <= Date.now();
@@ -596,9 +609,7 @@ async function orders() {
     if (row.confirmations.length) {
       const summary = document.createElement("p");
       summary.textContent = [
-        t(66) +
-          " " +
-          (completed ? "1/1" : "0/1"),
+        completed ? completion[3] : disputed ? completion[4] : completion[0],
         ...(["cash", "split"].includes(row.model)
           ? [
               t(67) +
@@ -647,7 +658,7 @@ async function orders() {
         ...(!completed && !alreadyAnswered && !disputed && row.card_status !== "captured" ? [44] : []),
       ]) {
         const btn = document.createElement("button");
-        btn.textContent = k === 42 ? card[buyer ? 8 : 7] : k === 44 ? card[9] : t(k);
+        btn.textContent = k === 42 ? card[8] : k === 44 ? card[9] : t(k);
         btn.dataset.confirm = row.id;
         btn.dataset.key = k;
         li.append(btn);
