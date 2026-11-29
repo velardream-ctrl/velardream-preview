@@ -247,7 +247,7 @@ async function api(name, data) {
       en: "The helper is unavailable for the full selected period.",
     }[locale]), { code: detail.error });
     if(name==="me"&&!data&&r.status===401)clearOfflineSnapshot();
-    throw Object.assign(Error(String(r.status)),{status:r.status});
+    throw Object.assign(Error(String(r.status)),{status:r.status,code:detail?.error});
   }
   const result=await r.json();
   if(!data&&offlineReads.has(name)){
@@ -861,9 +861,29 @@ const businessCopy={
  fi:{title:"Auttajan asema",id:"Y-tunnus",name:"Yrityksen nimi",save:"Lähetä tarkistettavaksi",none:"Maksuton apu",pending:"Odottaa tarkistusta",approved:"Yrittäjä tarkistettu",rejected:"Tarkistus hylätty",test_approved:"Lupa testimaksullisiin tilauksiin",hint:"Ilman tarkistettua Y-tunnusta voit tarjota vain sallittua maksutonta apua. Yksityishenkilöiden maksulliset työt eivät ole käytössä.",verify:"Ylläpito tarkistaa tiedot YTJ:stä. Y-tunnus ei ole toimilupa.",invalid:"Tarkista Y-tunnus ja yrityksen nimi.",denied:"Palvelu ei ole käytettävissä nykyisellä asemallasi.",sent:"Tiedot lähetetty tarkistettavaksi"},
  en:{title:"Helper status",id:"Business ID (Y-tunnus)",name:"Business name",save:"Submit for review",none:"Free help",pending:"Pending review",approved:"Business verified",rejected:"Review rejected",test_approved:"Permission for simulated paid orders",hint:"Without a verified Business ID, only approved free help is available. Paid private work is disabled.",verify:"The administrator checks YTJ. A Business ID is not a professional licence.",invalid:"Check the Business ID and business name.",denied:"This service is unavailable for your helper status.",sent:"Submitted for review"}
 };
+const businessValidationCopy={
+ ru:{format:"Y-tunnus введён некорректно. Проверьте его и введите снова (формат: 1234567-1).",invalid:"Y-tunnus введён некорректно. Проверьте его и введите снова.",name:"Укажите название предприятия (от 2 до 160 символов).",valid:"Формат и контрольная цифра верны. Проверка в YTJ проводится отдельно.",failed:"Не удалось отправить данные предприятия. Попробуйте ещё раз.",example:"Формат: 1234567-1 (только пример)"},
+ fi:{format:"Y-tunnus on virheellinen. Tarkista tunnus ja syötä se uudelleen (muoto 1234567-1).",invalid:"Y-tunnus on virheellinen. Tarkista tunnus ja syötä se uudelleen.",name:"Anna yrityksen nimi (2–160 merkkiä).",valid:"Muoto ja tarkistusnumero ovat oikein. YTJ-tarkistus tehdään erikseen.",failed:"Yritystietojen lähettäminen epäonnistui. Yritä uudelleen.",example:"Muoto: 1234567-1 (vain esimerkki)"},
+ en:{format:"The Business ID is incorrect. Check it and enter it again (format 1234567-1).",invalid:"The Business ID is incorrect. Check it and enter it again.",name:"Enter the business name (2–160 characters).",valid:"The format and check digit are valid. YTJ verification is separate.",failed:"Could not submit the business details. Please try again.",example:"Format: 1234567-1 (example only)"}
+};
+function businessIdProblem(id){
+ if(!/^\d{7}-\d$/.test(id))return "format";
+ const sum=[7,9,10,5,8,4,2].reduce((n,w,i)=>n+w*Number(id[i]),0)%11;
+ return id==="0000000-0"||sum===1||Number(id[8])!==(sum===0?0:11-sum)?"invalid":null;
+}
+function validateBusinessForm({showEmpty=false,serverError=false}={}){
+ const id=el("businessId"),name=el("businessName"),button=el("saveBusiness"),hint=el("businessIdHint"),nameHint=el("businessNameHint");
+ if(!id||!name||!button||!hint||!nameHint)return false;
+ const w=businessValidationCopy[locale],value=id.value.trim(),title=name.value.trim(),problem=serverError?"invalid":businessIdProblem(value),badName=title.length<2||title.length>160;
+ const showId=!!problem&&(showEmpty||!!value),showName=badName&&(showEmpty||!!title);
+ id.setAttribute("aria-invalid",String(showId));name.setAttribute("aria-invalid",String(showName));
+ hint.textContent=showId?w[problem]:value&&!problem?w.valid:w.example;hint.className=showId?"business-error":value&&!problem?"business-valid":"";
+ nameHint.textContent=showName?w.name:"";nameHint.className=showName?"business-error":"";
+ button.disabled=!!problem||badName;return !problem&&!badName;
+}
 function businessMarkup(){
  const w=businessCopy[locale],v=panelCopy[locale],status=me.business?.status||"none";const approved=["approved","test_approved"].includes(status);
- return '<section class="helper-cv" id="businessForm"><h3>'+w.title+'</h3><p class="cv-status">'+w[status]+'</p><div class="business-status-cards"><div class="status-card '+(!approved?"selected":"")+'">'+volunteerIcon+'<div><strong>'+v.volunteerStatus+'</strong><small>'+v.freeHint+'</small></div></div><div class="status-card '+(approved?"selected":"")+'">'+uiIcon("taskList")+'<div><strong>'+v.businessStatus+'</strong><small>'+v.businessHint+'</small></div></div></div><p>'+w.hint+'</p><label>'+w.id+'<input id="businessId" maxlength="9" placeholder="1234567-8" autocomplete="off"></label><label>'+w.name+'<input id="businessName" maxlength="160" autocomplete="organization"></label><small>'+w.verify+'</small><button type="button" id="saveBusiness">'+w.save+'</button></section>';
+ return '<section class="helper-cv" id="businessForm"><h3>'+w.title+'</h3><p class="cv-status">'+w[status]+'</p><div class="business-status-cards"><div class="status-card '+(!approved?"selected":"")+'">'+volunteerIcon+'<div><strong>'+v.volunteerStatus+'</strong><small>'+v.freeHint+'</small></div></div><div class="status-card '+(approved?"selected":"")+'">'+uiIcon("taskList")+'<div><strong>'+v.businessStatus+'</strong><small>'+v.businessHint+'</small></div></div></div><p>'+w.hint+'</p><label>'+w.id+'<input id="businessId" maxlength="9" placeholder="1234567-1" autocomplete="off" aria-describedby="businessIdHint"><small id="businessIdHint" aria-live="polite"></small></label><label>'+w.name+'<input id="businessName" maxlength="160" autocomplete="organization" aria-describedby="businessNameHint"><small id="businessNameHint" aria-live="polite"></small></label><p class="business-verify-note">'+w.verify+'</p><button type="button" id="saveBusiness" disabled>'+w.save+'</button></section>';
 }
 const cvFields=["bio","experience","qualifications","references"];
 function cvReady(account){return (account?.helper_bio||"").trim().length>=30&&(account?.helper_experience||"").trim().length>=10;}
@@ -1072,7 +1092,7 @@ function render() {
   if(me)html+=navMarkup();
   document.body.classList.toggle("has-bottom-nav",!!me);
   el("app").innerHTML = html;
-  if(me){el("profileAlias").value=me.alias||("Demo "+me.id);for(const k of cvFields){const field=el("cv-"+k);if(field)field.value=me["helper_"+k]||"";}if(el("businessId")){el("businessId").value=me.business?.business_id==="0000000-0"?"":me.business?.business_id||"";el("businessName").value=me.business?.business_id==="0000000-0"?"":me.business?.business_name||"";}}
+  if(me){el("profileAlias").value=me.alias||("Demo "+me.id);for(const k of cvFields){const field=el("cv-"+k);if(field)field.value=me["helper_"+k]||"";}if(el("businessId")){el("businessId").value=me.business?.business_id==="0000000-0"?"":me.business?.business_id||"";el("businessName").value=me.business?.business_id==="0000000-0"?"":me.business?.business_name||"";for(const field of [el("businessId"),el("businessName")])field.addEventListener("input",()=>validateBusinessForm());validateBusinessForm();}}
   chatUI.mount(el("chatCenter"));
   if (me) {
     el("orderDate").value = helsinkiDate(Date.now() + 86400000);
@@ -1581,10 +1601,11 @@ el("app").onclick = async (e) => {
     val = (id) => el(id).value;
   try {
     if(e.target.id==="saveBusiness"){
+      if(!validateBusinessForm({showEmpty:true}))return;
       if(Object.keys(formBaselines).some(k=>k!=="business"&&formBaselines[k]!==formFingerprint(k))&&!confirm(draftWarning[locale]))return;
       const w=businessCopy[locale];e.target.disabled=true;
       try{await api("profile/business",{businessId:el("businessId").value.trim(),name:el("businessName").value.trim()});me=await api("me");markFormSaved("business");render();await orders();noticeToast(w.sent,{dest:"profile"});}
-      catch(err){noticeToast(err.code==="invalid_business_id"?w.invalid:err.message,{error:true});}finally{e.target.disabled=false;}return;
+      catch(err){const v=businessValidationCopy[locale];if(err.code==="invalid_business_id"){validateBusinessForm({showEmpty:true,serverError:true});noticeToast(v.invalid,{error:true});el("businessId")?.focus();}else{validateBusinessForm();noticeToast(v.failed,{error:true});}}finally{if(e.target.isConnected&&el("businessId")?.getAttribute("aria-invalid")!=="true")validateBusinessForm();}return;
     }
     if(e.target.id==="saveHelperCv"){
       const w=cvCopy[locale],data=Object.fromEntries(cvFields.map(k=>[k,el("cv-"+k).value.trim()]));
