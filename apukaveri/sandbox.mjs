@@ -279,6 +279,103 @@ const displayCopy = {
   fi:{balance:"Saldoni",test:"Testivarat",money:"Lisäys, nosto ja tapahtumat",earning:"Saat työstä",total:"Asiakkaan kokonaishinta",breakdown:"Hinnan erittely",find:"Etsi auttaja",broadcast:"Lähetä pyyntö kaikille",new:"Uusi",load:"Ladataan…",unavailable:"Saldo ei ole saatavilla"},
   en:{balance:"My balance",test:"Test funds",money:"Top up, withdraw and history",earning:"Your earnings",total:"Customer total",breakdown:"Price breakdown",find:"Find a helper",broadcast:"Send open request",new:"New",load:"Loading…",unavailable:"Balance unavailable"}
 };
+const toastCopy={
+ ru:{now:"Сейчас",close:"Закрыть",open:"Открыть раздел",newOrder:"Новый заказ",accepted:"Заказ принят",candidate:"Исполнитель откликнулся",declined:"Исполнитель отказался",move:"Новое время согласовано",cancel:"Заказ отменён",completed:"Работа подтверждена",reserved:"Оплата зарезервирована",message:"Сообщение от",proposal:"Предложение по заказу",decision:"Ответ на предложение",earning:"Баланс пополнен",refund:"Средства возвращены",topup:"Баланс пополнен",withdrawal:"Средства выведены",payment:"Оплата заказа",error:"Не удалось выполнить действие",info:"Apukaveri",connection:"Соединение прервано",retry:"Приложение автоматически переподключается.",saved:"Изменения сохранены"},
+ fi:{now:"Nyt",close:"Sulje",open:"Avaa osio",newOrder:"Uusi tilaus",accepted:"Tilaus hyväksytty",candidate:"Auttaja vastasi",declined:"Auttaja kieltäytyi",move:"Uusi aika sovittu",cancel:"Tilaus peruttu",completed:"Työ vahvistettu",reserved:"Katevaraus tehty",message:"Viesti käyttäjältä",proposal:"Tilausehdotus",decision:"Vastaus ehdotukseen",earning:"Saldo kasvoi",refund:"Varat palautettu",topup:"Saldoa lisätty",withdrawal:"Varat nostettu",payment:"Tilauksen maksu",error:"Toiminto epäonnistui",info:"Apukaveri",connection:"Yhteys katkesi",retry:"Sovellus yhdistää automaattisesti uudelleen.",saved:"Muutokset tallennettu"},
+ en:{now:"Now",close:"Dismiss",open:"Open section",newOrder:"New order",accepted:"Order accepted",candidate:"Helper responded",declined:"Helper declined",move:"New time agreed",cancel:"Order cancelled",completed:"Work confirmed",reserved:"Payment reserved",message:"Message from",proposal:"Order proposal",decision:"Proposal response",earning:"Balance credited",refund:"Funds refunded",topup:"Balance topped up",withdrawal:"Funds withdrawn",payment:"Order payment",error:"Action failed",info:"Apukaveri",connection:"Connection interrupted",retry:"The app reconnects automatically.",saved:"Changes saved"}
+};
+const toastWords=()=>toastCopy[locale]||toastCopy.fi;
+const toastQueue=[];let toastCurrent=null,toastTimer=null,toastClosing=null;
+function toastNode(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;}
+function clearToasts(){clearTimeout(toastTimer);clearTimeout(toastClosing);toastTimer=toastClosing=null;toastQueue.length=0;toastCurrent=null;el("toastArea")?.replaceChildren();}
+function dismissToast(){if(!toastCurrent||toastClosing)return;clearTimeout(toastTimer);toastCurrent.classList.add("leaving");toastClosing=setTimeout(()=>{toastCurrent?.remove();toastCurrent=null;toastClosing=null;nextToast();},300);}
+function nextToast(){
+  if(toastCurrent||!toastQueue.length||document.hidden)return;
+  const area=el("toastArea");if(!area)return;
+  const item=toastQueue.shift(),w=toastWords();
+  const card=toastNode("div","app-toast"+(item.error?" toast-error":""));
+  card.setAttribute("role",item.error?"alert":"status");
+  const action=toastNode("button","toast-action");action.type="button";
+  action.setAttribute("aria-label",item.title+(item.dest?" · "+w.open:""));
+  const icon=toastNode("span","toast-icon",item.icon||"✓");icon.setAttribute("aria-hidden","true");
+  const copy=toastNode("span","toast-copy");copy.append(toastNode("small","","APUKAVERI · "+w.now.toUpperCase()),toastNode("strong","",item.title),toastNode("span","toast-body",item.body||""));
+  action.append(icon,copy);
+  const close=toastNode("button","toast-close","×");close.type="button";close.setAttribute("aria-label",w.close);
+  close.addEventListener("click",dismissToast);
+  action.addEventListener("click",()=>{dismissToast();if(item.dest&&me){navigateScreen(item.dest);if(item.dest==="chat"&&item.orderId)chatUI.openOrder(item.orderId);}});
+  card.append(action,close,toastNode("span","toast-progress"));area.append(card);toastCurrent=card;
+  toastTimer=setTimeout(dismissToast,5000);
+}
+function toast(item){
+  if(document.hidden)return;
+  // Keep bursts bounded, without repeating an identical queued notice.
+  if(toastQueue.some(x=>x.title===item.title&&x.body===item.body&&x.dest===item.dest))return;
+  if(toastQueue.length>=12)toastQueue.shift();
+  toastQueue.push(item);nextToast();
+}
+function noticeToast(body,{error=false,dest=null,title=null,icon=null}={}){
+  toast({title:title||toastWords()[error?"error":"info"],body,error,dest,icon:icon||(error?"!":"✓")});
+}
+function moneyText(cents){return new Intl.NumberFormat(locale,{style:"currency",currency:"EUR"}).format(cents/100);}
+let toastAccount=null,walletSeen=null,orderSeen=null,chatSeen=null,lastWalletBalance=null;
+function resetNotificationState(account){
+  if(toastAccount===account)return;
+  toastAccount=account;walletSeen=orderSeen=chatSeen=null;lastWalletBalance=null;clearToasts();
+}
+function observeWallet(wallet){
+  if(!me)return;
+  resetNotificationState(me.id);
+  const old=walletSeen;
+  const next=new Set(wallet.entries.map(e=>e.id??JSON.stringify(e)));
+  walletSeen=next;
+  if(old){
+    for(const e of [...wallet.entries].reverse()){
+      if(old.has(e.id??JSON.stringify(e))||!toastWords()[e.kind])continue;
+      toast({icon:"€",title:toastWords()[e.kind],body:(e.cents>0?"+":"")+moneyText(e.cents)+(e.order_id?" · #"+e.order_id:""),dest:"balance"});
+    }
+  }
+  const changed=lastWalletBalance!==null&&lastWalletBalance!==wallet.balance;
+  lastWalletBalance=wallet.balance;return changed;
+}
+function observeOrders(rows){
+  if(!me)return;
+  resetNotificationState(me.id);
+  const old=orderSeen;
+  orderSeen=new Map(rows.map(r=>[r.id,{...r}]));
+  if(!old)return;
+  const w=toastWords();
+  const complete=r=>r.confirmations?.some(x=>x.actor===r.customer&&x.topic==="completion"&&x.answer==="yes");
+  for(const r of rows){
+    const previous=old.get(r.id),cat=cats.find(c=>c.id===r.category);
+    let key=null,icon="✓";
+    if(r.can_claim&&!previous?.can_claim){key="newOrder";icon=cat?.icon||"🔔";}
+    else if(previous){
+      if(r.cancelled&&!previous.cancelled){key="cancel";icon="×";}
+      else if(r.provider&&!previous.provider)key="accepted";
+      else if(r.candidate&&!previous.candidate&&r.customer===me.id){key="candidate";icon="🤝";}
+      else if(r.target_declined&&!previous.target_declined&&r.customer===me.id){key="declined";icon="!";}
+      else if(r.start!==previous.start||r.end!==previous.end){key="move";icon="📅";}
+      else if(complete(r)&&!complete(previous))key="completed";
+      else if(r.card_status==="reserved"&&previous.card_status!=="reserved"){key="reserved";icon="€";}
+    }
+    if(!key)continue;
+    const date=new Intl.DateTimeFormat(locale,{timeZone:"Europe/Helsinki",dateStyle:"short",timeStyle:"short"}).format(r.start);
+    const body=[cat?.[locale],r.city,date,"#"+r.id].filter(Boolean).join(" · ");
+    toast({icon,title:w[key],body,dest:"orders"});
+  }
+}
+function observeChats(rows){
+  if(!me)return;
+  resetNotificationState(me.id);
+  const old=chatSeen;chatSeen=new Map(rows.map(x=>[x.id,x.last_id??x.last_at??0]));
+  if(!old)return;
+  for(const r of rows){
+    const id=r.last_id??r.last_at??0;
+    if(!id||id<=(old.get(r.id)||0)||r.last_sender===me.id||!r.unread)continue;
+    const w=toastWords(),kind=r.last_kind;
+    toast({icon:"💬",title:kind==="text"?w.message+" "+r.alias:kind==="proposal"?w.proposal:w.decision,body:kind==="text"?String(r.last_body||"").slice(0,180):r.alias+" · #"+r.id,dest:"chat",orderId:r.id});
+  }
+}
 function walletPanel() {
   const copy = walletCopy[locale], d = displayCopy[locale];
   return '<article id="walletPanel" class="wallet-top"><div class="wallet-counter"><div><span class="wallet-label">'+d.balance+'</span><strong id="walletBalance" role="status">'+d.load+'</strong><small>'+d.test+'</small></div>'+uiIcon("wallet")+'</div>'+
@@ -298,9 +395,11 @@ async function refreshWallet() {
     return;
   }
   if (!balance.isConnected) return;
+  const animate=observeWallet(wallet);
   const amount = cents => new Intl.NumberFormat(locale, {style:"currency", currency:"EUR"}).format(cents / 100);
   const formatted = amount(wallet.balance);
   if (balance.textContent !== formatted) balance.textContent = formatted;
+  if(animate){balance.classList.remove("amount-pop");void balance.offsetWidth;balance.classList.add("amount-pop");}
   const rows = wallet.entries.map(entry => walletCopy[locale][6][walletKinds.indexOf(entry.kind)] +
     " · " + amount(entry.cents) + (entry.order_id ? " · #" + entry.order_id : ""));
   if (JSON.stringify(rows) === history.dataset.entries) return;
@@ -492,9 +591,10 @@ function navMarkup(){
   const words=navCopy[locale]||navCopy.fi;
   return '<nav id="bottomNav" aria-label="'+words[5]+'">'+Object.keys(navIcons).map((key,i)=>'<button type="button" data-nav="'+key+'"'+(key===activeNav?' aria-current="page"':'')+'><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+navIcons[key]+'</svg>'+(key==="chat"?'<span id="navChatBadge" class="nav-badge" hidden>0</span>':'')+'</span><span>'+words[i]+'</span></button>').join("")+'</nav>';
 }
-const chatUI=createOrderChat({api,getLocale:()=>locale,getUser:()=>me,getCategories:()=>cats,resolveHelsinki,helsinkiDate,onChanged:()=>orders(),onUnread:count=>{chatUnread=count;updateHomeCounts();const badge=el("navChatBadge");if(badge){badge.hidden=!count;badge.textContent=count>99?"99+":String(count);}}});
+const chatUI=createOrderChat({api,getLocale:()=>locale,getUser:()=>me,getCategories:()=>cats,resolveHelsinki,helsinkiDate,onChanged:()=>orders(),onNotice:(message,error=false)=>noticeToast(message,{error,dest:"chat"}),onList:observeChats,onUnread:count=>{chatUnread=count;updateHomeCounts();const badge=el("navChatBadge");if(badge){badge.hidden=!count;badge.textContent=count>99?"99+":String(count);}}});
 const themeController = initTheme();
 function render() {
+  resetNotificationState(me?.id??null);
   repeatTarget = null;
   document.documentElement.lang = locale;
   themeController.translate(locale);
@@ -631,7 +731,7 @@ function render() {
         displayThumbnail(el("avatar"), pixels);
         el("status").textContent = "";
       } catch (err) {
-        el("status").textContent = t(23) + " " + err.message;
+        noticeToast(err.message,{error:true});
       }
     };
     showServiceChoices();
@@ -696,16 +796,8 @@ async function refreshUnread() {
   const inbox = await api("inbox");
   if (!badge.isConnected) return;
   const notice = el("offerNotice");
-  if (notice) {
-    notice.hidden = !inbox.unread;
-    const message = pushCopy[locale][4] + " · " + inbox.unread;
-    if (notice.textContent !== message) notice.textContent = message;
-  }
-  const earnings = (inbox.earnings ?? []).slice(0, 3).map(({order_id, cents}) =>
-    walletCopy[locale][6][2] + " #" + order_id + " · " +
-    new Intl.NumberFormat(locale, {style: "currency", currency: "EUR"}).format(cents / 100));
-  const summary = [t(64) + " · " + inbox.unread, ...earnings].join(" · ");
-  if (badge.textContent !== summary) badge.textContent = summary;
+  if(notice){notice.hidden=true;notice.textContent="";}
+  badge.textContent="";badge.hidden=true;
 }
 const repeatCopy = {
   fi: ["Pyydä samaa tekijää uudelleen", "Valitse uusi aika ja tarkista hinta.", "Lähetä samalle tekijälle", "Etsi muita tekijöitä", "Odotetaan tekijän vastausta.", "Ajankohta meni ohi. Kukaan ei ottanut pyyntöä vastaan.", "Valitse uusi aika", "Ei vapaita tekijöitä valittuna aikana. Kokeile toista aikaa."],
@@ -741,6 +833,7 @@ async function orders(onlyIfChanged=false) {
   const rows = await api("orders");
   await Promise.all([refreshUnread(), refreshWallet()]);
   if (!ul.isConnected || request!==orderRequest) return;
+  observeOrders(rows);
   const snapshot=JSON.stringify(rows);
   if(onlyIfChanged && snapshot===orderSnapshot)return;
   orderSnapshot=snapshot;
@@ -986,6 +1079,7 @@ async function orders(onlyIfChanged=false) {
 }
 async function refresh() {
   me = await api("me");
+  resetNotificationState(me.id);
   pixels = (await api("avatar")).pixels;
   draft = JSON.parse(me.schedule);
   draft.weekly ??= Object.fromEntries(
@@ -1017,10 +1111,10 @@ el("app").onclick = async (e) => {
     if (e.target.id === "enablePush") {
       const button = e.target;
       if (!("serviceWorker" in navigator && "PushManager" in window && "Notification" in window)) {
-        el("status").textContent = button.textContent = pushCopy[locale][2]; return;
+        noticeToast(pushCopy[locale][2],{error:true});return;
       }
       if (await Notification.requestPermission() !== "granted") {
-        el("status").textContent = button.textContent = pushCopy[locale][3]; return;
+        noticeToast(pushCopy[locale][3],{error:true});return;
       }
       await navigator.serviceWorker.register("/pilot-push.js");
       const registration = await navigator.serviceWorker.ready;
@@ -1062,13 +1156,13 @@ el("app").onclick = async (e) => {
       const start=resolveHelsinki(field("startDate").value,field("startTime").value,field("foldStart").checked);
       const end=resolveHelsinki(field("endDate").value,field("endTime").value,field("foldEnd").checked);
       const notice=panel.querySelector(".edit-notice");
-      if(!start||!end||start<=Date.now()||end<=start||end-start>86400000||end>Date.now()+366*86400000){notice.textContent=copy.invalid;return;}
+      if(!start||!end||start<=Date.now()||end<=start||end-start>86400000||end>Date.now()+366*86400000){noticeToast(copy.invalid,{error:true});return;}
       target.disabled=true;
       try{
         const result=await api("orders/reschedule",{id:Number(target.dataset.saveTime),revision:Number(panel.dataset.revision),start,end,open:!!field("open")?.checked});
         panel.hidden=true;await orders();
-        const status=el("sentNotice");status.textContent=copy[result.repeated?"published":"saved"]+" #"+result.id;status.hidden=false;
-      }catch(err){notice.textContent=err.code==="customer_occupied"||err.code==="helper_unavailable"?err.message:err.code==="invalid_time"?copy.invalid:copy.locked;}
+        noticeToast(copy[result.repeated?"published":"saved"]+" #"+result.id,{dest:"orders",icon:"📅"});
+      }catch(err){noticeToast(err.code==="customer_occupied"||err.code==="helper_unavailable"?err.message:err.code==="invalid_time"?copy.invalid:copy.locked,{error:true});}
       finally{target.disabled=false;}
       return;
     }
@@ -1077,8 +1171,8 @@ el("app").onclick = async (e) => {
       const target=e.target;target.disabled=true;
       try{
         await api("orders/delete",{id:Number(target.dataset.deleteOrder),revision:Number(target.dataset.revision)});
-        await orders();const status=el("sentNotice");status.textContent=editCopy[locale].removed;status.hidden=false;
-      }catch(err){await orders();const status=el("sentNotice");status.textContent=editCopy[locale].locked;status.hidden=false;}
+        await orders();noticeToast(editCopy[locale].removed,{dest:"orders"});
+      }catch(err){await orders();noticeToast(editCopy[locale].locked,{error:true});}
       finally{target.disabled=false;}
       return;
     }
@@ -1128,9 +1222,9 @@ el("app").onclick = async (e) => {
         if(data.decline) await api("offers/decline",{id:Number(data.decline),revision:Number(data.revision??0)});
         else if(data.decision) await api("offers/decision",{id:Number(data.order),candidate:Number(data.candidate),decision:data.decision});
         else await api("offers/reopen",{id:Number(data.reopen),target:data.target?Number(data.target):null});
-        await orders();const notice=el("sentNotice");notice.textContent=consentCopy[locale][data.decline?"declinedNotice":"updated"];notice.hidden=false;
+        await orders();if(data.decline||data.reopen)noticeToast(consentCopy[locale][data.decline?"declinedNotice":"updated"],{dest:"orders"});
       } catch(error) {
-        await orders();const notice=el("sentNotice");notice.textContent=consentCopy[locale].error;notice.hidden=false;
+        await orders();noticeToast(consentCopy[locale].error,{error:true});
       } finally {button.disabled=false;}
       return;
     }
@@ -1141,22 +1235,17 @@ el("app").onclick = async (e) => {
       try {
         const result=await api("claim", { id, revision:Number(target.dataset.revision??0) });
         await orders();
-        const notice = el("sentNotice");
-        notice.textContent = consentCopy[locale][result.status==="awaiting_approval"?"sent":"accepted"] + " № " + id;
-        notice.hidden = false;
+        if(result.status==="awaiting_approval")noticeToast(consentCopy[locale].sent+" № "+id,{dest:"orders"});
       } catch (err) {
         await orders();
-        const notice = el("sentNotice");
-        notice.textContent = err.code === "customer_occupied" ?
-          conflictCopy[locale].customer_occupied : offerCopy[locale][5];
-        notice.hidden = false;
+        noticeToast(err.code==="customer_occupied"?conflictCopy[locale].customer_occupied:offerCopy[locale][5],{error:true});
       } finally {
         target.disabled = false;
       }
       return;
     }
     if (i === 6 && (!el("acceptTerms")?.checked || !el("ackPrivacy")?.checked)) {
-      el("status").textContent = registrationCopy[locale].missing;
+      noticeToast(registrationCopy[locale].missing,{error:true});
       return;
     }
     if (i === 6 && pilotRole) {
@@ -1180,7 +1269,7 @@ el("app").onclick = async (e) => {
     if (i === 7) await refresh();
     if (i === 16) {
       const services=selectedServices(),notice=el("serviceNotice"),target=e.target;
-      if(!services.length){notice.textContent=servicesCopy[locale].empty;return;}
+      if(!services.length){noticeToast(servicesCopy[locale].empty,{error:true});return;}
       target.disabled=true;
       try {
         await api("profile", {
@@ -1193,9 +1282,9 @@ el("app").onclick = async (e) => {
         });
         me=await api("me");
         showSavedServices();
-        notice.textContent=servicesCopy[locale].saved;
+        noticeToast(servicesCopy[locale].saved,{dest:"profile"});
         await orders();
-      } catch(error) {notice.textContent=servicesCopy[locale].error;}
+      } catch(error) {noticeToast(servicesCopy[locale].error,{error:true});}
       finally{target.disabled=false;updateServiceCount();}
       return;
     }
@@ -1280,9 +1369,7 @@ el("app").onclick = async (e) => {
             audience: target ? "all" : val("audience"),
             target,
           });
-          const notice = el("sentNotice");
-          notice.textContent = workflow[locale][8] + " № " + created.id;
-          notice.hidden = false;
+          noticeToast(workflow[locale][8]+" № "+created.id,{dest:"orders"});
           navigateScreen("orders");
           repeatTarget = null;
           el("repeatOrder").hidden = true;
@@ -1290,10 +1377,7 @@ el("app").onclick = async (e) => {
         } catch (error) {
           if (error.code === "customer_occupied") {
             const message = error.message + (error.orderId ? " (#" + error.orderId + ")" : "");
-            const notice = el("sentNotice");
-            notice.textContent = message;
-            notice.hidden = false;
-            el("status").textContent=message;
+            noticeToast(message,{error:true});
             const input = el("orderStart");
             input.focus();
             input.setCustomValidity(message);
@@ -1333,7 +1417,7 @@ el("app").onclick = async (e) => {
     // Ordinary successful actions and background refreshes need no global "Done" banner.
     el("status").textContent = "";
   } catch (err) {
-    el("status").textContent = t(23) + " (" + err.message + ")";
+    noticeToast(err.message,{error:true});
   }
 };
 for(const [,buttonId,menuId,selectId] of compactSettings){
@@ -1439,12 +1523,13 @@ if (location.protocol !== "https:" && "serviceWorker" in navigator)
 
 function pollUnread(){
   if(!me)return;
-  if(document.hidden){stopLiveConnection();return;}
+  if(document.hidden){stopLiveConnection();clearToasts();return;}
   ensureLiveConnection();requestLiveSync();
 }
 document.addEventListener("visibilitychange",pollUnread);
 window.addEventListener("focus",pollUnread);
 window.addEventListener("online",pollUnread);
+window.addEventListener("offline",()=>{if(me)toast({icon:"!",title:toastWords().connection,body:toastWords().retry,error:true});});
 if("serviceWorker" in navigator)navigator.serviceWorker.addEventListener("message",event=>{
   if(event.data?.type==="apukaveri-changed")requestLiveSync();
 });
