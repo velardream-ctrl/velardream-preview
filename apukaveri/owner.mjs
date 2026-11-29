@@ -230,7 +230,7 @@ function disputeControls(item){
  }
  function button(label,fn){const b=document.createElement("button");b.type="button";b.textContent=label;b.onclick=async e=>{e.stopPropagation();b.disabled=true;try{await fn();}catch{supportNotice(supportWords[lang].error);}finally{b.disabled=false;}};root.append(b);return b;}
  const reply=input(w.reply,"reply",2000);
- button(w.send,async()=>{if(!reply.value.trim())return reply.focus();await api("admin/disputes/reply",{id:item.id,text:reply.value.trim()});reply.value=draft.reply="";supportNotice(w.saved);await refreshSupport(true);});
+ button(w.send,async()=>{if(!reply.value.trim())return reply.focus();await api("admin/disputes/reply",{id:item.id,text:reply.value.trim()});reply.value=draft.reply="";supportNotice({ru:"Сообщение отправлено",fi:"Viesti lähetetty",en:"Message sent"}[lang]);await refreshSupport(true);});
  p(w.notice);
  const reason=input(w.decision,"reason",1200);
  const choice=document.createElement("select");choice.add(new Option(w.noMoney,"none"));
