@@ -1048,7 +1048,7 @@ async function orders(onlyIfChanged=false) {
   for (const row of rows) {
     const li = document.createElement("li");
     const buyer = row.customer === me.id;
-    const disputed = row.dispute_status==="open"||(!row.dispute_status&&row.confirmations.some(c => c.answer === "dispute"));
+    const disputed = row.dispute_status==="open"||(row.dispute_total==null&&row.confirmations.some(c => c.answer === "dispute"));
     const completed = !disputed &&
       row.confirmations.some(c => c.actor === row.customer && c.topic === "completion" && c.answer === "yes");
     const completion = completionCopy[locale];
