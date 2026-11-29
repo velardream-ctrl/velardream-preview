@@ -220,19 +220,40 @@ const conflictCopy = {
   ru: {started:"Время начала заказа уже прошло.", booked:"У вас уже есть другой заказ на это время.", schedule:"Заказ не соответствует вашему рабочему графику.", customer_occupied:"У заказчика уже есть принятый заказ на эту услугу или другой заказ у того же исполнителя на это время."},
 };
 const walletKinds = ["topup", "payment", "earning", "refund", "withdrawal"];
+const uiIcons = {
+  person:'<circle cx="12" cy="7" r="4"/><path d="M4 22v-2a8 8 0 0 1 16 0v2"/>',
+  people:'<circle cx="9" cy="7" r="3.5"/><path d="M2 21v-2a7 7 0 0 1 14 0v2M16 4a3.5 3.5 0 0 1 0 7m2 3a6 6 0 0 1 4 5v2"/>',
+  calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/>',
+  clock:'<circle cx="12" cy="12" r="9"/><path d="M12 6v6l-4 3"/>',
+  pin:'<path d="M20 10c0 6-8 11-8 11S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/>',
+  wallet:'<rect x="3" y="5" width="18" height="15" rx="3"/><path d="M3 8l14-5v2m4 6h-6a2.5 2.5 0 0 0 0 5h6"/><circle cx="15" cy="13.5" r=".5"/>'
+};
+function uiIcon(name) {
+  return '<svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'+uiIcons[name]+'</svg>';
+}
+const displayCopy = {
+  ru:{balance:"Мой баланс",test:"Тестовые средства",money:"Пополнение, вывод и история",earning:"Ваш заработок",total:"Стоимость для заказчика",breakdown:"Подробнее о сумме",find:"Найти исполнителя",broadcast:"Разослать заявку",new:"Новое",load:"Загрузка…",unavailable:"Баланс недоступен"},
+  fi:{balance:"Saldoni",test:"Testivarat",money:"Lisäys, nosto ja tapahtumat",earning:"Saat työstä",total:"Asiakkaan kokonaishinta",breakdown:"Hinnan erittely",find:"Etsi auttaja",broadcast:"Lähetä pyyntö kaikille",new:"Uusi",load:"Ladataan…",unavailable:"Saldo ei ole saatavilla"},
+  en:{balance:"My balance",test:"Test funds",money:"Top up, withdraw and history",earning:"Your earnings",total:"Customer total",breakdown:"Price breakdown",find:"Find a helper",broadcast:"Send open request",new:"New",load:"Loading…",unavailable:"Balance unavailable"}
+};
 function walletPanel() {
-  const copy = walletCopy[locale];
-  return '<article id="walletPanel"><h2>' + copy[0] + '</h2><p id="walletBalance" role="status"></p>' +
+  const copy = walletCopy[locale], d = displayCopy[locale];
+  return '<article id="walletPanel" class="wallet-top"><div class="wallet-counter"><div><span class="wallet-label">'+d.balance+'</span><strong id="walletBalance" role="status">'+d.load+'</strong><small>'+d.test+'</small></div>'+uiIcon("wallet")+'</div>'+
+    '<details class="wallet-details"><summary>'+d.money+'</summary>'+
     '<label>' + copy[1] + '<input id="walletAmount" type="number" min="0.01" max="1000" step="0.01" value="40"></label>' +
     '<div class="actions"><button data-wallet="topup">' + copy[2] +
     '</button><button data-wallet="withdraw">' + copy[3] +
-    '</button></div><ul id="walletHistory" aria-live="polite"></ul></article>';
+    '</button></div><ul id="walletHistory" aria-live="polite"></ul></details></article>';
 }
 async function refreshWallet() {
   const balance = el("walletBalance");
   const history = el("walletHistory");
   if (!balance || !history) return;
-  const wallet = await api("wallet");
+  let wallet;
+  try { wallet = await api("wallet"); } catch (error) {
+    if (balance.isConnected) balance.textContent=displayCopy[locale].unavailable;
+    return;
+  }
   if (!balance.isConnected) return;
   const amount = cents => new Intl.NumberFormat(locale, {style:"currency", currency:"EUR"}).format(cents / 100);
   const formatted = amount(wallet.balance);
@@ -268,6 +289,7 @@ function render() {
   if (!pilot) html += '<a href="/">' + t(27) + "</a> ";
   if (me?.owner) html += ownerLink;
   const [findHelp, offerHelp, orderMunicipality] = roleCopy[locale];
+  if (me) html += walletPanel();
   if (me) html += '<div class="actions">' +
     (me.pilot_role !== "helper" ? '<a href="#customerOrders">' + findHelp + '</a>' : "") +
     (me.pilot_role !== "customer" ? '<a href="#providerProfile">' + offerHelp + '</a>' : "") +
@@ -353,15 +375,14 @@ function render() {
       '</details><div id="repeatOrder" hidden><p role="status"></p><div class="actions">' +
       '<button data-send-repeat="1">' + repeatCopy[locale][2] + '</button>' +
       '<button data-search-alternatives="1">' + repeatCopy[locale][3] + '</button></div></div>' +
-      '<div class="booking-modes"><div><strong>' + {fi:"1. Valitse auttaja",en:"1. Choose a helper",ru:"1. Выбрать исполнителя"}[locale] +
+      '<div class="booking-modes"><div>'+uiIcon("person")+'<strong>' + {fi:"Valitse auttaja",en:"Choose a helper",ru:"Выбрать исполнителя"}[locale] +
       '</strong><p>' + {fi:"Pyyntö lähetetään vain valitsemallesi auttajalle.",en:"Only the chosen helper receives your request.",ru:"Заявка поступит только выбранному исполнителю."}[locale] +
-      '</p>' + button(31) + '</div><div><strong>' + {fi:"2. Avoin pyyntö",en:"2. Open request",ru:"2. Открытая заявка"}[locale] +
+      '</p><button data-action="31">'+displayCopy[locale].find+'</button></div><div>'+uiIcon("people")+'<strong>' + {fi:"Avoin pyyntö",en:"Open request",ru:"Открытая заявка"}[locale] +
       '</strong><p>' + {fi:"Kaikki sopivat auttajat saavat pyynnön. Hyväksyt ensimmäisen vastaajan.",en:"All matching helpers receive it. You approve the first responder.",ru:"Все подходящие исполнители получат предложение. Вы одобряете первого откликнувшегося."}[locale] +
-      '</p><button data-action="18">' + {fi:"Julkaise avoin pyyntö",en:"Publish open request",ru:"Разослать открытую заявку"}[locale] + '</button></div></div><div id="matches" aria-live="polite"></div></div>' +
+      '</p><button data-action="18">' + displayCopy[locale].broadcast + '</button></div></div><div id="matches" aria-live="polite"></div></div>' +
       '<div id="orderHistory">' + (me.pilot_role === "helper" ? "" : "<h2>" + w[4] + "</h2>") +
       '<p id="sentNotice" role="status" hidden></p><div class="actions">' + button(19) +
       '<span id="unread" role="status" aria-live="polite" aria-atomic="true"></span></div><ul id="orders"></ul></div></article>' +
-      walletPanel() +
       (pilotRole ? '<a href="/cdn-cgi/access/logout">' + t(21) + "</a>" : button(21));
   el("app").innerHTML = html;
   if (me) {
@@ -545,13 +566,21 @@ async function orders(onlyIfChanged=false) {
     li.className="order-card";
     const category=cats.find(c=>c.id===row.category);
     const head=document.createElement("div"); head.className="order-head";
-    const title=document.createElement("strong"); title.textContent=(category?.icon||"🤝")+" "+(category?.[locale]||"")+" #"+row.id;
-    const state=document.createElement("span"); state.className="order-state"; state.textContent=status;
+    const title=document.createElement("strong"); title.textContent=(category?.icon||"🤝")+" "+(category?.[locale]||"");
+    const state=document.createElement("span"); state.className="order-state"; state.textContent=openOffer?displayCopy[locale].new:status;
+    if(openOffer)state.classList.add("new-state");
     head.append(title,state); li.append(head);
-    const meta=document.createElement("p"); meta.className="order-meta";
-    const date=new Intl.DateTimeFormat(locale,{timeZone:"Europe/Helsinki",dateStyle:"medium",timeStyle:"short"});
+    const meta=document.createElement("div"); meta.className="order-meta";
+    const date=new Intl.DateTimeFormat(locale,{timeZone:"Europe/Helsinki",dateStyle:"long"});
     const time=new Intl.DateTimeFormat(locale,{timeZone:"Europe/Helsinki",timeStyle:"short"});
-    meta.textContent=date.format(row.start)+" – "+time.format(row.end)+" · "+row.city; li.append(meta);
+    const range=time.format(row.start)+"–"+(date.format(row.start)===date.format(row.end)?"":date.format(row.end)+" ")+time.format(row.end);
+    for(const [icon,value] of [["calendar",date.format(row.start)],["clock",range],["pin",row.city]]) {
+      const line=document.createElement("div"); line.className="order-meta-line";
+      line.innerHTML=uiIcon(icon);
+      const span=document.createElement("span");span.textContent=value;
+      line.append(span);meta.append(line);
+    }
+    li.append(meta);
     const amount = (cents) =>
       new Intl.NumberFormat(locale, {
         style: "currency",
@@ -585,16 +614,20 @@ async function orders(onlyIfChanged=false) {
       }
     }
     const gross = row.labour + row.reimbursement;
-    const amounts = document.createElement("p");
+    const amounts = document.createElement("div");
     amounts.className="order-money";
     const total=document.createElement("strong");
     total.className="order-total";
     const earning=row.wallet_paid || !needsPayment ? gross-row.fee : gross;
-    total.textContent=(buyer?card[6]:offer[6])+" · "+amount(buyer?(needsPayment && !row.wallet_paid?gross+row.fee:gross):earning);
-    const detail=document.createElement("span");
-    detail.className="order-money-detail";
-    detail.textContent=[t(45)+" "+amount(row.labour),t(46)+" "+amount(row.reimbursement),t(30)+" "+row.percent+"% ("+amount(row.fee)+")"].join(" · ");
-    amounts.append(total,detail);
+    const moneyLabel=document.createElement("span");moneyLabel.className="order-money-label";
+    moneyLabel.textContent=displayCopy[locale][buyer?"total":"earning"];
+    total.textContent=amount(buyer?(needsPayment && !row.wallet_paid?gross+row.fee:gross):earning);
+    const detail=document.createElement("details");detail.className="order-money-detail";
+    const summary=document.createElement("summary");summary.textContent=displayCopy[locale].breakdown+" · #"+row.id;
+    const breakdown=document.createElement("p");
+    breakdown.textContent=[t(45)+" "+amount(row.labour),t(46)+" "+amount(row.reimbursement),t(30)+" "+row.percent+"% ("+amount(row.fee)+")"].join(" · ");
+    detail.append(summary,breakdown);
+    amounts.append(moneyLabel,total);
     li.append(amounts);
     const action = (label,data,secondary=false) => {
       const b=document.createElement("button"); b.type="button"; b.textContent=label;
@@ -710,6 +743,7 @@ async function orders(onlyIfChanged=false) {
         li.append(btn);
       }
     }
+    li.append(detail);
     const group=row.cancelled||completed||expired?"history":row.provider?"active":openOffer?"incoming":"pending";
     (sections[group]||sections.pending).append(li);
   }
