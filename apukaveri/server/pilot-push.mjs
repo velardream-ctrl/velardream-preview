@@ -24,7 +24,14 @@ export function validEndpoint(value) {
 }
 
 export async function notifyOffers(sql,order,origin) {
-  const devices = (await sql("SELECT d.endpoint FROM pilot_push_devices d JOIN tokens t ON t.hash=d.session JOIN offers o ON o.helper=t.user WHERE o.order_id=? AND t.expires>? AND t.purpose='session'",order,Date.now()).all()).results;
+  const devices = (await sql("SELECT DISTINCT d.endpoint FROM pilot_push_devices d JOIN tokens t ON t.hash=d.session JOIN offers f ON f.helper=t.user JOIN orders o ON o.id=f.order_id WHERE o.id=? AND o.cancelled=0 AND o.provider IS NULL AND o.candidate IS NULL AND f.declined_at IS NULL AND f.seen IS NULL AND (o.target IS NULL OR o.target=f.helper) AND t.expires>? AND t.purpose='session'",order,Date.now()).all()).results;
+  return deliverPush(sql,devices,origin);
+}
+export async function notifyUser(sql,user,origin) {
+  const devices=(await sql("SELECT DISTINCT d.endpoint FROM pilot_push_devices d JOIN tokens t ON t.hash=d.session WHERE t.user=? AND t.expires>? AND t.purpose='session'",user,Date.now()).all()).results;
+  return deliverPush(sql,devices,origin);
+}
+async function deliverPush(sql,devices,origin) {
   if (!devices.length) return;
   const saved = await signingKey(sql);
   const key = await crypto.subtle.importKey("jwk",JSON.parse(saved.jwk),algorithm,false,["sign"]);
@@ -41,7 +48,7 @@ export async function notifyOffers(sql,order,origin) {
 export const pushWorker = `
 self.addEventListener("push", event => {
   const lang = (self.navigator.language || "").slice(0,2);
-  const body = {fi:"Avaa tilaukset nähdäksesi uuden pyynnön.",ru:"Откройте заказы, чтобы посмотреть новую заявку."}[lang] || "Open orders to view the new request.";
+  const body = {fi:"Tilauksesi on päivittynyt. Avaa tilaukset.",ru:"У вас обновление заказа. Откройте Apukaveri."}[lang] || "Your orders have an update. Open Apukaveri.";
   event.waitUntil(self.registration.showNotification("Apukaveri",{body,icon:"/icon192.png",tag:"apukaveri-orders",data:"/#customerOrders"}));
 });
 self.addEventListener("notificationclick", event => {
