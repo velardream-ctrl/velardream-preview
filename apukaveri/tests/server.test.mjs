@@ -132,6 +132,40 @@ test("synthetic account, permissions, persistence, concurrent claims and reset",
   assert.equal((await api("profile", languageProfile, p)).status, 200);
   assert.deepEqual(JSON.parse((await (await api("me", null, p)).json()).languages), ["fi", "ru"]);
 
+  // Multi-service subscriptions must persist and participate in every order path.
+  const multiple={...languageProfile,services:[3,10,5]};
+  for(const services of [[],[3,3],[3,1],[3,999],["3"]])
+    assert.equal((await api("profile",{...multiple,services},p)).status,400);
+  assert.equal((await api("profile",multiple,p)).status,200);
+  assert.deepEqual((await (await api("me",null,p)).json()).services,[3,10,5]);
+  const multiSlot={...order,start:start+864000000,end:order.end+864000000};
+  const find=async category=>(await (await api("search",{...multiSlot,category},customer)).json());
+  assert.ok((await find(3)).some(h=>h.user===2));
+  assert.deepEqual((await find(10)).map(h=>h.user),[2]);
+  assert.deepEqual((await find(5)).map(h=>h.user),[2]);
+  assert.ok(!(await find(4)).some(h=>h.user===2));
+  const multiOrder=await api("orders",{...multiSlot,category:10},customer);
+  assert.equal(multiOrder.status,201);
+  const multiId=(await multiOrder.json()).id;
+  assert.ok((await (await api("inbox",null,p)).json()).items.some(o=>o.order_id===multiId));
+  assert.ok(!(await (await api("inbox",null,q)).json()).items.some(o=>o.order_id===multiId));
+  assert.equal((await api("claim",{id:multiId},q)).status,409);
+  assert.equal((await api("claim",{id:multiId},p)).status,200);
+  assert.ok(!(await find(3)).some(h=>h.user===2));
+  assert.equal((await api("offers/decision",{id:multiId,candidate:2,decision:"approve"},customer)).status,200);
+  assert.ok(!(await find(5)).some(h=>h.user===2));
+  assert.equal((await api("profile",{...multiple,services:[3,5]},p)).status,200);
+  assert.ok((await (await api("orders",null,p)).json()).some(o=>o.id===multiId&&o.provider===2));
+  assert.equal((await api("cancel",{id:multiId},customer)).status,200);
+  assert.ok(!(await find(10)).some(h=>h.user===2));
+  const multiDirect=await api("orders",{...multiSlot,category:5,kind:"planned",target:2},customer);
+  assert.equal(multiDirect.status,201);
+  const multiDirectId=(await multiDirect.json()).id;
+  assert.equal((await api("claim",{id:multiDirectId},p)).status,200);
+  assert.equal((await api("cancel",{id:multiDirectId},customer)).status,200);
+  assert.equal((await api("profile",languageProfile,p)).status,200);
+  assert.deepEqual((await (await api("me",null,p)).json()).services,[3]);
+
   const make = async () =>
     (await (await api("orders", order, customer)).json()).id;
   const id = await make();
