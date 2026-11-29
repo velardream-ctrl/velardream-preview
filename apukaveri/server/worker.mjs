@@ -374,6 +374,38 @@ export default {
         if(!user.owner&&!staff)return json({},403);
         return json((await sql("SELECT a.id,a.pilot_role,a.verified,a.staff_role,a.account_state,a.moderation_reason,a.moderation_at,(SELECT related_id FROM same_person_accounts WHERE account_id=a.id) linked_account,p.alias,p.city,p.available,(SELECT COUNT(*) FROM orders o WHERE o.deleted_at IS NULL AND (o.customer=a.id OR o.provider=a.id)) orders_count,(SELECT COUNT(*) FROM orders o WHERE o.deleted_at IS NULL AND (o.customer=a.id OR o.provider=a.id) AND (EXISTS(SELECT 1 FROM order_disputes d WHERE d.order_id=o.id AND d.status='open') OR (o.cancelled=0 AND NOT EXISTS(SELECT 1 FROM events e WHERE e.order_id=o.id AND e.kind='completion_confirmed')))) active_orders FROM accounts a LEFT JOIN profiles p ON p.user=a.id WHERE a.owner=0 ORDER BY a.id DESC LIMIT 500").all()).results);
       }
+      if(path==="/api/admin/helper-access"&&!post){
+        if(!user.owner)return json({},403);
+        const rules=(await sql("SELECT c.id,c.fi,c.en,c.ru,c.restricted,COALESCE(r.free_allowed,0) free_allowed,COALESCE(r.business_paid,0) business_paid FROM categories c LEFT JOIN service_access_rules r ON r.category=c.id ORDER BY c.id").all()).results;
+        const businesses=(await sql("SELECT a.id,p.alias,b.business_id,b.business_name,COALESCE(b.status,'none') status,b.review_reason FROM accounts a LEFT JOIN profiles p ON p.user=a.id LEFT JOIN helper_business b ON b.helper=a.id WHERE a.pilot_role='helper' AND a.account_state='active' ORDER BY a.id").all()).results;
+        return json({rules,businesses,policy:await sql("SELECT * FROM private_work_policy WHERE id=1").first()});
+      }
+      if(path==="/api/admin/helper-access"&&post){
+        if(!user.owner)return json({},403);
+        if(b.action==="rule"){
+          const cat=await sql("SELECT restricted FROM categories WHERE id=?",b.category).first();
+          if(!cat||typeof b.free!=="boolean"||typeof b.paid!=="boolean"||cat.restricted&&(b.free||b.paid)||b.category===13&&b.paid)return json({},400);
+          await env.DB.batch([sql("INSERT INTO service_access_rules(category,free_allowed,business_paid) VALUES(?,?,?) ON CONFLICT(category) DO UPDATE SET free_allowed=excluded.free_allowed,business_paid=excluded.business_paid",b.category,Number(b.free),Number(b.paid)),sql("INSERT INTO events(actor,kind,detail) VALUES(?,?,?)",user.id,"service_access_changed",JSON.stringify(b))]);return json({});
+        }
+        if(b.action==="draft-limit"){
+          if(!Number.isSafeInteger(b.cents)||b.cents<0||b.cents>1000000)return json({},400);
+          await sql("UPDATE private_work_policy SET proposed_monthly_cents=? WHERE id=1",b.cents).run();return json({});
+        }
+        if(b.action==="review"){
+          const reason=typeof b.reason==="string"?b.reason.trim():"";
+          if(!Number.isSafeInteger(b.id)||!["approved","rejected","test_approved"].includes(b.status)||reason.length<3||reason.length>500)return json({},400);
+          if(!await sql("SELECT 1 FROM accounts WHERE id=? AND pilot_role='helper' AND account_state='active'",b.id).first())return json({},404);
+          if(b.status==="test_approved"){
+            if(!env.invitationPilot)return json({},403);
+            await sql("INSERT INTO helper_business(helper,business_id,business_name,status,reviewed_by,reviewed_at,review_reason) VALUES(?,'0000000-0','Synthetic pilot permission','test_approved',?,?,?) ON CONFLICT(helper) DO UPDATE SET status=excluded.status,reviewed_by=excluded.reviewed_by,reviewed_at=excluded.reviewed_at,review_reason=excluded.review_reason",b.id,user.id,now,reason).run();
+          }else{
+            const result=await sql("UPDATE helper_business SET status=?,reviewed_by=?,reviewed_at=?,review_reason=? WHERE helper=? AND (?='rejected' OR (business_id<>'0000000-0' AND status='pending'))",b.status,user.id,now,reason,b.id,b.status).run();
+            if(!result.meta.changes)return json({},409);
+          }
+          return json({});
+        }
+        return json({},400);
+      }
       if(path==="/api/admin/users/link-identity"&&post){
         if(!adminMode||!user.owner||!env.invitationPilot)return json({},403);
         const reason=typeof b.reason==="string"?b.reason.trim():"";
@@ -474,8 +506,10 @@ export default {
       }
       if (path === "/api/me" && !post) {
         const profile=await sql("SELECT * FROM profiles WHERE user=?",user.id).first();
+        const business=user.pilot_role==="helper"?await sql("SELECT business_id,business_name,status,review_reason FROM helper_business WHERE helper=?",user.id).first():null;
+        const permissions=user.pilot_role==="helper"?(await sql("SELECT category,free_allowed,paid_allowed FROM helper_category_access WHERE helper=?",user.id).all()).results:[];
         const linked=await sql("SELECT related_id FROM same_person_accounts WHERE account_id=?",user.id).first();
-        return json({...user,...profile,linked_account:linked?.related_id??null,services:profile?.service_categories==null?
+        return json({...user,...profile,business,permissions,linked_account:linked?.related_id??null,services:profile?.service_categories==null?
           (profile?.category==null?[]:[profile.category]):JSON.parse(profile.service_categories)});
       }
       if (path === "/api/profile/personal" && post) {
@@ -484,6 +518,15 @@ export default {
         // No role, permissions, services, availability or financial fields can be changed here.
         const r=await sql("UPDATE profiles SET alias=?,city=?,languages=? WHERE user=?",b.alias,b.city,JSON.stringify(b.languages),user.id).run();
         return json({ok:!!r.meta.changes},r.meta.changes?200:409);
+      }
+      if(path==="/api/profile/business"&&post){
+        if(!env.invitationPilot||user.pilot_role!=="helper")return json({},403);
+        const id=typeof b.businessId==="string"?b.businessId.trim():"",name=typeof b.name==="string"?b.name.trim():"";
+        if(!/^\d{7}-\d$/.test(id)||name.length<2||name.length>160||id==="0000000-0")return json({error:"invalid_business_id"},400);
+        const sum=[7,9,10,5,8,4,2].reduce((n,w,i)=>n+w*Number(id[i]),0)%11;
+        if(sum===1||Number(id[8])!==(sum===0?0:11-sum))return json({error:"invalid_business_id"},400);
+        await sql("INSERT INTO helper_business(helper,business_id,business_name,status) VALUES(?,?,?,'pending') ON CONFLICT(helper) DO UPDATE SET business_id=excluded.business_id,business_name=excluded.business_name,status='pending',reviewed_by=NULL,reviewed_at=NULL,review_reason=NULL WHERE helper_business.business_id<>excluded.business_id OR helper_business.business_name<>excluded.business_name",user.id,id,name).run();
+        return json({});
       }
       if(path==="/api/profile/cv"&&post){
         if(!env.invitationPilot||user.pilot_role!=="helper")return json({},403);
@@ -591,7 +634,8 @@ export default {
         if (!order) return;
         const helpers = (await sql("SELECT p.user,p.schedule,p.specialties FROM profiles p WHERE p.available=1 AND p.user<>? AND NOT EXISTS(SELECT 1 FROM same_person_accounts s WHERE s.account_id=? AND s.related_id=p.user) AND p.city=? AND EXISTS(SELECT 1 FROM json_each(COALESCE(p.service_categories,json_array(p.category))) s JOIN categories allowed ON allowed.id=s.value AND allowed.restricted=0 WHERE s.value=?) AND (? IS NULL OR p.user=?) AND NOT EXISTS(SELECT 1 FROM offers f WHERE f.order_id=? AND f.helper=p.user AND f.declined_at IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM orders o WHERE o.cancelled=0 AND (o.provider=p.user OR (o.candidate=p.user AND o.candidate_until>?)) AND o.start<? AND o.end>?)",
           order.customer,order.customer,order.city,order.category,order.target,order.target,id,now,order.end,order.start).all()).results;
-        const eligible=helpers.filter(p=>profileMatches(p,order.specialty)&&covers(JSON.parse(p.schedule),order.start,order.end));
+        const allowed=new Set((await sql("SELECT helper FROM helper_order_access WHERE order_id=?",id).all()).results.map(x=>x.helper));
+        const eligible=helpers.filter(p=>allowed.has(p.user)&&profileMatches(p,order.specialty)&&covers(JSON.parse(p.schedule),order.start,order.end));
         const ops = eligible.map(p=>sql(
           "INSERT INTO offers(order_id,helper) VALUES(?,?) ON CONFLICT(order_id,helper) DO UPDATE SET seen=NULL WHERE declined_at IS NULL",id,p.user));
         if (ops.length) await env.DB.batch(ops);
@@ -635,7 +679,7 @@ export default {
           await sql(
             "SELECT orders.*,(SELECT status FROM order_disputes WHERE order_id=orders.id) dispute_status,(SELECT escalated FROM order_disputes WHERE order_id=orders.id) dispute_escalated,(SELECT n.round FROM dispute_negotiation_offers n JOIN order_disputes d ON d.id=n.dispute_id WHERE d.order_id=orders.id ORDER BY n.round DESC LIMIT 1) dispute_round,(SELECT n.status FROM dispute_negotiation_offers n JOIN order_disputes d ON d.id=n.dispute_id WHERE d.order_id=orders.id ORDER BY n.round DESC LIMIT 1) dispute_offer_status,(SELECT n.proposer FROM dispute_negotiation_offers n JOIN order_disputes d ON d.id=n.dispute_id WHERE d.order_id=orders.id ORDER BY n.round DESC LIMIT 1) dispute_proposer,(SELECT n.decided_by FROM dispute_negotiation_offers n JOIN order_disputes d ON d.id=n.dispute_id WHERE d.order_id=orders.id ORDER BY n.round DESC LIMIT 1) dispute_decided_by,(SELECT n.refund_cents FROM dispute_negotiation_offers n JOIN order_disputes d ON d.id=n.dispute_id WHERE d.order_id=orders.id ORDER BY n.round DESC LIMIT 1) dispute_offer_cents,(SELECT refund FROM dispute_settlements WHERE order_id=orders.id) dispute_refund,(SELECT helper FROM dispute_settlements WHERE order_id=orders.id) dispute_earning,(SELECT total FROM dispute_settlements WHERE order_id=orders.id) dispute_total,(SELECT kind FROM paid_dispute_status WHERE order_id=orders.id) paid_kind,(SELECT amount FROM paid_dispute_status WHERE order_id=orders.id) paid_amount,(SELECT returned FROM paid_dispute_status WHERE order_id=orders.id) paid_returned,(SELECT debt FROM paid_dispute_status WHERE order_id=orders.id) paid_debt,(SELECT alias FROM profiles WHERE user=orders.candidate) AS candidate_alias,(SELECT helper_bio FROM profiles WHERE user=orders.candidate) candidate_bio,(SELECT helper_experience FROM profiles WHERE user=orders.candidate) candidate_experience,(SELECT helper_qualifications FROM profiles WHERE user=orders.candidate) candidate_qualifications,(SELECT helper_references FROM profiles WHERE user=orders.candidate) candidate_references,(SELECT AVG(stars) FROM ratings r JOIN orders done ON done.id=r.order_id WHERE done.provider=orders.candidate) AS candidate_rating,EXISTS(SELECT 1 FROM offers f WHERE f.order_id=orders.id AND f.helper=orders.target AND f.declined_at IS NOT NULL) AS target_declined," + customerBusy + " AS customer_busy,(SELECT stars FROM ratings WHERE order_id=orders.id) AS stars,EXISTS(SELECT 1 FROM test_wallet_entries WHERE ref='payment-'||orders.id) AS wallet_paid,(SELECT CASE WHEN status='reserved' AND expires<=unixepoch() THEN 'expired' ELSE status END FROM test_card_payments WHERE order_id=orders.id) AS card_status FROM orders WHERE customer=? OR provider=? OR (cancelled=0 AND candidate=?) OR (cancelled=0 AND customer<>? AND provider IS NULL AND candidate IS NULL AND (target IS NULL OR target=?) AND NOT EXISTS(SELECT 1 FROM offers f WHERE f.order_id=orders.id AND f.helper=? AND f.declined_at IS NOT NULL) AND " +
               audience +
-              " AND EXISTS(SELECT 1 FROM profiles p WHERE p.user=? AND p.available=1 AND p.city=orders.city AND EXISTS(SELECT 1 FROM json_each(COALESCE(p.service_categories,json_array(p.category))) s JOIN categories allowed ON allowed.id=s.value AND allowed.restricted=0 WHERE s.value=orders.category) AND (orders.specialty IS NULL OR EXISTS(SELECT 1 FROM json_each(p.specialties) j WHERE j.value=orders.specialty))))",
+              " AND EXISTS(SELECT 1 FROM profiles p WHERE p.user=? AND p.available=1 AND EXISTS(SELECT 1 FROM helper_order_access x WHERE x.order_id=orders.id AND x.helper=p.user) AND p.city=orders.city AND EXISTS(SELECT 1 FROM json_each(COALESCE(p.service_categories,json_array(p.category))) s JOIN categories allowed ON allowed.id=s.value AND allowed.restricted=0 WHERE s.value=orders.category) AND (orders.specialty IS NULL OR EXISTS(SELECT 1 FROM json_each(p.specialties) j WHERE j.value=orders.specialty))))",
             user.id,
             user.id,
             user.id,
@@ -691,7 +735,7 @@ export default {
           await sql(
             "SELECT f.order_id,f.seen,orders.customer,orders.start,orders.end,orders.provider," + customerBusy + " AS customer_busy FROM offers f JOIN orders ON orders.id=f.order_id WHERE f.helper=? AND f.declined_at IS NULL AND orders.cancelled=0 AND orders.start>? AND (orders.provider=? OR (orders.provider IS NULL AND orders.candidate IS NULL AND (orders.target IS NULL OR orders.target=?) AND " +
               audience +
-              " AND EXISTS(SELECT 1 FROM profiles p WHERE p.user=? AND p.available=1 AND p.city=orders.city AND EXISTS(SELECT 1 FROM json_each(COALESCE(p.service_categories,json_array(p.category))) s JOIN categories allowed ON allowed.id=s.value AND allowed.restricted=0 WHERE s.value=orders.category) AND (orders.specialty IS NULL OR EXISTS(SELECT 1 FROM json_each(p.specialties) j WHERE j.value=orders.specialty))))) ORDER BY f.id DESC",
+              " AND EXISTS(SELECT 1 FROM profiles p WHERE p.user=? AND p.available=1 AND EXISTS(SELECT 1 FROM helper_order_access x WHERE x.order_id=orders.id AND x.helper=p.user) AND p.city=orders.city AND EXISTS(SELECT 1 FROM json_each(COALESCE(p.service_categories,json_array(p.category))) s JOIN categories allowed ON allowed.id=s.value AND allowed.restricted=0 WHERE s.value=orders.category) AND (orders.specialty IS NULL OR EXISTS(SELECT 1 FROM json_each(p.specialties) j WHERE j.value=orders.specialty))))) ORDER BY f.id DESC",
             user.id, now, user.id, user.id, now, user.id, user.id,
           ).all()
         ).results;
@@ -796,7 +840,7 @@ export default {
         if (group !== "all")
           ops.push(
             sql(
-              "INSERT INTO recipients SELECT (SELECT MAX(id) FROM orders WHERE customer=?),helper FROM favourites WHERE customer=? AND NOT EXISTS(SELECT 1 FROM same_person_accounts s WHERE s.account_id=favourites.customer AND s.related_id=favourites.helper)",
+              "INSERT INTO recipients SELECT (SELECT MAX(id) FROM orders WHERE customer=?),helper FROM favourites WHERE customer=? AND NOT EXISTS(SELECT 1 FROM same_person_accounts s WHERE s.account_id=favourites.customer AND s.related_id=favourites.helper) AND EXISTS(SELECT 1 FROM helper_order_access x WHERE x.order_id=(SELECT MAX(id) FROM orders WHERE customer=favourites.customer) AND x.helper=favourites.helper)",
               user.id,
               user.id,
             ),
@@ -815,8 +859,9 @@ export default {
               b.start,
             ).all()
           ).results;
+          const allowed=new Set((await sql("SELECT helper FROM helper_category_access WHERE category=? AND "+(labour||reimbursement?"paid_allowed":"free_allowed")+"=1",b.category).all()).results.map(x=>x.helper));
           for (const h of helpers.filter((p) =>
-            profileMatches(p,b.specialty)&&covers(JSON.parse(p.schedule), b.start, b.end),
+            allowed.has(p.user)&&profileMatches(p,b.specialty)&&covers(JSON.parse(p.schedule), b.start, b.end),
           )) {
             ops.push(
               sql(
@@ -899,6 +944,7 @@ export default {
         if ((b.revision ?? 0)!==order.revision) return json({error:"order_changed"},409);
         if (await customerConflict(order.customer, order.start, order.end, order.category, user.id, order.id, true))
           return json({ error: "customer_occupied" }, 409);
+        if(!await sql("SELECT 1 FROM helper_order_access WHERE order_id=? AND helper=?",b.id,user.id).first())return json({error:"helper_access_denied"},409);
         const p = await sql(
           "SELECT * FROM profiles WHERE user=? AND available=1 AND EXISTS(SELECT 1 FROM json_each(COALESCE(profiles.service_categories,json_array(profiles.category))) s JOIN categories allowed ON allowed.id=s.value AND allowed.restricted=0 WHERE s.value=?) AND city=?",
           user.id,
@@ -1035,9 +1081,10 @@ export default {
             b.start,
           ).all()
         ).results;
+        const access=new Set((await sql("SELECT helper FROM helper_category_access WHERE category=? AND "+(b.labour===0&&(b.reimbursement??0)===0?"free_allowed":"paid_allowed")+"=1",b.category).all()).results.map(x=>x.helper));
         return json(
           rows
-            .filter((p) => profileMatches(p,b.specialty)&&covers(JSON.parse(p.schedule), b.start, b.end))
+            .filter((p) => access.has(p.user)&&profileMatches(p,b.specialty)&&covers(JSON.parse(p.schedule), b.start, b.end))
             .map(({ schedule,specialties, ...profile }) => ({...profile,category:b.category})),
         );
       }
@@ -1055,6 +1102,7 @@ export default {
       if (/test_wallet_insufficient/.test(String(e.cause || e)))
         return json({ error: "test_wallet_insufficient" }, 409);
       if (/one_pending_proposal|UNIQUE constraint failed: order_proposals.order_id/.test(String(e.cause || e))) return json({error:"order_locked"},409);
+      if (/helper_access_denied/.test(String(e.cause || e)))return json({error:"helper_access_denied"},409);
       if (/helper_cv_required/.test(String(e.cause || e)))return json({error:"helper_cv_required"},409);
       if (/moderation_forbidden/.test(String(e.cause || e))) return json({error:"moderation_forbidden"},403);
       if (/order_locked/.test(String(e.cause || e))) return json({error:"order_locked"},409);
