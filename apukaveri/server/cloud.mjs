@@ -1,3 +1,4 @@
+export { LiveUpdates } from "./live-updates.mjs";
 import { pushWorker } from "./pilot-push.mjs";
 import worker from "./worker.mjs";
 import { pilotIdentity } from "./access.mjs";
@@ -26,7 +27,9 @@ export default {
       return new Response("Access required", { status: 403, headers: { "Cache-Control": "no-store" } });
     }
 
+    const live=invitationPilot&&env.LIVE_UPDATES?env.LIVE_UPDATES.get(env.LIVE_UPDATES.idFromName("invitation-pilot")):null;
     const serverEnv = {
+      openLive:live?()=>live.fetch("https://live.internal/connect",{headers:{Upgrade:"websocket"}}):null,
       MODE: "synthetic",
       DB: env.DB,
       requireTestPayment: pilot || invitationPilot,
@@ -47,7 +50,14 @@ export default {
       return Response.json({}, { status: 404, headers: { "Cache-Control": "no-store" } });
     if (invitationPilot && url.pathname === "/pilot-push.js") return new Response(pushWorker,{headers:{"Content-Type":"text/javascript","Cache-Control":"no-cache"}});
     if (url.pathname.startsWith("/api/")) {
-      return worker.fetch(request, serverEnv);
+      const response=await worker.fetch(request, serverEnv);
+      // All subscribers receive only a generic wake-up signal. Each subsequent API read
+      // is authenticated and scoped to its own user. Do not forward content or IDs.
+      const quiet=new Set(["/api/login","/api/register","/api/push/subscribe","/api/search","/api/pilot-role","/api/logout"]);
+      if(live&&ctx&&request.method==="POST"&&response.ok&&!quiet.has(url.pathname)){
+        ctx.waitUntil(live.fetch("https://live.internal/signal",{method:"POST"}).catch(error=>console.warn("Live signal failed",String(error))));
+      }
+      return response;
     }
 
     if (url.pathname === "/admin") {
