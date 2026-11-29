@@ -148,6 +148,13 @@ const terms = {
   ],
   cancelled: ["Peruttu", "Отмена", "Cancelled"],
   order_rescheduled: ["Aika muutettu", "Время заказа изменено", "Order rescheduled"],
+  change_proposed: ["Muutosehdotus", "Предложено изменение", "Change proposed"],
+  change_accepted: ["Muutos hyväksytty", "Изменение согласовано", "Change agreed"],
+  change_rejected: ["Muutos hylätty", "Изменение отклонено", "Change declined"],
+  change_withdrawn: ["Ehdotus peruttu", "Предложение отозвано", "Proposal withdrawn"],
+  change_expired: ["Ehdotus vanhentunut", "Предложение истекло", "Proposal expired"],
+  chat_support_requested: ["Tukipyyntö", "Запрос администратору", "Support requested"],
+  chat_support_viewed: ["Keskustelu tarkistettu", "Переписка просмотрена", "Conversation reviewed"],
   order_deleted: ["Pyyntö poistettu", "Заявка удалена", "Request deleted"],
   order_republished: ["Julkaistu uudelleen", "Заявка опубликована повторно", "Request republished"],
   disputed: ["Riita", "Спор", "Disputed"],
@@ -308,6 +315,27 @@ async function render() {
     review.append(row);
   }
   if (review.children.length > 1) el("panel").prepend(review);
+  const supportCopy={fi:["Tukipyynnöt ja riidat","Avaa keskustelu","Aiemmat viestit"],ru:["Обращения и споры","Открыть переписку","Более ранние сообщения"],en:["Support requests and disputes","Review conversation","Earlier messages"]}[lang];
+  const support=await api("chat/support-list");
+  if(support.length){
+    const section=document.createElement("section"),heading=document.createElement("h2");
+    heading.textContent=supportCopy[0];section.append(heading);
+    for(const item of support){
+      const row=document.createElement("div"),button=document.createElement("button"),messages=document.createElement("div");
+      const label=document.createElement("p");label.textContent="#"+item.id+" · "+(cats.find(c=>c.id===item.category)?.[lang]||"");
+      button.textContent=supportCopy[1];button.type="button";
+      const load=async(before)=>{
+        const rows=await api("chat/support-read",{id:item.id,...(before?{before}:{})});
+        const page=document.createElement("div");
+        if(rows.length===100){const more=document.createElement("button");more.type="button";more.textContent=supportCopy[2];more.onclick=async e=>{e.stopPropagation();await load(rows[0].id);more.remove();};page.append(more);}
+        for(const m of rows){const line=document.createElement("p");line.textContent=new Date(m.created).toLocaleString(lang)+" · #"+m.sender+" · "+(m.kind==="text"?m.body:m.kind==="proposal"?[m.proposal_kind,m.reason,m.new_start?new Date(m.new_start).toLocaleString(lang):"",m.new_end?new Date(m.new_end).toLocaleString(lang):"",m.status].filter(Boolean).join(" · "):m.body);page.append(line);}
+        if(before)messages.prepend(page);else messages.replaceChildren(page);
+      };
+      button.onclick=async e=>{e.stopPropagation();button.disabled=true;try{await load();}finally{button.disabled=false;}};
+      row.append(label,button,messages);section.append(row);
+    }
+    el("panel").prepend(section);
+  }
   el("csv").href = "/api/admin/export?" + filters;
   for (const f of ["city", "category", "helper"])
     el(f).value = filters.get(f) || "";
