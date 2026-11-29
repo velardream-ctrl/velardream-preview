@@ -46,6 +46,71 @@ async function deliverPush(sql,devices,origin) {
 }
 
 export const pushWorker = `
+
+// Cache only the public application shell, never authenticated API responses.
+const SHELL_PREFIX="apukaveri-shell-";
+const SHELL_FILES=["sandbox.mjs","order-chat-ui.mjs","theme.mjs","registration-terms.mjs","profile-languages.mjs","location-select.mjs","helsinki.mjs","profile-tools.mjs","availability.mjs","logo.svg","icon192.png","icon512.png","manifest.webmanifest"];
+let warming=null;
+async function warmShell(expected){
+  if(warming)return warming;
+  warming=(async()=>{
+    const release=await fetch("/release.json",{cache:"no-store"});
+    if(!release.ok)throw Error("release unavailable");
+    const version=(await release.json()).version;
+    if(!/^[a-f0-9]{20}$/.test(version)||expected&&expected!==version)return;
+    const name=SHELL_PREFIX+version;
+    const cache=await caches.open(name);
+    if(await cache.match("/__offline-ready"))return;
+    try{
+      const shell=await fetch("/sandbox.html",{cache:"no-store"});
+      if(!shell.ok||!(await shell.clone().text()).includes('name="apukaveri-release" content="'+version+'"'))throw Error("shell mismatch");
+      const urls=SHELL_FILES.map(file=>"/"+file+(file.endsWith(".mjs")?"?v="+version:""));
+      const assets=await Promise.all(urls.map(async url=>{const response=await fetch(url,{cache:"no-store"});if(!response.ok)throw Error(url);return [url,response];}));
+      await Promise.all(assets.map(([url,response])=>cache.put(url,response)));
+      await cache.put("/sandbox.html",shell);
+      await cache.put("/__offline-ready",new Response(version));
+      const names=(await caches.keys()).filter(n=>n.startsWith(SHELL_PREFIX)&&n!==name);
+      for(const old of names.slice(0,Math.max(0,names.length-1)))await caches.delete(old);
+    }catch(error){await caches.delete(name);throw error;}
+  })().finally(()=>{warming=null;});
+  return warming;
+}
+async function offlineShell(){
+  for(const name of (await caches.keys()).filter(n=>n.startsWith(SHELL_PREFIX)).reverse()){
+    const cache=await caches.open(name);
+    if(await cache.match("/__offline-ready")){const response=await cache.match("/sandbox.html");if(response)return response;}
+  }
+  return new Response("Apukaveri: offline. Open once with internet access.",{status:503,headers:{"Content-Type":"text/plain; charset=utf-8"}});
+}
+self.addEventListener("install",event=>{event.waitUntil(warmShell().catch(()=>{}).then(()=>self.skipWaiting()));});
+self.addEventListener("activate",event=>{event.waitUntil(self.clients.claim());});
+self.addEventListener("message",event=>{
+  if(event.data?.type==="apukaveri-warm-shell")event.waitUntil(warmShell(event.data.version).catch(()=>{}));
+});
+self.addEventListener("fetch",event=>{
+  const request=event.request,url=new URL(request.url);
+  if(request.method!=="GET"||url.origin!==self.location.origin||url.pathname.startsWith("/api/"))return;
+  if(request.mode==="navigate"&&["/","/sandbox.html"].includes(url.pathname)){
+    event.respondWith(fetch(request).then(response=>response.status>=500?offlineShell():response).catch(offlineShell));return;
+  }
+  if(!SHELL_FILES.includes(url.pathname.slice(1)))return;
+  event.respondWith((async()=>{
+    const version=url.searchParams.get("v");
+    if(version&&/^[a-f0-9]{20}$/.test(version)){
+      const cache=await caches.open(SHELL_PREFIX+version);
+      const exact=await cache.match(request);if(exact)return exact;
+      return fetch(request);
+    }
+    try{return await fetch(request);}catch{
+      for(const name of (await caches.keys()).filter(n=>n.startsWith(SHELL_PREFIX)).reverse()){
+        const cache=await caches.open(name);
+        if(!await cache.match("/__offline-ready"))continue;
+        const response=await cache.match(url.pathname);if(response)return response;
+      }
+      return new Response(null,{status:503});
+    }
+  })());
+});
 // Cache only the account-neutral application shell, never API responses or user data.
 const shellPrefix="apukaveri-shell-";
 const shellModules=["sandbox.mjs","order-chat-ui.mjs","theme.mjs","registration-terms.mjs","profile-languages.mjs","location-select.mjs","helsinki.mjs","profile-tools.mjs"];
