@@ -462,7 +462,7 @@ export default {
             o.kind === "listing" || canReceive(o),
         );
         const pending = visible.filter(
-          (o) => !o.provider && o.customer !== user.id && o.kind !== "listing",
+          (o) => !o.cancelled && !o.provider && o.customer !== user.id && canReceive(o),
         );
         for (const o of pending)
           await sql(
@@ -486,6 +486,8 @@ export default {
           visible.map((o) => ({
             ...o,
             confirmations: byOrder.get(o.id) || [],
+            can_claim: user.pilot_role !== "customer" && !o.cancelled && !o.provider &&
+              o.customer !== user.id && canReceive(o),
           })),
         );
       }
@@ -598,7 +600,7 @@ export default {
               user.id,
             ),
           );
-        if (b.kind !== "listing") {
+        {
           const helpers = (
             await sql(
               "SELECT user,schedule FROM profiles p WHERE available=1 AND user<>? AND category=? AND city=? AND (? IS NULL OR user=?) AND NOT EXISTS(SELECT 1 FROM orders o WHERE o.cancelled=0 AND o.provider=p.user AND o.start<? AND o.end>?)",
@@ -644,12 +646,11 @@ export default {
       }
       if (path === "/api/claim" && post) {
         const order = await sql(
-          "SELECT * FROM orders WHERE cancelled=0 AND id=? AND customer<>? AND (target IS NULL OR target=?) AND provider IS NULL AND kind<>? AND start>? AND " +
+          "SELECT * FROM orders WHERE cancelled=0 AND id=? AND customer<>? AND (target IS NULL OR target=?) AND provider IS NULL AND start>? AND " +
             audience,
           b.id,
           user.id,
           user.id,
-          "listing",
           now,
           now,
           user.id,
@@ -661,8 +662,9 @@ export default {
           order.category,
           order.city,
         ).first();
-        if (!p || !covers(JSON.parse(p.schedule), order.start, order.end))
-          return json({}, 409);
+        const canReceive = await offerAvailability();
+        if (!p || !canReceive(order))
+          return json({ error: "helper_unavailable" }, 409);
         const r = await sql(
           "UPDATE orders SET provider=? WHERE cancelled=0 AND id=? AND provider IS NULL AND EXISTS(SELECT 1 FROM profiles WHERE user=? AND available=1 AND schedule=? AND category=? AND city=?)",
           user.id,
