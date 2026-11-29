@@ -1,0 +1,33 @@
+name: Apukaveri role menu and helper eligibility QA
+on:
+  push:
+    branches: [apukaveri-role-menu-20261129]
+permissions:
+  contents: read
+jobs:
+  role-policy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: apukaveri
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node build-static.mjs --server
+      - name: All migrations and integrity
+        run: |
+          node --input-type=module <<'JS'
+          import {DatabaseSync} from 'node:sqlite';
+          import {readdirSync,readFileSync} from 'node:fs';
+          const db=new DatabaseSync(':memory:');db.exec('PRAGMA foreign_keys=ON');
+          const names=readdirSync('server/migrations').filter(n=>n.endsWith('.sql')).sort();
+          if(names.length!==36)throw Error('Migration count');
+          for(const n of names){db.exec('BEGIN');db.exec(readFileSync('server/migrations/'+n,'utf8'));db.exec('COMMIT');console.log('PASS '+n);}
+          if(db.prepare('PRAGMA integrity_check').get().integrity_check!=='ok'||db.prepare('PRAGMA foreign_key_check').all().length)throw Error('Integrity failure');
+          JS
+      - run: node --test tests/workspace-access.test.mjs tests/identity-links.test.mjs tests/entry-role.test.mjs tests/request-chat.test.mjs tests/account-management.test.mjs tests/paid-dispute-upgrade.test.mjs
+      - run: npm install --no-save --no-package-lock playwright && npx playwright install --with-deps chromium webkit
+      - run: node tests/entry-browser.mjs
