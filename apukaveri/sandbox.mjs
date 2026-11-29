@@ -1,5 +1,5 @@
 import {specialtyAxes,validSpecialty,specialtyLabel} from "./service-categories.mjs";
-import { createOrderChat, disputeStage } from "./order-chat-ui.mjs";
+import { createOrderChat, disputeStage, paidDisputeDetails } from "./order-chat-ui.mjs";
 import { initTheme } from "./theme.mjs";
 import { termsVersion, privacyVersion, registrationCopy } from "./registration-terms.mjs";
 import { showLanguageChoices, readLanguageChoices } from "./profile-languages.mjs";
@@ -178,7 +178,7 @@ function saveOfflineRead(name,value){
  }else if(offlineSnapshot&&me?.id===offlineSnapshot.account&&offlineReads.has(name)){
   if(name==="avatar"||name==="inbox")return; // no persistent avatar or incoming-message payload
   if(name==="orders"){
-   const keys=["id","customer","provider","candidate","candidate_until","target","category","specialty","city","dispute_status","dispute_escalated","dispute_round","dispute_offer_status","dispute_proposer","dispute_decided_by","dispute_offer_cents","dispute_total","dispute_refund","dispute_earning","start","end","cancelled","kind","model","labour","reimbursement","percent","fee","wallet_paid","card_status","stars","revision","can_claim","can_edit","can_repeat","can_delete","target_declined","candidate_rating"];
+   const keys=["id","customer","provider","candidate","candidate_until","target","category","specialty","city","dispute_status","dispute_escalated","dispute_round","dispute_offer_status","dispute_proposer","dispute_decided_by","dispute_offer_cents","dispute_total","dispute_refund","dispute_earning","paid_kind","paid_amount","paid_returned","paid_debt","start","end","cancelled","kind","model","labour","reimbursement","percent","fee","wallet_paid","card_status","stars","revision","can_claim","can_edit","can_repeat","can_delete","target_declined","candidate_rating"];
    offlineSnapshot.data.orders=value.slice(0,200).map(row=>({...Object.fromEntries(keys.map(k=>[k,row[k]])),confirmations:(row.confirmations||[]).map(({actor,topic,answer})=>({actor,topic,answer}))}));
   }else if(name==="wallet"){
    offlineSnapshot.data.wallet={balance:value.balance,entries:(value.entries||[]).slice(0,100).map(({id,order_id,kind,cents,created})=>({id,order_id,kind,cents,created}))};
@@ -1248,6 +1248,7 @@ async function orders(onlyIfChanged=false) {
     detail.append(summary,breakdown);
     amounts.append(moneyLabel,total);
     li.append(amounts);
+    const paid=paidDisputeDetails(row,locale);if(paid){const box=document.createElement("div");box.className="dispute-banner";for(const text of paid.lines){const p=document.createElement("p");p.textContent=text;box.append(p);}li.append(box);}
     if(row.dispute_total!=null){const result=document.createElement("p");result.textContent=({ru:"Решение по спору: возврат / выплата",fi:"Riidan ratkaisu: palautus / maksu",en:"Dispute decision: refund / payout"}[locale])+" · "+amount(row.dispute_refund)+" / "+amount(row.dispute_earning);li.append(result);}
     const action = (label,data,secondary=false) => {
       const b=document.createElement("button"); b.type="button"; b.textContent=label;
