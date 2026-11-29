@@ -61,7 +61,7 @@ try{
    assert.equal(created.status(),201,await created.text());const {id}=await created.json();
    // Load the request through the actual helper interface.
    await b.goto(base+"/");
-   await b.locator('[data-nav="orders"]').click();
+   await b.locator('[data-nav="orders"]:visible').first().click();
    const card=b.locator(".order-card").filter({hasText:description});await card.waitFor();
    await card.locator('[data-chat-order="'+id+'"]').click();
    await b.locator(".chat-person").filter({hasText:"Заказчик"}).waitFor();
