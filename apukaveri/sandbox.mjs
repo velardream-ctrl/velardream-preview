@@ -307,6 +307,11 @@ const editCopy = {
  fi:{edit:"Muuta päivää ja aikaa",repeat:"Muuta aikaa ja julkaise uudelleen",remove:"Poista pyyntö",confirm:"Poistetaanko tämä hyväksymätön pyyntö listaltasi?",startDate:"Alkamispäivä",startTime:"Alkamisaika",endDate:"Päättymispäivä",endTime:"Päättymisaika",foldStart:"Alku: myöhempi aika kellonsiirrossa",foldEnd:"Loppu: myöhempi aika kellonsiirrossa",open:"Lähetä kaikille sopiville auttajille valitun sijasta",save:"Tallenna ja ilmoita auttajille",publish:"Julkaise uusi pyyntö",back:"Älä muuta",saved:"Aika muutettu. Pyyntö päivitetty.",published:"Uusi pyyntö julkaistu",removed:"Pyyntö poistettu",invalid:"Valitse kelvollinen tuleva aika (enintään 24 tuntia).",locked:"Pyyntö muuttui, hyväksyttiin tai varattiin. Päivitä lista.",hint:"Hinta ja palvelu säilyvät. Auttajat saavat uuden ajan.",repeatHint:"Peruttu tilaus säilyy historiassa. Luodaan uusi pyyntö."},
  en:{edit:"Change date and time",repeat:"Change time and republish",remove:"Delete request",confirm:"Delete this unaccepted request from your list?",startDate:"Start date",startTime:"Start time",endDate:"End date",endTime:"End time",foldStart:"Start: later time during clock change",foldEnd:"End: later time during clock change",open:"Send to all matching helpers instead of the selected helper",save:"Save and notify helpers",publish:"Publish new request",back:"Keep unchanged",saved:"Time changed. Request updated.",published:"New request published",removed:"Request deleted",invalid:"Choose a valid future time (up to 24 hours).",locked:"The request changed, was accepted or reserved. Refresh the list.",hint:"Price and service stay the same. Helpers receive the new time.",repeatHint:"The cancelled order stays in history. A new request is created."}
 };
+const taskCopy={
+ ru:{title:"Что необходимо сделать? *",label:"Описание задачи",placeholder:"Например: компьютер не включается после обновления. Нужно проверить причину и восстановить работу.",hint:"Опишите задачу, ожидаемый результат и важные условия. Не указывайте пароли, коды доступа и чувствительные данные.",invalid:"Опишите задачу (от 10 до 2000 символов).",legacy:"Описание не было указано в старой заявке.",edit:"Изменить описание и время",repeat:"Повторить заявку"},
+ fi:{title:"Mitä pitää tehdä? *",label:"Tehtävän kuvaus",placeholder:"Esimerkiksi: tietokone ei käynnisty päivityksen jälkeen. Selvitä syy ja korjaa ongelma.",hint:"Kuvaile tehtävä, tavoite ja tärkeät ehdot. Älä anna salasanoja, koodeja tai arkaluonteisia tietoja.",invalid:"Kuvaile tehtävä (10–2000 merkkiä).",legacy:"Vanhaan pyyntöön ei lisätty kuvausta.",edit:"Muokkaa kuvausta ja aikaa",repeat:"Julkaise pyyntö uudelleen"},
+ en:{title:"What needs to be done? *",label:"Task description",placeholder:"For example: the computer will not start after an update. Diagnose the issue and restore it.",hint:"Describe the task, expected result and important conditions. Do not include passwords, access codes or sensitive information.",invalid:"Describe the task (10–2000 characters).",legacy:"No description was provided for this older request.",edit:"Edit description and time",repeat:"Republish request"}
+};
 function orderTimeEditor(row) {
   const copy=editCopy[locale], panel=document.createElement("div");
   panel.className="order-time-editor";panel.hidden=true;
@@ -327,6 +332,8 @@ function orderTimeEditor(row) {
   field("startDate","date",date);field("startTime","time",clock.format(row.start));
   field("endDate","date",adjustedEndDate);field("endTime","time",clock.format(row.end));
   panel.append(fields);
+  const descriptionLabel=document.createElement("label"),description=document.createElement("textarea");
+  descriptionLabel.textContent=taskCopy[locale].title;description.dataset.editField="description";description.required=true;description.minLength=10;description.maxLength=2000;description.rows=4;description.value=row.task_description||"";description.placeholder=taskCopy[locale].placeholder;descriptionLabel.append(description);panel.append(descriptionLabel);
   const advanced=document.createElement("details"),summary=document.createElement("summary");summary.textContent=workflow[locale][5];
   advanced.append(summary);
   field("foldStart","checkbox",resolveHelsinki(originalDate,clock.format(row.start),false)!==row.start,advanced);
@@ -906,6 +913,7 @@ function render() {
       '</h2><div id="createOrderFields"'  + (me.pilot_role === 'helper' ? ' hidden' : '') + '><p>' + w[9] + '</p><label><span id="orderMunicipalityLabel">' + orderMunicipality + '</span><select id="orderMunicipality" required></select></label>' +
       field(13, '<select id="orderCity" required></select>') +
       field(14, '<select id="orderCategory"></select>') + '<div id="orderSpecialty" hidden></div>' +
+      '<label class="task-description-field"><strong>'+taskCopy[locale].title+'</strong><textarea id="orderDescription" required minlength="10" maxlength="2000" rows="4" aria-describedby="orderDescriptionHint" placeholder="'+taskCopy[locale].placeholder+'"></textarea><small id="orderDescriptionHint">'+taskCopy[locale].hint+'</small></label>' +
       '<label><strong>' + priceLabels[locale][0] + '</strong><input id="labour" inputmode="decimal" required placeholder="25"></label>' +
       '<p>Europe/Helsinki</p><div class="actions create-order-time">' +
       field(58, '<input type="date" id="orderDate">') +
@@ -1077,6 +1085,7 @@ function openOrderDraft(order, target) {
     required: true, selectedCity: order.city,
   });
   el("orderCategory").value = order.category;renderOrderSpecialty(order.specialty);
+  el("orderDescription").value=order.task_description||"";
   el("orderDate").value = helsinkiDate(Date.now() + 86400000);
   el("fold").checked = false;
   el("labour").value = new Intl.NumberFormat(locale, {useGrouping:false}).format(order.labour / 100);
@@ -1184,6 +1193,7 @@ async function orders(onlyIfChanged=false) {
     const state=document.createElement("span"); state.className="order-state"; state.textContent=openOffer&&!expired?displayCopy[locale].new:status;
     if(openOffer&&!expired)state.classList.add("new-state");
     head.append(title,state); li.append(head);
+    const task=document.createElement("div");task.className="task-description-card";const taskTitle=document.createElement("strong"),taskText=document.createElement("p");taskTitle.textContent=taskCopy[locale].label;taskText.textContent=row.task_description||taskCopy[locale].legacy;task.append(taskTitle,taskText);li.append(task);
     if(disputed){const banner=document.createElement("div");banner.className="dispute-banner";const h=document.createElement("strong");h.textContent="⚖ "+words.dispute+(row.dispute_round?" · "+words.round+" "+row.dispute_round+"/3":"");const p=document.createElement("p");p.textContent=status;banner.append(h,p);if(row.dispute_offer_cents!=null){const sum=document.createElement("strong");sum.textContent=words.refund+": "+new Intl.NumberFormat(locale,{style:"currency",currency:"EUR"}).format(row.dispute_offer_cents/100);banner.append(sum);}const lock=document.createElement("p");lock.textContent=stage.hint;banner.append(lock);li.append(banner);}
     if(row.specialty){const p=document.createElement("p");p.className="order-hint";p.textContent=specialtyLabel(row.specialty,locale);li.append(p);}
     const meta=document.createElement("div"); meta.className="order-meta";
@@ -1366,9 +1376,9 @@ async function orders(onlyIfChanged=false) {
     }
     if(!row.provider&&!row.cancelled&&!expired&&(row.can_claim||pendingCandidate||(buyer&&row.target&&!row.target_declined))){
       const helper=buyer?(row.candidate||row.target):me.id;
-      if(helper){const chatActions=document.createElement("div");chatActions.className="decision-actions order-management";chatActions.append(action("💬 "+chatUI.labels()[buyer?"askHelper":"ask"],{chatOrder:row.id,chatHelper:helper}));li.append(chatActions);}
+      if(helper&&helper!==row.customer){const chatActions=document.createElement("div");chatActions.className="decision-actions order-management";chatActions.append(action("💬 "+chatUI.labels()[buyer?"askHelper":"ask"],{chatOrder:row.id,chatHelper:helper}));li.append(chatActions);}
     }
-    if(row.provider&&(buyer||row.provider===me.id)){
+    if(row.provider&&row.provider!==row.customer&&(buyer||row.provider===me.id)){
       const chatActions=document.createElement("div");chatActions.className="decision-actions order-management";
       const labels=chatUI.labels();
       chatActions.append(action(stage?"⚖ "+stage.button:"💬 "+labels.open,{chatOrder:row.id}));
@@ -1379,7 +1389,7 @@ async function orders(onlyIfChanged=false) {
     }
     if (row.can_edit || row.can_repeat || row.can_delete) {
       const management=document.createElement("div");management.className="decision-actions order-management";
-      if(row.can_edit||row.can_repeat) management.append(action(expired&&!row.cancelled?words.reschedule:editCopy[locale][row.can_repeat?"repeat":"edit"],{editTime:row.id}));
+      if(row.can_edit||row.can_repeat) management.append(action(expired&&!row.cancelled?words.reschedule:taskCopy[locale][row.can_repeat?"repeat":"edit"],{editTime:row.id}));
       if(row.can_delete)management.append(action(editCopy[locale].remove,{deleteOrder:row.id,revision:row.revision??0},true));
       li.append(management);
       if(row.can_edit||row.can_repeat)li.append(orderTimeEditor(row));
@@ -1494,7 +1504,8 @@ el("app").onclick = async (e) => {
       if(!start||!end||start<=Date.now()||end<=start||end-start>86400000||end>Date.now()+366*86400000){noticeToast(copy.invalid,{error:true});return;}
       target.disabled=true;
       try{
-        const result=await api("orders/reschedule",{id:Number(target.dataset.saveTime),revision:Number(panel.dataset.revision),start,end,open:!!field("open")?.checked});
+        const description=field("description")?.value.trim()||"";if(description.length<10||description.length>2000){field("description")?.focus();panel.querySelector(".edit-notice").textContent=taskCopy[locale].invalid;return;}
+        const result=await api("orders/reschedule",{id:Number(target.dataset.saveTime),revision:Number(panel.dataset.revision),start,end,description,open:!!field("open")?.checked});
         panel.hidden=true;await orders();
         noticeToast(copy[result.repeated?"published":"saved"]+" #"+result.id,{dest:"orders",icon:"📅"});
       }catch(err){noticeToast(err.code==="customer_occupied"||err.code==="helper_unavailable"?err.message:err.code==="invalid_time"?copy.invalid:copy.locked,{error:true});}
@@ -1640,8 +1651,10 @@ el("app").onclick = async (e) => {
       if (!start || !end || end <= start) throw Error("Europe/Helsinki");
       const specialty=readOrderSpecialty();
       if(cats.find(c=>c.id===Number(val("orderCategory")))?.specialty_kind&&!specialty){noticeToast(specialtyCopy[locale].choose,{error:true});return;}
+      const description=el("orderDescription").value.trim();
+      if(description.length<10||description.length>2000){const input=el("orderDescription");input.focus();input.setCustomValidity(taskCopy[locale].invalid);input.reportValidity();input.setCustomValidity("");return;}
       const slot = {
-        specialty,city: val("orderCity"),
+        description,specialty,city: val("orderCity"),
         category: Number(val("orderCategory")),
         start,
         end,
@@ -1713,7 +1726,7 @@ el("app").onclick = async (e) => {
           navigateScreen("orders");
           repeatTarget = null;
           el("repeatOrder").hidden = true;
-          el("matches").replaceChildren();markFormSaved("order");
+          el("matches").replaceChildren();el("orderDescription").value="";markFormSaved("order");
         } catch (error) {
           if (error.code === "customer_occupied") {
             const message = error.message + (error.orderId ? " (#" + error.orderId + ")" : "");
