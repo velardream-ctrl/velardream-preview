@@ -151,7 +151,15 @@ test("closed pilot protects routes and supports orders in both owner roles", asy
   assert.equal((await owner.send("claim", { id: next.id })).status, 200);
   assert.equal((await helper.send("wallet/pay", { id: next.id })).status, 200);
   assert.equal(await balance(helper), 1400);
-  assert.equal((await owner.send("cancel", { id: next.id })).status, 200);
+  async function cancelAgreed(id, proposer, recipient) {
+    assert.equal((await proposer.send("cancel",{id})).status,409);
+    const thread=await (await proposer.send("chat/thread?id="+id)).json();
+    assert.equal((await proposer.send("chat/propose",{id,kind:"cancel",reason:"Changed plans",revision:thread.order.revision})).status,201);
+    const proposal=(await (await recipient.send("chat/thread?id="+id)).json()).pending_id;
+    assert.equal((await recipient.send("chat/decide",{id,proposal,decision:"accepted"})).status,200);
+    assert.equal((await recipient.send("chat/decide",{id,proposal,decision:"accepted"})).status,409);
+  }
+  await cancelAgreed(next.id,owner,helper);
   assert.equal(await balance(helper), 2400);
   const report = await (await owner.send("admin/report")).json();
   assert.equal(report.orders.filter(order => order.completed).length, 2);
@@ -199,7 +207,7 @@ test("closed pilot protects routes and supports orders in both owner roles", asy
 
   const cancelled = await acceptedOrder(8);
   assert.equal((await helper.send("payment/reserve", { id: cancelled })).status, 200);
-  assert.equal((await helper.send("cancel", { id: cancelled })).status, 200);
+  await cancelAgreed(cancelled,helper,owner);
   assert.equal(await status(cancelled), "released");
 
   const disputed = await acceptedOrder(10);
