@@ -4,9 +4,14 @@ const copy = {
  fi:{pre:"Keskustelu ennen hyväksyntää",preHint:"Viestit eivät varaa tilausta eivätkä tarkoita työn hyväksymistä.",preClosed:"Tarjous suljettu. Keskustelu säilyy.",ask:"Kirjoita tilaajalle",askHelper:"Kirjoita auttajalle",title:"Viestit",open:"Avaa keskustelu",move:"Ehdota uutta aikaa",cancel:"Ehdota peruutusta",back:"Kaikki viestit",empty:"Ei sovittuja tilauksia",noMessages:"Aloita keskustelu",placeholder:"Kirjoita viesti…",send:"Lähetä",reason:"Syy tai kommentti",accept:"Hyväksy",reject:"Hylkää",withdraw:"Peru ehdotus",pending:"Odottaa vastausta",accepted:"Sovittu",rejected:"Hylätty",withdrawn:"Peruttu",expired:"Vanhentunut",old:"Nykyinen aika",new:"Ehdotettu aika",moveTitle:"Ehdotus ajan muuttamisesta",cancelTitle:"Peruutusehdotus",notice:"Alkuperäiset ehdot ovat voimassa, kunnes toinen osapuoli hyväksyy.",cancelHint:"Ennen työn alkua yhteinen peruutus vapauttaa katevarauksen tai palauttaa testivarat.",readOnly:"Tilaus on suljettu. Viestit ovat luettavissa.",error:"Toiminto epäonnistui. Tarkista tilauksen tila.",hold:"Kortin katevaraus ei kata uutta aikaa. Valitse aiempi aika tai ota yhteyttä ylläpitoon.",conflict:"Uusi aika on päällekkäinen toisen tilauksen kanssa.",unavailable:"Auttaja ei ole vapaa valittuna aikana.",invalid:"Valitse kelvollinen tuleva aika.",locked:"Tilaus muuttui tai suljettiin. Päivitä keskustelu.",startDate:"Alkamispäivä",startTime:"Alkamisaika",endDate:"Päättymispäivä",endTime:"Päättymisaika",fold:"Myöhempi aika kellonsiirrossa",submit:"Lähetä ehdotus",close:"Sulje",older:"Aiemmat viestit",read:"Luettu",support:"Ota yhteyttä ylläpitoon",supportConfirm:"Lähetetäänkö tukipyyntö? Ylläpito voi lukea tämän tilauksen viestit.",supportSent:"Tukipyyntö lähetetty.",cancelled:"Peruttu",order:"Tilaus",you:"Sinä"},
  en:{pre:"Discuss before accepting",preHint:"Messages do not reserve the order or accept the work.",preClosed:"Offer closed. Conversation history is retained.",ask:"Message customer",askHelper:"Message helper",title:"Messages",open:"Open chat",move:"Propose another time",cancel:"Propose cancellation",back:"All messages",empty:"No agreed orders yet",noMessages:"Start the conversation",placeholder:"Write a message…",send:"Send",reason:"Reason or comment",accept:"Agree",reject:"Decline",withdraw:"Withdraw proposal",pending:"Waiting for reply",accepted:"Agreed",rejected:"Declined",withdrawn:"Withdrawn",expired:"Expired",old:"Current time",new:"Proposed time",moveTitle:"Time change proposal",cancelTitle:"Cancellation proposal",notice:"Original terms apply until the other party agrees.",cancelHint:"Mutual cancellation before work starts releases the card hold or refunds test funds.",readOnly:"Order closed. Conversation is read-only.",error:"Action failed. Check the order status.",hold:"The card hold does not cover the new time. Choose an earlier time or contact support.",conflict:"The new time overlaps another order.",unavailable:"The helper is unavailable at the selected time.",invalid:"Choose a valid future time.",locked:"The order changed or is closed. Refresh the conversation.",startDate:"Start date",startTime:"Start time",endDate:"End date",endTime:"End time",fold:"Later time during clock change",submit:"Send proposal",close:"Close",older:"Earlier messages",read:"Read",support:"Contact administrator",supportConfirm:"Send a support request? The administrator can read this order conversation.",supportSent:"Support request sent.",cancelled:"Cancelled",order:"Order",you:"You"}
 };
+const disputeCopy={
+ ru:{open:"Открыть спор",title:"Спор по заказу",why:"Причина спора",description:"Что произошло? Опишите ситуацию.",request:"Желаемое решение",submit:"Отправить спор администратору",sent:"Спор открыт. Обе стороны уведомлены.",active:"Спор рассматривается",resolved:"Спор рассмотрен",frozen:"Пока спор открыт, оплата и подтверждение работы приостановлены. Администрация увидит переписку.",admin:"Администрация Apukaveri",not_done:"Работа не выполнена",quality:"Ненадлежащее качество",no_show:"Сторона не явилась",payment:"Проблема с оплатой",conditions:"Нарушение договорённостей",conduct:"Недопустимое поведение",other:"Другое",full_refund:"Полный возврат",partial_refund:"Частичный возврат",payment_request:"Оплата выполненной работы",other_request:"Другое решение",refund:"Возврат заказчику",earning:"Выплата исполнителю",fee:"Комиссия",test:"Тестовые средства"},
+ fi:{open:"Avaa riita",title:"Tilausta koskeva riita",why:"Riidan syy",description:"Kuvaile tapahtunutta.",request:"Toivottu ratkaisu",submit:"Lähetä riita ylläpidolle",sent:"Riita avattu. Molemmille ilmoitettu.",active:"Riita käsittelyssä",resolved:"Riita ratkaistu",frozen:"Maksu ja työn vahvistus keskeytetään riidan ajaksi. Ylläpito näkee keskustelun.",admin:"Apukaverin ylläpito",not_done:"Työtä ei tehty",quality:"Puutteellinen laatu",no_show:"Osapuoli ei saapunut",payment:"Maksuongelma",conditions:"Sopimusta rikottu",conduct:"Sopimaton käytös",other:"Muu",full_refund:"Täysi palautus",partial_refund:"Osittainen palautus",payment_request:"Maksu tehdystä työstä",other_request:"Muu ratkaisu",refund:"Palautus tilaajalle",earning:"Maksu auttajalle",fee:"Palvelumaksu",test:"Testivarat"},
+ en:{open:"Open dispute",title:"Order dispute",why:"Reason for dispute",description:"Describe what happened.",request:"Requested outcome",submit:"Submit dispute to administrator",sent:"Dispute opened. Both parties notified.",active:"Dispute under review",resolved:"Dispute resolved",frozen:"Payment and completion are paused during the dispute. The administrator can read the conversation.",admin:"Apukaveri administration",not_done:"Work not performed",quality:"Unsatisfactory quality",no_show:"Party did not arrive",payment:"Payment problem",conditions:"Agreement not followed",conduct:"Inappropriate conduct",other:"Other",full_refund:"Full refund",partial_refund:"Partial refund",payment_request:"Payment for completed work",other_request:"Other outcome",refund:"Refund to customer",earning:"Payment to helper",fee:"Service fee",test:"Test funds"}
+};
 export function createOrderChat({api,getLocale,getUser,getCategories,resolveHelsinki,helsinkiDate,onChanged,onUnread,onList,onNotice}){
   let active=null, host=null, thread=null, list=[], snapshot="", busy=false, generation=0, older=[], lastVisible=0, visible=false;
-  const lang=()=>getLocale(), t=key=>(copy[lang()]||copy.fi)[key];
+  const lang=()=>getLocale(), t=key=>(copy[lang()]||copy.fi)[key],d=key=>(disputeCopy[lang()]||disputeCopy.fi)[key];
   const node=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n;};
   const btn=(text,fn,cls="")=>{const b=node("button",cls,text);b.type="button";b.addEventListener("click",event=>{event.stopPropagation();fn(b);});return b;};
   const fmt=ms=>new Intl.DateTimeFormat(lang(),{timeZone:"Europe/Helsinki",dateStyle:"medium",timeStyle:"short"}).format(ms);
@@ -29,8 +34,8 @@ export function createOrderChat({api,getLocale,getUser,getCategories,resolveHels
     if(!list.length)target.append(node("p","chat-muted",t("empty")));
     for(const item of list){
       const b=btn("",()=>openOrder(item.id,undefined,item.helper),"chat-list-item");
-      const text=node("span","chat-list-text");text.append(node("strong","",item.alias),node("span","chat-muted",category(item.category)+" · #"+item.id+(item.preliminary?" · "+t(item.can_write?"pre":"preClosed"):"")));
-      if(item.last_kind)text.append(node("span","chat-preview",item.last_kind==="text"?item.last_body:item.last_kind==="proposal"?t("pending"):t(item.last_body)||t("title")));
+      const text=node("span","chat-list-text");text.append(node("strong","",item.alias),node("span","chat-muted",category(item.category)+" · #"+item.id+(item.preliminary?" · "+t(item.can_write?"pre":"preClosed"):item.dispute_status?" · "+d(item.dispute_status==="open"?"active":"resolved"):"")));
+      if(item.last_kind)text.append(node("span","chat-preview",item.last_kind==="text"?(item.last_admin?d("admin")+": ":"")+item.last_body:item.last_kind==="proposal"?t("pending"):t(item.last_body)||t("title")));
       b.append(text);if(item.unread)b.append(node("span","chat-badge",String(item.unread)));target.append(b);
     }
   }
@@ -81,7 +86,7 @@ export function createOrderChat({api,getLocale,getUser,getCategories,resolveHels
     reset();visible=true;active=helper?"pre:"+Number(id)+":"+Number(helper):Number(id);host.querySelector(".chat-panel").hidden=false;
     host.querySelector(".chat-content").replaceChildren(node("p","chat-muted",t("title")+"…"));
     await refresh(true);
-    if(kind&&thread?.can_propose&&!thread.pending_id)showProposalForm(kind);
+    if(kind==="dispute"&&thread&&!thread.preliminary&&!thread.dispute)showDisputeForm();else if(kind&&thread?.can_propose&&!thread.pending_id)showProposalForm(kind);
   }
   function proposalCard(message){
     const p=node("div","chat-proposal");
@@ -112,17 +117,27 @@ export function createOrderChat({api,getLocale,getUser,getCategories,resolveHels
     const pending=!!thread.pending_id;
     if(thread.can_propose&&!pending)command.append(btn(t("move"),()=>showProposalForm("move")),btn(t("cancel"),()=>showProposalForm("cancel"),"secondary-action"));
     if(thread.preliminary)command.append(node("p","chat-muted",t("preHint")));
-    else command.append(btn(t("support"),async()=>{if(window.confirm(t("supportConfirm"))){if(await mutate("chat/support",{})&&host)onNotice?.(t("supportSent"));}},"chat-back"));
-    if(!thread.can_propose||pending)shell.querySelector(".chat-proposal-form").replaceChildren();
+    else if(!thread.dispute)command.append(btn(d("open"),showDisputeForm,"secondary-action dispute-open"));
+    else{
+      const info=node("div","chat-proposal dispute-info");
+      const q=thread.dispute;
+      info.append(node("strong","",d(q.status==="open"?"active":"resolved")),node("p","",d(q.reason)),node("p","chat-muted",d("request")+": "+d(q.requested==="payment"?"payment_request":q.requested==="other"?"other_request":q.requested)));
+      if(q.status==="open")info.append(node("p","chat-muted",d("frozen")));
+      if(q.resolution)info.append(node("p","",q.resolution));
+      if(q.settlement_total!=null){const money=x=>new Intl.NumberFormat(lang(),{style:"currency",currency:"EUR"}).format(x/100);info.append(node("p","chat-muted",d("test")),node("p","",d("refund")+": "+money(q.settlement_refund)),node("p","",d("earning")+": "+money(q.settlement_helper)),node("p","",d("fee")+": "+money(q.settlement_fee)));}
+      command.append(info);
+    }
+    const formRoot=shell.querySelector(".chat-proposal-form");
+    if((!thread.can_propose||pending)&&!formRoot.querySelector(".dispute-form")||thread.dispute)formRoot.replaceChildren();
     const messages=shell.querySelector(".chat-messages"),atBottom=messages.scrollHeight-messages.scrollTop-messages.clientHeight<60;
     messages.replaceChildren();
     const all=[...older,...thread.messages];
     if(thread.messages.length===100)messages.append(btn(t("older"),async()=>{try{const previous=await api(threadPath(active,all[0].id));older=[...previous.messages,...older];renderThread();}catch(err){showError(err);}},"chat-back"));
-    if(!all.length)messages.append(node("p","chat-muted",t("noMessages")));
+    if(!all.length)messages.append(node("p","chat-muted",thread.can_write?t("noMessages"):t("readOnly")));
     for(const m of all){
       if(m.kind==="proposal"){messages.append(proposalCard(m));continue;}
       if(m.kind==="decision"){messages.append(node("p","chat-system",t(m.body)+" · "+fmt(m.created)));continue;}
-      const bubble=node("div","chat-bubble"+(m.sender===getUser().id?" own":""));bubble.append(node("p","",m.body),node("small","",fmt(m.created)+(m.sender===getUser().id?(m.id<=thread.other_read?" · ✓✓ "+t("read"):" · ✓"):"")));messages.append(bubble);
+      const bubble=node("div","chat-bubble"+(m.dispute_admin?" admin-message":m.sender===getUser().id?" own":""));if(m.dispute_admin)bubble.append(node("strong","",d("admin")));bubble.append(node("p","",m.body),node("small","",fmt(m.created)+(m.sender===getUser().id?(m.id<=thread.other_read?" · ✓✓ "+t("read"):" · ✓"):"")));messages.append(bubble);
     }
     if(atBottom)messages.scrollTop=messages.scrollHeight;
     const composer=shell.querySelector(".chat-compose");
@@ -138,6 +153,18 @@ export function createOrderChat({api,getLocale,getUser,getCategories,resolveHels
     catch(err){showError(err);return false;}
     finally{busy=false;await refresh();}
     return true;
+  }
+  function showDisputeForm(){
+    if(!thread||thread.preliminary||thread.dispute)return;
+    const root=host.querySelector(".chat-proposal-form");root.replaceChildren();
+    const form=node("div","chat-proposal dispute-form");form.append(node("strong","",d("title")),node("p","chat-muted",d("frozen")));
+    function choice(label,keys,labels=keys){const l=node("label","",d(label)),s=node("select","");for(let i=0;i<keys.length;i++){const o=node("option","",d(labels[i]));o.value=keys[i];s.append(o);}l.append(s);form.append(l);return s;}
+    const reason=choice("why",["not_done","quality","no_show","payment","conditions","conduct","other"]);
+    const request=choice("request",["full_refund","partial_refund","payment","other"],["full_refund","partial_refund","payment_request","other_request"]);
+    if(thread.order&&getUser()?.pilot_role==="helper"){reason.value="payment";request.value="payment";}
+    const description=node("textarea","");description.rows=4;description.maxLength=1500;description.placeholder=d("description");description.setAttribute("aria-label",d("description"));form.append(description);
+    const actions=node("div","decision-actions");
+    actions.append(btn(d("submit"),async b=>{if(description.value.trim().length<3){description.focus();return;}b.disabled=true;const ok=await mutate("chat/dispute/open",{reason:reason.value,requested:request.value,description:description.value.trim()},()=>root.replaceChildren());if(ok)onNotice?.(d("sent"));b.disabled=false;}),btn(t("close"),()=>root.replaceChildren(),"secondary-action"));form.append(actions);root.append(form);
   }
   async function decide(proposal,decision){await mutate("chat/decide",{proposal,decision});}
   function showProposalForm(kind){
