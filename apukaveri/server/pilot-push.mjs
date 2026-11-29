@@ -46,6 +46,60 @@ async function deliverPush(sql,devices,origin) {
 }
 
 export const pushWorker = `
+// Cache only the account-neutral application shell, never API responses or user data.
+const shellPrefix="apukaveri-shell-";
+const shellModules=["sandbox.mjs","order-chat-ui.mjs","theme.mjs","registration-terms.mjs","profile-languages.mjs","location-select.mjs","helsinki.mjs","profile-tools.mjs"];
+const shellAssets=["logo.svg","icon192.png","icon512.png","manifest.webmanifest"];
+let shellCache=null;
+async function prepareShell(){
+  const release=await fetch("/release.json",{cache:"no-store"});
+  if(!release.ok)throw Error("release");
+  const {version}=await release.json();
+  if(!/^[a-f0-9]{20}$/.test(version))throw Error("version");
+  const name=shellPrefix+version;
+  if(await caches.has(name)){const existing=await caches.open(name);if(await existing.match("/sandbox.html")){shellCache=name;return name;}}
+  const cache=await caches.open(name);
+  try{
+    const resources=[...shellModules.map(x=>"/"+x+"?v="+version),...shellAssets.map(x=>"/"+x),"/sandbox.html"];
+    for(const path of resources){
+      const r=await fetch(path,{cache:"no-store"});
+      if(!r.ok||r.redirected)throw Error("shell");
+      if(path==="/sandbox.html"&&!(await r.clone().text()).includes('name="apukaveri-release" content="'+version+'"'))throw Error("mixed release");
+      await cache.put(path,r);
+    }
+    shellCache=name;return name;
+  }catch(error){await caches.delete(name);throw error;}
+}
+async function existingShell(){
+  if(shellCache&&await caches.has(shellCache))return caches.open(shellCache);
+  const names=(await caches.keys()).filter(n=>n.startsWith(shellPrefix));
+  for(const name of names.reverse()){const cache=await caches.open(name);if(await cache.match("/sandbox.html")){shellCache=name;return cache;}}
+  return null;
+}
+self.addEventListener("install",event=>event.waitUntil(prepareShell().then(()=>self.skipWaiting())));
+self.addEventListener("activate",event=>event.waitUntil(self.clients.claim()));
+self.addEventListener("message",event=>{
+  if(event.data?.type==="apukaveri-cache-shell")event.waitUntil(prepareShell().catch(()=>{}));
+});
+self.addEventListener("fetch",event=>{
+  const request=event.request,url=new URL(request.url);
+  if(request.method!=="GET"||url.origin!==self.location.origin)return;
+  const navigation=request.mode==="navigate"&&["/","/sandbox.html"].includes(url.pathname);
+  const resource=shellModules.includes(url.pathname.slice(1))||shellAssets.includes(url.pathname.slice(1));
+  if(!navigation&&!resource)return;
+  event.respondWith((async()=>{
+    try{return await fetch(request);}catch(error){
+      if(navigation){const cache=await existingShell(),saved=await cache?.match("/sandbox.html");if(saved)return saved;}
+      else {
+        const version=url.searchParams.get("v");
+        const cache=version&&await caches.has(shellPrefix+version)?await caches.open(shellPrefix+version):await existingShell();
+        const saved=await cache?.match(request);
+        if(saved)return saved;
+      }
+      throw error;
+    }
+  })());
+});
 self.addEventListener("push", event => {
   const lang = (self.navigator.language || "").slice(0,2);
   const body = {fi:"Apukaverissa on uusi päivitys.",ru:"В Apukaveri новое обновление."}[lang] || "There is a new update in Apukaveri.";
