@@ -5,6 +5,9 @@
   "compatibility_date": "2026-05-01",
   "workers_dev": true,
   "preview_urls": false,
+  // Retain dashboard variables and reject a new deploy without the owner secret.
+  "keep_vars": true,
+  "secrets": {"required": ["PILOT_ADMIN_PASSWORD"]},
   "assets": {
     "directory": "./server-build",
     "binding": "ASSETS",
