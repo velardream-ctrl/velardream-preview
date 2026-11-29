@@ -279,6 +279,11 @@ export default {
         return json({}, result[0].meta.changes ? 200 : 400);
       }
       if (!user) return json({}, 401);
+      if(path==="/api/live"){
+        if(post||req.headers.get("Origin")!==url.origin||req.headers.get("Upgrade")?.toLowerCase()!=="websocket")return json({},403);
+        if(!env.openLive)return json({},503);
+        return env.openLive();
+      }
       if (post && ((user.pilot_role === "customer" && ["/api/profile", "/api/claim", "/api/offers/decline"].includes(path)) ||
           (user.pilot_role === "helper" && ["/api/orders", "/api/offers/decision", "/api/offers/reopen", "/api/orders/reschedule", "/api/orders/delete"].includes(path))))
         return json({}, 403);
