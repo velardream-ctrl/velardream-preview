@@ -14,7 +14,13 @@ export async function orderChat({path,post,b,user,sql,json,now,env,url,covers}) 
   }
   if(path==="/api/chat/support-list"&&!post){
     if(!user.owner)return json({},403);
-    return json((await sql("SELECT DISTINCT o.id,o.customer,o.provider,o.category FROM orders o JOIN events e ON e.order_id=o.id WHERE e.kind IN ('chat_support_requested','disputed') AND o.provider IS NOT NULL ORDER BY o.id DESC LIMIT 100").all()).results);
+    return json((await sql("WITH latest AS (SELECT order_id,MAX(seq) seq FROM events WHERE kind IN ('chat_support_requested','disputed') GROUP BY order_id) SELECT o.id,o.customer,o.provider,o.category,o.city,COALESCE(cp.alias,'#'||o.customer) customer_alias,COALESCE(hp.alias,'#'||o.provider) helper_alias,e.actor,e.stamp,e.kind,e.seq,CASE WHEN EXISTS(SELECT 1 FROM events z WHERE z.order_id=o.id AND z.kind='chat_support_resolved' AND z.seq>e.seq) THEN 'resolved' WHEN EXISTS(SELECT 1 FROM events z WHERE z.order_id=o.id AND z.kind='chat_support_viewed' AND z.seq>e.seq) THEN 'viewed' ELSE 'new' END status FROM latest l JOIN events e ON e.seq=l.seq JOIN orders o ON o.id=l.order_id LEFT JOIN profiles cp ON cp.user=o.customer LEFT JOIN profiles hp ON hp.user=o.provider WHERE o.provider IS NOT NULL ORDER BY CASE WHEN status='resolved' THEN 1 ELSE 0 END,e.seq DESC LIMIT 100").all()).results);
+  }
+  if(path==="/api/chat/support-resolve"&&post){
+    if(!user.owner)return json({},403);
+    if(!Number.isSafeInteger(b.id)||!Number.isSafeInteger(b.seq))return json({},400);
+    const r=await sql("INSERT INTO events(actor,order_id,kind) SELECT ?,?,'chat_support_resolved' WHERE ?=(SELECT MAX(seq) FROM events WHERE order_id=? AND kind IN ('chat_support_requested','disputed')) AND NOT EXISTS(SELECT 1 FROM events WHERE order_id=? AND kind='chat_support_resolved' AND seq>?)",user.id,b.id,b.seq,b.id,b.id,b.seq).run();
+    return json({},r.meta.changes?200:409);
   }
   if(path==="/api/chat/support-read"&&post){
     if(!user.owner)return json({},403);
@@ -44,7 +50,7 @@ export async function orderChat({path,post,b,user,sql,json,now,env,url,covers}) 
     return json({order:{id,alias:order.alias,category:order.category,start:order.start,end:order.end,cancelled:order.cancelled,revision:order.revision},messages:results.reverse(),can_propose:!!open,can_write:!!writable,other_read:read?.last_id||0,pending_id:pending?.id||null});
   }
   if(path==="/api/chat/support"&&post){
-    const r=await sql("INSERT INTO events(actor,order_id,kind) SELECT ?,?,'chat_support_requested' WHERE NOT EXISTS(SELECT 1 FROM events WHERE order_id=? AND kind='chat_support_requested' AND actor=?)",user.id,id,id,user.id).run();
+    const r=await sql("INSERT INTO events(actor,order_id,kind) SELECT ?,?,'chat_support_requested' WHERE NOT EXISTS(SELECT 1 FROM events WHERE order_id=? AND kind='chat_support_requested' AND actor=? AND seq>COALESCE((SELECT MAX(seq) FROM events WHERE order_id=? AND kind='chat_support_resolved'),0))",user.id,id,id,user.id,id).run();
     if(r.meta.changes){
       const {results}=await sql("SELECT id FROM accounts WHERE owner=1").all();
       for(const owner of results)tell(owner.id);
