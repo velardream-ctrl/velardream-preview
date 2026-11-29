@@ -9,6 +9,7 @@ const db=database(),secret="qa-owner-secret-not-a-real-password-1234",pass="qa-s
 const run=(q,...a)=>db.prepare(q).bind(...a).run();
 run("INSERT INTO accounts(id,email,password,verified,pilot_role) VALUES(101,'demo-browserqa@example.invalid',?,1,'helper')",await password(pass,"qa-browser"));
 run("INSERT INTO profiles(user,alias,available,city,helper_bio,helper_experience) VALUES(101,'Browser QA',1,'Joensuu','Synthetic helper introduction for browser and API tests','Synthetic test experience')");
+run("INSERT INTO helper_business(helper,business_id,business_name,status) VALUES(101,'1234567-1','Synthetic Review QA','pending')");
 const root=new URL("../server-build/",import.meta.url);
 let base;
 const server=createServer(async(req,res)=>{
@@ -44,6 +45,19 @@ try{
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,"overflow "+width);
  }
  await page.setViewportSize({width:390,height:844});
+ await page.goto(base+"/admin#business");
+ const review=page.locator('.business-review-card[data-business-id="101"]');
+ await review.waitFor();assert.match(await review.innerText(),/1234567-1/);assert.match(await review.innerText(),/Synthetic Review QA/);
+ assert.equal(await page.locator('[data-business-filter="pending"] strong').innerText(),"1");
+ for(const width of [320,390,768,1440]){await page.setViewportSize({width,height:900});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));}
+ await page.setViewportSize({width:390,height:844});
+ await review.locator("textarea").fill("Synthetic verification only");
+ page.once("dialog",d=>d.accept());
+ await review.getByRole("button",{name:"Подтвердить",exact:true}).click();
+ await page.locator('[data-business-filter="pending"] strong').filter({hasText:"0"}).waitFor();
+ await page.locator('[data-business-filter="approved"]').click();
+ await review.locator(".business-review-status.approved").waitFor();
+ await page.goto(base+"/admin#users");
  const card=page.locator('.user-card').filter({hasText:"Browser QA"});
  await card.getByRole("button",{name:"Управление"}).click();
  await card.locator('select').selectOption("moderator");
