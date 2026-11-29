@@ -195,7 +195,7 @@ export function createOrderChat({api,getLocale,getUser,getCategories,resolveHels
       if(editable&&draft){
         const input=node("textarea","chat-edit-input");input.rows=3;input.maxLength=2000;input.value=draft.text;input.setAttribute("aria-label",mw().edit);input.oninput=()=>{draft.text=input.value;};
         const buttons=node("div","chat-text-actions");
-        buttons.append(btn(mw().save,async b=>{const text=input.value.trim();if(!text||text.length>2000)return input.focus();b.disabled=true;await mutate("chat/edit",{message:m.id,revision:draft.revision,text},()=>{editDrafts.delete(key);older=older.map(x=>x.id===m.id?{...x,body:text,edited_at:Date.now()}:x);});b.disabled=false;}),btn(mw().cancel,()=>{editDrafts.delete(key);renderThread();}));
+        buttons.append(btn(mw().save,async b=>{const text=input.value.trim();if(!text||text.length>2000)return input.focus();b.disabled=true;await mutate("chat/edit",{message:m.id,revision:draft.revision,text},result=>{editDrafts.delete(key);older=older.map(x=>x.id===m.id?{...x,body:text,revision_id:result.revision,edited_at:Date.now()}:x);});b.disabled=false;}),btn(mw().cancel,()=>{editDrafts.delete(key);renderThread();}));
         bubble.append(input,buttons);
       }else{
         bubble.append(node("p","",m.deleted?mw().deleted:m.body));
@@ -214,7 +214,7 @@ export function createOrderChat({api,getLocale,getUser,getCategories,resolveHels
   async function mutate(path,body,after){
     if(busy||!active||!thread?.order||!safePeer(thread.order))return false;
     const id=active;busy=true;
-    try{await api(typeof id==="string"?chatRoute(id,path.split("/").at(-1)):path,{...chatArgs(id),...body});if(active===id){after?.();host.querySelector(".chat-notice").textContent="";}await onChanged?.();}
+    try{const result=await api(typeof id==="string"?chatRoute(id,path.split("/").at(-1)):path,{...chatArgs(id),...body});if(active===id){after?.(result);host.querySelector(".chat-notice").textContent="";}await onChanged?.();}
     catch(err){showError(err);return false;}
     finally{busy=false;await refresh();}
     return true;
