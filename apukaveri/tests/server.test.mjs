@@ -56,7 +56,7 @@ test("synthetic account, permissions, persistence, concurrent claims and reset",
     assert.equal((await api("verify", { code: mail })).status, 400);
     return (await api("login", body)).headers.get("Set-Cookie").split(";")[0];
   }
-  const [customer, p, q] = [await signup(1), await signup(2), await signup(3)];
+  const [customer, p, q, otherCustomer] = [await signup(1), await signup(2), await signup(3), await signup(4)];
   assert.equal((await api("admin", null, p)).status, 403);
   assert.equal((await api("me")).status, 401);
   env.DB.prepare("UPDATE accounts SET owner=1 WHERE id=1").bind().run();
@@ -145,21 +145,37 @@ test("synthetic account, permissions, persistence, concurrent claims and reset",
   const race = await Promise.all([p, q].map((c) => api("claim", { id }, c)));
   assert.deepEqual(race.map((x) => x.status).sort(), [200, 409]);
   const winner = race[0].status === 200 ? p : q;
-  assert.equal((await api("claim", { id: await make() }, winner)).status, 409);
+  const duplicate = await api("orders", order, customer);
+  assert.equal(duplicate.status, 409);
+  assert.equal((await duplicate.json()).error, "customer_occupied");
+  const partial = await api("orders", { ...order, start: start + 1800000, end: start + 5400000 }, customer);
+  assert.equal(partial.status, 409);
+  const adjacent = await api("orders", { ...order, start: order.end, end: order.end + 3600000 }, customer);
+  assert.equal(adjacent.status, 201);
+  assert.equal((await api("cancel", { id: (await adjacent.json()).id }, customer)).status, 200);
   const loser = winner === p ? q : p;
   assert.ok(!(await inbox(loser)).items.some((item) => item.order_id === id));
   // An open listing is a real offer, not an inert notice.
-  const listing = await (await api("orders", { ...order, kind: "listing" }, customer)).json();
+  const listing = await (await api("orders", { ...order, kind: "listing" }, otherCustomer)).json();
   const listFor = async actor => (await (await api("orders", null, actor)).json())
     .find(item => item.id === listing.id);
   assert.equal((await listFor(winner)).can_claim, false);
   assert.equal((await listFor(loser)).can_claim, true);
   assert.ok((await inbox(loser)).items.some(item => item.order_id === listing.id));
-  assert.equal((await api("claim", { id: listing.id }, customer)).status, 409);
+  assert.equal((await api("claim", { id: listing.id }, otherCustomer)).status, 409);
   assert.equal((await api("claim", { id: listing.id }, winner)).status, 409);
   assert.equal((await api("claim", { id: listing.id }, loser)).status, 200);
   assert.equal((await api("claim", { id: listing.id }, winner)).status, 409);
-  assert.equal((await api("cancel", { id: listing.id }, customer)).status, 200);
+  assert.equal((await api("cancel", { id: listing.id }, otherCustomer)).status, 200);
+  // Same customer and time, different service and different helper is allowed.
+  assert.equal((await api("profile", { ...languageProfile, category: 4 }, loser)).status, 200);
+  const parallel = await api("orders", { ...order, category: 4 }, customer);
+  assert.equal(parallel.status, 201);
+  const parallelId = (await parallel.json()).id;
+  assert.equal((await api("claim", { id: parallelId }, winner)).status, 409);
+  assert.equal((await api("claim", { id: parallelId }, loser)).status, 200);
+  assert.equal((await api("cancel", { id: parallelId }, customer)).status, 200);
+  assert.equal((await api("profile", languageProfile, loser)).status, 200);
   const later = {
     ...order,
     start: start + 7200000,
@@ -199,7 +215,7 @@ test("synthetic account, permissions, persistence, concurrent claims and reset",
     ["Testi", "Тест", "Test", 8],
   );
   const quote = await (
-    await api("orders", { ...later, audience: "all" }, customer)
+    await api("orders", { ...later, audience: "all", start: later.start + 86400000, end: later.end + 86400000 }, customer)
   ).json();
   assert.equal(quote.fee, 320);
   assert.equal(
@@ -289,7 +305,7 @@ test("synthetic account, permissions, persistence, concurrent claims and reset",
   const cash = await (
     await api(
       "orders",
-      { ...later, audience: "all", target: 3, model: "cash" },
+      { ...later, audience: "all", target: 3, model: "cash", start: later.start + 172800000, end: later.end + 172800000 },
       customer,
     )
   ).json();
@@ -300,7 +316,7 @@ test("synthetic account, permissions, persistence, concurrent claims and reset",
       assert.equal((await confirm(topic, who, cash.id)).status, topic === "completion" && who === q ? 403 : 200);
   assert.equal((await report()).totals.cash_due, 200);
   assert.equal((await report()).invoices[0].outstanding, 200);
-  const cancelled = await make();
+  const cancelled = (await (await api("orders", { ...order, start: start + 259200000, end: order.end + 259200000 }, customer)).json()).id;
   assert.equal((await api("cancel", { id: cancelled }, customer)).status, 200);
   assert.equal((await api("claim", { id: cancelled }, q)).status, 409);
   await api("recover", { email: "demo-2@example.invalid" });
