@@ -148,7 +148,8 @@ try{
    await ownerPage.locator("#pilotInviteStatus").getByText("Ссылка скопирована",{exact:true}).waitFor();
    assert.ok(await create.isDisabled());
    await ownerPage.reload();await inviteLink.waitFor({state:"attached"});assert.equal(await inviteLink.inputValue(),base+"/#invite="+token);
-   assert.match(await ownerPage.locator("#pilotInviteList strong").innerText(),/^Виктория · #/);
+   assert.equal(await ownerPage.locator("#pilotInviteList strong").innerText(),"Виктория");
+   assert.match(await ownerPage.locator("#pilotInviteList small").innerText(),/^#[A-F0-9]{6} ·/);
    assert.equal(await ownerPage.locator("#pilotInviteCount").innerText(),"Неиспользованные приглашения: 1");
    assert.equal(await ownerPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
    const newcomer=await browser.newContext({...devices["iPhone 13"],viewport:{width:390,height:844},ignoreHTTPSErrors:true,serviceWorkers:"block"});
