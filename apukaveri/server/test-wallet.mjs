@@ -1,5 +1,5 @@
 // Synthetic credits only. This module does not contact payment providers.
-export async function testWallet(path, post, body, user, sql, json) {
+export async function testWallet(path, post, body, user, sql, json, requireRating=false) {
   if (path === "/api/wallet" && !post) {
     const balance = await sql(
       "SELECT COALESCE(sum(cents),0) cents FROM test_wallet_entries WHERE account=?",
@@ -39,8 +39,9 @@ export async function testWallet(path, post, body, user, sql, json) {
       "SELECT account FROM test_wallet_entries WHERE ref=?", ref,
     ).first();
     if (previous) return json({}, previous.account === user.id ? 200 : 403);
+    if(requireRating&&!(await sql("SELECT 1 FROM orders o WHERE o.id=? AND o.customer=? AND o.end<=? AND EXISTS(SELECT 1 FROM events e WHERE e.order_id=o.id AND e.actor=o.customer AND e.kind='rating_prepared') AND NOT EXISTS(SELECT 1 FROM order_disputes d WHERE d.order_id=o.id AND d.status='open')",body.id,user.id,Date.now()).first()))return json({error:"rating_required"},409);
     const result = await sql(
-      "INSERT INTO test_wallet_entries(account,order_id,kind,cents,ref) SELECT customer,id,'payment',-(labour+reimbursement),? FROM orders WHERE id=? AND customer=? AND provider IS NOT NULL AND cancelled=0 AND model='online' AND labour+reimbursement>0 AND NOT EXISTS(SELECT 1 FROM confirmations WHERE order_id=orders.id) AND NOT EXISTS(SELECT 1 FROM test_card_payments WHERE order_id=orders.id) ON CONFLICT(ref) DO NOTHING",
+      "INSERT INTO test_wallet_entries(account,order_id,kind,cents,ref) SELECT customer,id,'payment',-(labour+reimbursement),? FROM orders WHERE id=? AND customer=? AND provider IS NOT NULL AND cancelled=0 AND model='online' AND labour+reimbursement>0 AND NOT EXISTS(SELECT 1 FROM confirmations WHERE order_id=orders.id) AND NOT EXISTS(SELECT 1 FROM test_card_payments WHERE order_id=orders.id) AND NOT EXISTS(SELECT 1 FROM order_disputes d WHERE d.order_id=orders.id AND d.status='open') ON CONFLICT(ref) DO NOTHING",
       ref, body.id, user.id,
     ).run();
     if (result.meta.changes) return json({}, 200);
