@@ -51,7 +51,13 @@ try{
    a.on("pageerror",e=>errors.push(String(e)));b.on("pageerror",e=>errors.push(String(e)));
    await a.goto(base+"/");
    await a.locator('[data-screen-link="helpers"]:visible').first().click();
-   const directory=a.locator(".directory-card").filter({hasText:"#102"});await directory.waitFor();
+   const directory=a.locator('.directory-card[data-helper-id="102"]');await directory.waitFor();
+   const person=directory.locator(".directory-person");assert.equal(await person.getAttribute("aria-expanded"),"false");
+   assert.equal(await directory.locator(".directory-person-details").isVisible(),false);
+   await person.click();assert.equal(await person.getAttribute("aria-expanded"),"true");
+   await directory.locator(".directory-person-details").waitFor();
+   await person.click();assert.equal(await directory.locator(".directory-person-details").isVisible(),false);
+   await person.click();
    const serviceIcon=directory.locator('.directory-service-icon[data-service-id="3"]');await serviceIcon.waitFor();
    assert.equal(await directory.locator(".directory-service-tip").isVisible(),false);
    await serviceIcon.click();await directory.locator(".directory-service-tip").waitFor();
@@ -64,8 +70,17 @@ try{
     assert.ok(layout.controls,JSON.stringify(layout));assert.ok(layout.scroll<=layout.viewport+1,JSON.stringify(layout));
    }
    await a.setViewportSize({width:390,height:844});
-   await directory.getByText("Посмотреть анкету",{exact:true}).click();
    await directory.getByText("Synthetic helper introduction for browser and API tests",{exact:true}).waitFor();
+   await directory.getByRole("button",{name:"Открыть полную анкету"}).click();
+   const full=a.locator("#directoryProfile .directory-card");await full.waitFor();assert.equal(new URL(a.url()).hash,"#helper-profile-102");
+   await full.getByText("Synthetic helper introduction for browser and API tests",{exact:true}).waitFor();
+   await a.reload();await full.waitFor();
+   await full.locator(".directory-order-service").selectOption("3:paid");
+   await full.getByRole("button",{name:"Создать заказ для исполнителя"}).click();
+   await a.locator("#orderDescription").waitFor();assert.equal(await a.locator("#orderCategory").inputValue(),"3");
+   assert.match(await a.locator("#repeatOrder p").innerText(),/Browser QA/);
+   await a.evaluate(()=>{location.hash="#helpers";});
+   await a.locator("#directoryName").waitFor();
    await a.locator("#directoryName").fill("no such helper");await a.locator(".directory-filters button").click();
    await a.getByText("Подходящих анкет нет.",{exact:true}).waitFor();
    await a.locator("#directoryName").blur();
