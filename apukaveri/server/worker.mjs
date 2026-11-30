@@ -756,7 +756,7 @@ export default {
         }
         return chat;
       }
-      const wallet = await testWallet(path, post, b, user, sql, json);
+      const wallet = await testWallet(path, post, b, user, sql, json, !!env.invitationPilot);
       if (wallet) return wallet;
       const financial = await finance(
         path,
