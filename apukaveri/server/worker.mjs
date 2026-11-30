@@ -734,7 +734,7 @@ export default {
           if(url.searchParams.get("photo")==="1"){if(!await sql("SELECT 1 FROM sqlite_master WHERE type='table' AND name='avatar_photos'").first())return json({});return json((await sql("SELECT jpeg FROM avatar_photos WHERE user=?",user.id).first())||{});}
           return json((await sql("SELECT pixels FROM avatars WHERE user=?",user.id).first())||{});
         }
-        // Idempotent initialization lets existing pilot deployments accept new photos even before the numbered migration is applied.
+        // Idempotent feature-local schema initialization preserves the existing pilot database and its migration history.
         if(b.pixels!==null&&!(typeof b.pixels==="string"&&/^[A-Za-z0-9+/]{12288}$/.test(b.pixels)))return json({},400);
         if(b.pixels!==null&&b.jpeg!==undefined&&!validAvatarJpeg(b.jpeg))return json({error:"invalid_photo"},400);
         if(!await sql("SELECT 1 FROM sqlite_master WHERE type='table' AND name='avatar_photos'").first())await sql("CREATE TABLE IF NOT EXISTS avatar_photos(user INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,jpeg TEXT NOT NULL CHECK(length(jpeg) BETWEEN 4 AND 614400))").run();
