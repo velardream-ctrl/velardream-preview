@@ -27,7 +27,8 @@ jobs:
           import {readdirSync,readFileSync} from 'node:fs';
           const db=new DatabaseSync(':memory:');db.exec('PRAGMA foreign_keys=ON');
           const names=readdirSync('server/migrations').filter(n=>n.endsWith('.sql')).sort();
-          if(names.length!==39)throw Error('Migration count');
+          console.log('Migrations ('+names.length+'): '+names.join(', '));
+          if(names.length<39||!names.includes('0099_avatar_photos.sql')||!names.includes('0100_chat_voice.sql'))throw Error('Missing required migrations');
           for(const n of names){db.exec('BEGIN');db.exec(readFileSync('server/migrations/'+n,'utf8'));db.exec('COMMIT');console.log('PASS '+n);}
           if(db.prepare('PRAGMA integrity_check').get().integrity_check!=='ok'||db.prepare('PRAGMA foreign_key_check').all().length)throw Error('Integrity failure');
           JS

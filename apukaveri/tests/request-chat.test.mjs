@@ -5,7 +5,7 @@ import worker,{password} from "../server/worker.mjs";
 
 test("required task, correct recipient, author-only revisions and promotion",async()=>{
  const db=database(),run=(q,...a)=>db.prepare(q).bind(...a).run(),one=(q,...a)=>db.prepare(q).bind(...a).first();
- const origin="https://pilot.example.invalid",pass="test-chat-password-000",aiCalls=[],env={MODE:"synthetic",DB:db,invitationPilot:true,TRANSLATION_FREE_CONFIRMED:"true",AI:{run:async(model,input)=>{aiCalls.push(input.messages[1].content);await new Promise(r=>setTimeout(r,15));return {response:"Перевод "+aiCalls.length};}}};
+ const origin="https://pilot.example.invalid",pass="test-chat-password-000",aiCalls=[],env={MODE:"synthetic",DB:db,invitationPilot:true,CHAT_VOICE_KEY:Buffer.alloc(32,19).toString("base64"),TRANSLATION_FREE_CONFIRMED:"true",AI:{run:async(model,input)=>{aiCalls.push(input.messages[1].content);await new Promise(r=>setTimeout(r,15));return {response:"Перевод "+aiCalls.length};}}};
  run("UPDATE translation_settings SET enabled=1 WHERE id=1");
  const call=(path,body,cookie)=>worker.fetch(new Request(origin+"/api/"+path,{method:body===undefined?"GET":"POST",headers:{...(body===undefined?{}:{"Content-Type":"application/json",Origin:origin}),...(cookie?{Cookie:cookie}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})}),env);
  const signIn=async id=>{const r=await call("login",{email:"demo-task"+id+"@example.invalid",password:pass});assert.equal(r.status,200,await r.clone().text());return r.headers.get("Set-Cookie").split(";")[0];};
@@ -91,6 +91,32 @@ test("required task, correct recipient, author-only revisions and promotion",asy
  full=await (await call(final,undefined,buyer)).json();const formal=full.messages.find(m=>m.body==="Formal dispute evidence");
  assert.equal(formal.editable,0);assert.equal((await call("chat/delete",{id,message:formal.id},buyer)).status,409);
  assert.ok(one("SELECT count(*) n FROM chat_text_revisions").n>=4);
+ // Voice transport, quota and expiry: use a synthetic container header for API boundary tests.
+ const payload=Buffer.concat([Buffer.from([0x1a,0x45,0xdf,0xa3]),Buffer.alloc(64)]).toString("base64"),voice={audio:payload,mime:"audio/webm",duration:20};
+ assert.equal((await call("chat/send",{id,voice:{...voice,duration:31}},helper)).status,400);
+ assert.equal((await call("chat/send",{id,voice},outsider)).status,404);
+ assert.equal((await call("chat/send",{id,voice},helper)).status,201);
+ const voiceThread=await (await call(final,undefined,buyer)).json(),voiceMessage=voiceThread.messages.find(m=>m.body.startsWith("[[ak-voice:"));
+ assert.ok(voiceMessage);assert.ok(!JSON.stringify(voiceThread).includes(payload));
+ const voicePath="chat/voice?id="+id+"&message="+voiceMessage.id;
+ assert.equal((await call(voicePath,undefined,outsider)).status,404);
+ assert.deepEqual(await (await call(voicePath,undefined,buyer)).json(),voice);
+ const stored=one("SELECT audio FROM chat_voice WHERE order_id=?",id).audio;assert.ok(stored.startsWith("v1."));assert.ok(!stored.includes(payload));
+ const secret=env.CHAT_VOICE_KEY;delete env.CHAT_VOICE_KEY;
+ assert.equal((await call("chat/send",{id,voice},helper)).status,503);
+ assert.equal((await call(voicePath,undefined,buyer)).status,503);
+ env.CHAT_VOICE_KEY=Buffer.alloc(32,20).toString("base64");
+ assert.equal((await call(voicePath,undefined,buyer)).status,503);
+ env.CHAT_VOICE_KEY=secret;
+ assert.deepEqual(await (await call(voicePath,undefined,buyer)).json(),voice);
+ assert.equal((await call("chat/edit",{id,message:voiceMessage.id,text:"Replace voice"},helper)).status,409);
+ assert.equal((await call("chat/send",{id,text:voiceMessage.body},helper)).status,400);
+ for(let i=1;i<20;i++)assert.equal((await call("chat/send",{id,voice},helper)).status,201);
+ assert.equal((await call("chat/send",{id,voice},helper)).status,429);
+ run("UPDATE chat_voice SET expires=? WHERE order_id=?",Date.now()-1,id);
+ assert.equal((await call(voicePath,undefined,buyer)).status,410);
+ assert.equal(one("SELECT count(*) n FROM chat_voice WHERE order_id=?",id).n,0);
+
  // Real per-order metadata for an authorized participant.
  const chatList=await (await call("chat/list",undefined,buyer)).json();
  const chat=chatList.find(x=>x.id===id&&!x.preliminary);assert.equal(chat.avatar,thumbnail);assert.ok(chat.message_count>=3);assert.equal(chat.dispute_status,"open");
@@ -120,5 +146,18 @@ test("required task, correct recipient, author-only revisions and promotion",asy
  assert.equal((await call("confirm",{...completion,id:905},buyer)).status,409);
  assert.equal(one("SELECT status FROM test_card_payments WHERE order_id=905").status,"reserved");
  assert.equal(one("SELECT stars FROM ratings WHERE order_id=905"),undefined);
+ // A voice note sent before booking stays accessible to the same participants after promotion.
+ const openPair={id:openId,helper:102};
+ assert.equal((await call("chat/pre/send",{...openPair,voice},buyer)).status,201);
+ const preVoiceThread=await (await call("chat/pre/thread?id="+openId+"&helper=102",undefined,helper)).json(),preVoice=preVoiceThread.messages.find(m=>m.body.startsWith("[[ak-voice:"));
+ assert.ok(preVoice);
+ const preVoicePath="chat/pre/voice?id="+openId+"&helper=102&message="+preVoice.id;
+ assert.equal((await call(preVoicePath,undefined,outsider)).status,404);
+ assert.deepEqual(await (await call(preVoicePath,undefined,helper)).json(),voice);
+ const offered=one("SELECT revision FROM orders WHERE id=?",openId);
+ const booked=await call("claim",{id:openId,revision:offered.revision},helper);assert.equal(booked.status,200,await booked.clone().text());
+ const bookedVoice=(await (await call("chat/thread?id="+openId,undefined,buyer)).json()).messages.find(m=>m.body===preVoice.body);
+ assert.ok(bookedVoice);assert.deepEqual(await (await call("chat/voice?id="+openId+"&message="+bookedVoice.id,undefined,helper)).json(),voice);
+
 
 });

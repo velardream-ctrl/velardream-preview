@@ -1,3 +1,4 @@
+import {purgeVoice} from "./chat-voice.mjs";
 export { LiveUpdates } from "./live-updates.mjs";
 import { pushWorker, adminPushWorker } from "./pilot-push.mjs";
 import worker from "./worker.mjs";
@@ -5,6 +6,7 @@ import { adminIconResponse } from "./admin-icons.mjs";
 import { pilotIdentity } from "./access.mjs";
 
 export default {
+  async scheduled(_event,env){if(env.MODE==="invitation-pilot"&&env.DB)await purgeVoice((q,...args)=>env.DB.prepare(q).bind(...args),Date.now(),1000);},
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
@@ -33,6 +35,7 @@ export default {
       openLive:live?()=>live.fetch("https://live.internal/connect",{headers:{Upgrade:"websocket"}}):null,
       MODE: "synthetic",
       DB: env.DB,
+      CHAT_VOICE_KEY: env.CHAT_VOICE_KEY,
       AI: env.AI,
       TRANSLATION_FREE_CONFIRMED: env.TRANSLATION_FREE_CONFIRMED,
       supportMail: invitationPilot&&env.RESEND_API_KEY&&env.SUPPORT_EMAIL_FROM&&env.SUPPORT_EMAIL_TO&&env.SUPPORT_EMAIL_FREE_CONFIRMED==="true"?async(ticket,origin)=>{
@@ -64,7 +67,7 @@ export default {
       const response=await worker.fetch(request, serverEnv);
       // All subscribers receive only a generic wake-up signal. Each subsequent API read
       // is authenticated and scoped to its own user. Do not forward content or IDs.
-      const quiet=new Set(["/api/login","/api/register","/api/pilot/register","/api/admin/invitations","/api/translation","/api/admin/translation/text","/api/admin/translation","/api/jessica","/api/admin/jessica","/api/push/subscribe","/api/search","/api/pilot-role","/api/logout","/api/admin/login","/api/admin/staff-login","/api/admin/logout","/api/admin/push/subscribe"]);
+      const quiet=new Set(["/api/chat/support-voice","/api/login","/api/register","/api/pilot/register","/api/admin/invitations","/api/translation","/api/admin/translation/text","/api/admin/translation","/api/jessica","/api/admin/jessica","/api/push/subscribe","/api/search","/api/pilot-role","/api/logout","/api/admin/login","/api/admin/staff-login","/api/admin/logout","/api/admin/push/subscribe"]);
       if(live&&ctx&&request.method==="POST"&&response.ok&&!quiet.has(url.pathname)){
         ctx.waitUntil(live.fetch("https://live.internal/signal",{method:"POST"}).catch(error=>console.warn("Live signal failed",String(error))));
       }

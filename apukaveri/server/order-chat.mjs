@@ -1,3 +1,4 @@
+import {sendVoice,readVoice,reservedVoiceText} from "./chat-voice.mjs";
 import {preliminaryChat} from "./pre-order-chat.mjs";
 import { notifyUser } from "./pilot-push.mjs";
 
@@ -13,6 +14,14 @@ export async function orderChat({path,post,b,user,sql,json,now,env,url,covers}) 
     const rows=[...results,...(pre||[])].sort((a,b)=>(b.last_at||0)-(a.last_at||0)||a.start-b.start);
     // Look up thumbnails and helper ratings only for already-authorized chat participants.
     const peerOf=r=>r.customer===user.id?(r.helper??r.provider):r.customer;
+    if(url.searchParams.has("photo")){
+      const id=Number(url.searchParams.get("photo"));
+      if(!Number.isSafeInteger(id)||id<=0||!rows.some(r=>peerOf(r)===id))return json({},404);
+      const active=await sql("SELECT 1 FROM accounts WHERE id=? AND account_state='active'",id).first();
+      if(!active)return json({},404);
+      if(!await sql("SELECT 1 FROM sqlite_master WHERE type='table' AND name='avatar_photos'").first())return json({});
+      return json((await sql("SELECT jpeg FROM avatar_photos WHERE user=?",id).first())||{});
+    }
     const peers=[...new Set(rows.map(peerOf).filter(id=>Number.isSafeInteger(id)&&id>0&&id!==user.id))],profiles=new Map();
     for(let i=0;i<peers.length;i+=40){const ids=peers.slice(i,i+40),marks=ids.map(()=>"?").join(",");const {results:people}=await sql("SELECT p.user,a.pixels avatar,(SELECT AVG(r.stars) FROM ratings r JOIN orders o ON o.id=r.order_id WHERE o.provider=p.user) rating,(SELECT COUNT(*) FROM ratings r JOIN orders o ON o.id=r.order_id WHERE o.provider=p.user) rating_count FROM profiles p LEFT JOIN avatars a ON a.user=p.user WHERE p.user IN ("+marks+")",...ids).all();for(const p of people)profiles.set(p.user,p);}
     return json(rows.map(r=>{const p=profiles.get(peerOf(r));return {...r,avatar:p?.avatar||null,rating:r.customer===user.id?p?.rating??null:null,rating_count:r.customer===user.id?p?.rating_count??0:0};}));
@@ -27,13 +36,14 @@ export async function orderChat({path,post,b,user,sql,json,now,env,url,covers}) 
     const r=await sql("INSERT INTO events(actor,order_id,kind) SELECT ?,?,'chat_support_resolved' WHERE ?=(SELECT MAX(seq) FROM events WHERE order_id=? AND kind IN ('chat_support_requested','disputed','dispute_opened','dispute_escalated')) AND NOT EXISTS(SELECT 1 FROM events WHERE order_id=? AND kind='chat_support_resolved' AND seq>?) AND NOT EXISTS(SELECT 1 FROM order_disputes WHERE order_id=? AND status='open')",user.id,b.id,b.seq,b.id,b.id,b.seq,b.id).run();
     return json({},r.meta.changes?200:409);
   }
-  if(path==="/api/chat/support-read"&&post){
+  if(["/api/chat/support-read","/api/chat/support-voice"].includes(path)&&post){
     if(!user.owner)return json({},403);
     if(!Number.isSafeInteger(b.id))return json({},400);
     const permitted=await sql("SELECT 1 FROM events WHERE order_id=? AND kind IN ('chat_support_requested','disputed','dispute_opened','dispute_escalated') LIMIT 1",b.id).first();
     const privateCase=await sql("SELECT 1 FROM order_disputes WHERE order_id=? AND escalated=0",b.id).first();
     if(privateCase)return json({},403);
     if(!permitted)return json({},403);
+    if(path==="/api/chat/support-voice"){if(!Number.isSafeInteger(b.message)||b.message<=0)return json({},400);return readVoice({sql,json,now,secret:env.CHAT_VOICE_KEY,id:b.id,row:await sql("SELECT sender,body,deleted FROM visible_order_messages WHERE order_id=? AND id=?",b.id,b.message).first()});}
     await sql("INSERT INTO events(actor,order_id,kind) VALUES(?,?,'chat_support_viewed')",user.id,b.id).run();
     const before=b.before??Number.MAX_SAFE_INTEGER;
     if(!Number.isSafeInteger(before)||before<=0)return json({},400);
@@ -51,6 +61,7 @@ export async function orderChat({path,post,b,user,sql,json,now,env,url,covers}) 
   const open=await sql("SELECT 1 FROM orders o WHERE o.id=? AND o.cancelled=0 AND o.start>? AND NOT EXISTS(SELECT 1 FROM confirmations WHERE order_id=o.id) AND NOT EXISTS(SELECT 1 FROM ledger WHERE order_id=o.id) AND NOT EXISTS(SELECT 1 FROM test_card_payments WHERE order_id=o.id AND status='captured') AND NOT EXISTS(SELECT 1 FROM test_wallet_entries WHERE order_id=o.id AND kind IN ('earning','refund'))",id,now).first();
   const writable=await sql("SELECT 1 FROM orders o WHERE o.id=? AND o.cancelled=0 AND NOT EXISTS(SELECT 1 FROM events WHERE order_id=o.id AND kind='completion_confirmed')",id).first();
   await sql("UPDATE order_proposals SET status='expired',decided_at=? WHERE order_id=? AND status='pending' AND expires<=?",now,id,now).run();
+  if(path==="/api/chat/voice"&&!post){const mid=Number(url.searchParams.get("message"));if(!Number.isSafeInteger(mid)||mid<=0)return json({},400);return readVoice({sql,json,now,secret:env.CHAT_VOICE_KEY,id,row:await sql("SELECT sender,body,deleted FROM visible_order_messages WHERE order_id=? AND id=?",id,mid).first()});}
   if(path==="/api/chat/thread"&&!post){
     const before=Number(url.searchParams.get("before")||Number.MAX_SAFE_INTEGER);
     if(!Number.isSafeInteger(before)||before<=0)return json({},400);
@@ -78,14 +89,16 @@ export async function orderChat({path,post,b,user,sql,json,now,env,url,covers}) 
   }
   if(post&&["/api/chat/edit","/api/chat/delete"].includes(path)){
     const body=path.endsWith("/delete")?null:typeof b.text==="string"?b.text.trim():"";
-    if(!Number.isSafeInteger(b.message)||b.message<=0||body!==null&&(!body||body.length>2000))return json({},400);
-    const r=await sql("INSERT INTO chat_text_revisions(source,message_id,actor,body,created) SELECT CASE WHEN m.pre_message_id IS NULL THEN 'order' ELSE 'pre' END,COALESCE(m.pre_message_id,m.id),?,?,? FROM visible_order_messages m JOIN orders o ON o.id=m.order_id WHERE m.id=? AND m.order_id=? AND m.sender=? AND m.editable=1 AND m.deleted=0 AND m.revision_id IS ? AND o.customer<>o.provider AND o.deleted_at IS NULL",user.id,body,now,b.message,id,user.id,b.revision??null).run();
+    if(!Number.isSafeInteger(b.message)||b.message<=0||body!==null&&(!body||body.length>2000||reservedVoiceText(body)))return json({},400);
+    const r=await sql("INSERT INTO chat_text_revisions(source,message_id,actor,body,created) SELECT CASE WHEN m.pre_message_id IS NULL THEN 'order' ELSE 'pre' END,COALESCE(m.pre_message_id,m.id),?,?,? FROM visible_order_messages m JOIN orders o ON o.id=m.order_id WHERE m.id=? AND m.order_id=? AND m.sender=? AND m.editable=1 AND m.deleted=0 AND (? IS NULL OR instr(m.body,'[[ak-voice:')=0) AND m.revision_id IS ? AND o.customer<>o.provider AND o.deleted_at IS NULL",user.id,body,now,b.message,id,user.id,body,b.revision??null).run();
     if(r.meta.changes)tell(other);
     return json(r.meta.changes?{revision:r.meta.last_row_id}:{error:"order_locked"},r.meta.changes?200:409);
   }
   if(path==="/api/chat/send"&&post){
+    if(b.voice!==undefined){if(!env.invitationPilot)return json({},403);if(!writable&&!inDispute)return json({error:"order_locked"},409);
+      const result=await sendVoice({sql,db:env.DB,json,now,secret:env.CHAT_VOICE_KEY,id,user,voice:b.voice,message:(body,token)=>sql("INSERT INTO order_messages(order_id,sender,kind,body,created) SELECT id,?,'text',?,? FROM orders o WHERE id=? AND EXISTS(SELECT 1 FROM chat_voice WHERE token=?) AND ((cancelled=0 AND NOT EXISTS(SELECT 1 FROM events WHERE order_id=o.id AND kind='completion_confirmed')) OR EXISTS(SELECT 1 FROM order_disputes WHERE order_id=o.id AND status='open'))",user.id,body,now,id,token)});if(result.ok){tell(other);if(inDispute&&dispute.escalated===1)for(const a of (await sql("SELECT id FROM accounts WHERE owner=1").all()).results)tell(a.id);}return result;}
     const body=typeof b.text==="string"?b.text.trim():"";
-    if(!body||body.length>2000)return json({},400);
+    if(!body||body.length>2000||reservedVoiceText(body))return json({},400);
     const r=await sql("INSERT INTO order_messages(order_id,sender,kind,body,created) SELECT id,?,'text',?,? FROM orders o WHERE id=? AND ((cancelled=0 AND NOT EXISTS(SELECT 1 FROM events WHERE order_id=o.id AND kind='completion_confirmed')) OR EXISTS(SELECT 1 FROM order_disputes WHERE order_id=o.id AND status='open'))",user.id,body,now,id).run();
     if(r.meta.changes){tell(other);if(inDispute&&dispute.escalated===1)for(const a of (await sql("SELECT id FROM accounts WHERE owner=1").all()).results)tell(a.id);}
     return json({},r.meta.changes?201:409);

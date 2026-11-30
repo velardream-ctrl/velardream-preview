@@ -19,6 +19,24 @@ const json = (data, status = 200, headers = {}) =>
     status,
     headers: { "Cache-Control": "no-store", ...headers },
   });
+// Limit photo payload and dimensions; accept JPEG only, never active image formats.
+function validAvatarJpeg(value){
+ if(typeof value!=="string"||value.length<32||value.length>273068||value.length%4||!/^[A-Za-z0-9+/]+={0,2}$/.test(value))return false;
+ try{
+  const bytes=atob(value),n=bytes.length,b=i=>bytes.charCodeAt(i),u=i=>b(i)*256+b(i+1);
+  if(n>204800||u(0)!==0xffd8||u(n-2)!==0xffd9)return false;
+  let p=2,found=false;
+  while(p+3<n){
+   if(b(p++)!==255)return false;while(b(p)===255)p++;
+   const mark=b(p++);if(mark===0xda)return found;
+   const len=u(p);if(len<2||p+len>n)return false;
+   if(mark===0xe1||mark===0xed||mark===0xfe)return false; // no EXIF, IPTC or comment metadata
+   if([0xc0,0xc1,0xc2].includes(mark)){if(len<8||b(p+2)!==8)return false;const h=u(p+3),w=u(p+5);if(!w||!h||w>768||h>768)return false;found=true;}
+   p+=len;
+  }
+ }catch{}
+ return false;
+}
 // Pilot display names are pseudonyms, not verified identity or contact details.
 export function validDisplayName(value) {
   return typeof value==="string" && value===value.trim() && value.length>=2 && value.length<=40 &&
@@ -109,7 +127,7 @@ export default {
       )
         return json({}, 403);
       const raw = post ? await req.text() : "";
-      if (raw.length > 16384) return json({}, 413);
+      if (raw.length > (path==="/api/avatar"?290000:["/api/chat/send","/api/chat/pre/send"].includes(path)?250000:16384)) return json({}, 413);
       let b;
       try {
         b = raw ? JSON.parse(raw) : {};
@@ -712,26 +730,21 @@ export default {
         now,
       ).run();
       if (path === "/api/avatar") {
-        if (!post)
-          return json(
-            (await sql(
-              "SELECT pixels FROM avatars WHERE user=?",
-              user.id,
-            ).first()) || {},
-          );
-        if (b.pixels === null)
-          await sql("DELETE FROM avatars WHERE user=?", user.id).run();
-        else if (
-          typeof b.pixels === "string" &&
-          /^[A-Za-z0-9+/]{12288}$/.test(b.pixels)
-        )
-          await sql(
-            "INSERT OR REPLACE INTO avatars VALUES(?,?)",
-            user.id,
-            b.pixels,
-          ).run();
-        else return json({}, 400);
-        return json({ ok: true });
+        if (!post){
+          if(url.searchParams.get("photo")==="1"){if(!await sql("SELECT 1 FROM sqlite_master WHERE type='table' AND name='avatar_photos'").first())return json({});return json((await sql("SELECT jpeg FROM avatar_photos WHERE user=?",user.id).first())||{});}
+          return json((await sql("SELECT pixels FROM avatars WHERE user=?",user.id).first())||{});
+        }
+        // Idempotent feature-local schema initialization preserves the existing pilot database and its migration history.
+        if(b.pixels!==null&&!(typeof b.pixels==="string"&&/^[A-Za-z0-9+/]{12288}$/.test(b.pixels)))return json({},400);
+        if(b.pixels!==null&&b.jpeg!==undefined&&!validAvatarJpeg(b.jpeg))return json({error:"invalid_photo"},400);
+        if(!await sql("SELECT 1 FROM sqlite_master WHERE type='table' AND name='avatar_photos'").first())await sql("CREATE TABLE IF NOT EXISTS avatar_photos(user INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,jpeg TEXT NOT NULL CHECK(length(jpeg) BETWEEN 4 AND 614400))").run();
+        if(b.pixels===null){
+          await env.DB.batch([sql("DELETE FROM avatar_photos WHERE user=?",user.id),sql("DELETE FROM avatars WHERE user=?",user.id)]);
+        }else if(typeof b.pixels==="string"&&/^[A-Za-z0-9+/]{12288}$/.test(b.pixels)){
+          const ops=[sql("INSERT OR REPLACE INTO avatars(user,pixels) VALUES(?,?)",user.id,b.pixels),b.jpeg===undefined?sql("DELETE FROM avatar_photos WHERE user=?",user.id):sql("INSERT INTO avatar_photos(user,jpeg) VALUES(?,?) ON CONFLICT(user) DO UPDATE SET jpeg=excluded.jpeg",user.id,b.jpeg)];
+          await env.DB.batch(ops);
+        }else return json({},400);
+        return json({ok:true});
       }
       if (env.invitationPilot && user.pilot_role) {
         if (path === "/api/push/key" && !post) return json({key:(await signingKey(sql)).public_key});
@@ -935,6 +948,11 @@ export default {
         if(![category,id,offset].every(v=>Number.isSafeInteger(v)&&v>=0)||offset>100000)return json({},400);
         const rows=(await sql("WITH scores AS (SELECT o.provider,AVG(r.stars) rating,COUNT(*) rating_count FROM ratings r JOIN orders o ON o.id=r.order_id GROUP BY o.provider) SELECT p.user,p.alias,p.city,p.available,p.languages,p.helper_bio,p.helper_experience,p.helper_qualifications,p.helper_references,s.rating,COALESCE(s.rating_count,0) rating_count,EXISTS(SELECT 1 FROM favourites f WHERE f.customer=? AND f.helper=p.user) favourite,(SELECT json_group_array(json_object('id',c.id,'free',x.free_allowed,'paid',x.paid_allowed)) FROM json_each(COALESCE(p.service_categories,json_array(p.category))) j JOIN categories c ON c.id=j.value AND c.restricted=0 JOIN helper_category_access x ON x.category=c.id AND x.helper=p.user WHERE x.free_allowed=1 OR x.paid_allowed=1) services FROM profiles p JOIN accounts a ON a.id=p.user LEFT JOIN scores s ON s.provider=p.user WHERE a.pilot_role='helper' AND a.owner=0 AND a.verified=1 AND a.account_state='active' AND NOT EXISTS(SELECT 1 FROM same_person_accounts l JOIN accounts other ON other.id=l.related_id WHERE l.account_id=a.id AND other.account_state<>'active') AND p.user<>? AND NOT EXISTS(SELECT 1 FROM same_person_accounts l WHERE l.account_id=? AND l.related_id=p.user) AND length(trim(p.helper_bio))>=30 AND length(trim(p.helper_experience))>=10 AND (?=0 OR p.user=?) ORDER BY p.available DESC,s.rating DESC,s.rating_count DESC,p.user",user.id,user.id,user.id,id,id).all()).results;
         const filtered=rows.map(r=>({...r,services:JSON.parse(r.services||"[]")})).filter(r=>r.services.length&&(!query||r.alias.toLocaleLowerCase().includes(query))&&(!city||r.city.toLocaleLowerCase().includes(city))&&(!category||r.services.some(c=>c.id===category))&&(!fav||r.favourite));
+        if(url.searchParams.get("photo")==="1"){
+          if(!id||!filtered.some(h=>h.user===id))return json({},404);
+          if(!await sql("SELECT 1 FROM sqlite_master WHERE type='table' AND name='avatar_photos'").first())return json({});
+          return json((await sql("SELECT jpeg FROM avatar_photos WHERE user=?",id).first())||{});
+        }
         const sort=url.searchParams.get("sort")||"recommended";
         if(!["recommended","rating","reviews","name","available"].includes(sort))return json({},400);
         const ratingOrder=(a,b)=>(b.rating_count?Number(b.rating):-1)-(a.rating_count?Number(a.rating):-1)||b.rating_count-a.rating_count||a.user-b.user;

@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { database } from "../server/local.mjs";
 import worker,{password} from "../server/worker.mjs";
 import {adminIconResponse} from "../server/admin-icons.mjs";
-const db=database(),secret="qa-owner-secret-not-a-real-password-1234",pass="qa-staff-password-1234",env={MODE:"synthetic",DB:db,invitationPilot:true,PILOT_ADMIN_PASSWORD:secret,TRANSLATION_FREE_CONFIRMED:"true",AI:{run:async(model,input)=>({response:input.messages[1].content==="Corrected test message"?"Исправленное тестовое сообщение":input.messages[1].content})}};
+const db=database(),secret="qa-owner-secret-not-a-real-password-1234",pass="qa-staff-password-1234",env={MODE:"synthetic",DB:db,invitationPilot:true,CHAT_VOICE_KEY:Buffer.alloc(32,19).toString("base64"),PILOT_ADMIN_PASSWORD:secret,TRANSLATION_FREE_CONFIRMED:"true",AI:{run:async(model,input)=>({response:input.messages[1].content==="Corrected test message"?"Исправленное тестовое сообщение":input.messages[1].content})}};
 const run=(q,...a)=>db.prepare(q).bind(...a).run();
 run("UPDATE translation_settings SET enabled=1 WHERE id=1");
 run("INSERT INTO accounts(id,email,password,verified,pilot_role) VALUES(101,'demo-browserqa@example.invalid',?,1,'customer')",await password(pass,"qa-browser"));
@@ -15,6 +15,8 @@ run("UPDATE profiles SET city='Kitee',category=3 WHERE user=101");
 run("INSERT INTO accounts(id,email,password,verified,pilot_role) VALUES(102,'demo-browserhelper@example.invalid',?,1,'helper')",await password(pass,"qa-helper"));
 run("INSERT INTO profiles(user,alias,available,city,category,schedule,helper_bio,helper_experience) VALUES(102,'Browser QA',1,'Kitee',3,?,'Synthetic helper introduction for browser and API tests','Synthetic test experience')",schedule);
 run("INSERT INTO helper_business(helper,business_id,business_name,status) VALUES(102,'0000000-0','Synthetic QA','test_approved')");
+const photo=Buffer.alloc(48*48*4,255).toString("base64");
+for(const id of [101,102])run("INSERT INTO avatars(user,pixels) VALUES(?,?)",id,photo);
 const root=new URL("../server-build/",import.meta.url);
 let base;
 const server=createServer(async(req,res)=>{
@@ -50,10 +52,22 @@ try{
    const a=await buyer.newPage(),b=await helper.newPage(),errors=[];
    a.on("pageerror",e=>errors.push(String(e)));b.on("pageerror",e=>errors.push(String(e)));
    await a.goto(base+"/");
+   const compressed=await a.evaluate(async()=>{const {uploadAvatarPhoto}=await import("/profile-tools.mjs");const c=document.createElement("canvas");c.width=1600;c.height=1000;const ctx=c.getContext("2d");ctx.fillStyle="#28784f";ctx.fillRect(0,0,c.width,c.height);ctx.fillStyle="#eac15d";ctx.fillRect(120,100,900,450);const blob=await new Promise(r=>c.toBlob(r,"image/png"));return uploadAvatarPhoto(new File([blob],"large.png",{type:"image/png"}));});
+   assert.equal(compressed.pixels.length,12288);assert.ok(Buffer.from(compressed.jpeg,"base64").length<=204800);
+   for(const context of [buyer,helper]){const r=await context.request.post(base+"/api/avatar",{headers:{Origin:base},data:compressed});assert.equal(r.status(),200,await r.text());}
+   const fullPhoto=await helper.request.get(base+"/api/avatar?photo=1");assert.equal((await fullPhoto.json()).jpeg,compressed.jpeg);
+   const previewData=await buyer.request.get(base+"/api/helpers/directory?id=102&photo=1");assert.equal((await previewData.json()).jpeg,compressed.jpeg);
+   assert.equal((await helper.request.get(base+"/api/chat/list?photo=103")).status(),404);
    await a.locator('[data-screen-link="helpers"]:visible').first().click();
    const directory=a.locator('.directory-card[data-helper-id="102"]');await directory.waitFor();
    const person=directory.locator(".directory-person");assert.equal(await person.getAttribute("aria-expanded"),"false");
    assert.equal(await directory.locator(".directory-person-details").isVisible(),false);
+   await person.locator(".avatar-preview-trigger").click();
+   await a.locator(".avatar-viewer[open]").waitFor();
+   const enlarged=a.locator(".avatar-viewer img");await enlarged.waitFor();assert.deepEqual(await enlarged.evaluate(img=>[img.naturalWidth,img.naturalHeight]),[768,480]);
+   assert.equal(await directory.locator(".directory-person-details").isVisible(),false);
+   await a.locator(".avatar-viewer-close").click();
+   await a.locator(".avatar-viewer").waitFor({state:"detached"});
    await person.click();assert.equal(await person.getAttribute("aria-expanded"),"true");
    await directory.locator(".directory-person-details").waitFor();
    await person.click();assert.equal(await directory.locator(".directory-person-details").isVisible(),false);
@@ -75,6 +89,7 @@ try{
    const full=a.locator("#directoryProfile .directory-card");await full.waitFor();assert.equal(new URL(a.url()).hash,"#helper-profile-102");
    await full.getByText("Synthetic helper introduction for browser and API tests",{exact:true}).waitFor();
    await a.reload();await full.waitFor();
+   await full.locator(".avatar-preview-trigger").click();await a.locator(".avatar-viewer[open]").waitFor();await a.keyboard.press("Escape");await a.locator(".avatar-viewer").waitFor({state:"detached"});
    await full.locator(".directory-order-service").selectOption("3:paid");
    await full.getByRole("button",{name:"Создать заказ для исполнителя"}).click();
    await a.locator("#orderDescription").waitFor();assert.equal(await a.locator("#orderCategory").inputValue(),"3");
@@ -103,13 +118,14 @@ try{
    const card=b.locator(".order-card").filter({hasText:description}).filter({has:b.locator('[data-chat-order="'+id+'"]')});await card.waitFor();
    await card.locator('[data-chat-order="'+id+'"]').click();
    await b.locator(".chat-person").filter({hasText:"Заказчик"}).waitFor();
+   await b.locator(".chat-thread-avatar").click();await b.locator(".avatar-viewer[open] img").waitFor();await b.locator(".avatar-viewer-close").click();
    assert.match(await b.locator(".chat-person").innerText(),/#101/);
    assert.match(await b.locator(".chat-recipient").innerText(),/#102.*#101/);
    assert.equal(await b.locator(".task-description-card:visible").last().innerText().then(x=>x.includes(description)),true);
    assert.equal(await b.locator(".chat-compose textarea").getAttribute("maxlength"),"1000");
    await b.locator(".chat-usage-rule").getByText("Чат предназначен",{exact:false}).waitFor();
    await b.locator(".chat-compose textarea").fill("Mistaken test message");
-   await b.locator(".chat-compose button").click();
+   await b.locator(".chat-compose > button").first().click();
    const bubble=b.locator(".chat-bubble.own").filter({hasText:"Mistaken test message"});await bubble.waitFor();
    assert.equal(await bubble.getByRole("button",{name:"Редактировать",exact:true}).isVisible(),false);
    await bubble.locator("summary").click();
@@ -132,6 +148,56 @@ try{
    await revised.getByRole("button",{name:"Удалить",exact:true}).click();
    await b.locator(".chat-bubble.message-deleted").filter({hasText:"Сообщение удалено"}).waitFor();
    assert.equal(await b.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+   // Record from a synthetic audio stream (not a real microphone) in Chromium.
+   if(kind==="Chromium"){
+    await b.evaluate(()=>{Object.defineProperty(navigator.mediaDevices,"getUserMedia",{configurable:true,value:async()=>{const ctx=new AudioContext(),osc=ctx.createOscillator(),gain=ctx.createGain(),dest=ctx.createMediaStreamDestination();gain.gain.value=.05;osc.connect(gain);gain.connect(dest);osc.start();await ctx.resume();const track=dest.stream.getAudioTracks()[0],stop=track.stop.bind(track);track.stop=()=>{stop();osc.stop();ctx.close();};return dest.stream;}});});
+    const mic=b.locator(".chat-voice-mic");await mic.click();await b.getByRole("button",{name:"Остановить",exact:true}).waitFor();await b.waitForTimeout(1100);await mic.click();
+    await b.locator(".chat-voice-record audio").waitFor();
+    const sentVoice=b.waitForResponse(r=>r.request().method()==="POST"&&new URL(r.url()).pathname==="/api/chat/pre/send");
+    await b.getByRole("button",{name:"Отправить голосовое",exact:true}).click();
+    const sentVoiceResponse=await sentVoice;assert.equal(sentVoiceResponse.status(),201,await sentVoiceResponse.text());
+    const voice=b.locator(".chat-bubble.own .chat-voice-play");await voice.waitFor();
+    await voice.click();await b.locator(".chat-bubble.own audio").waitFor();await b.locator(".chat-bubble.own audio").evaluate(x=>x.pause());
+   }
+   // Exercise real chat navigation plus a synthetic long service title in the list only.
+   await b.route("**/api/chat/list",async route=>{
+    const response=await route.fetch();const data=await response.json();const original=data.find(x=>x.id===id);
+    if(original)data.push({...original,id:9000000+id,category:14});
+    await route.fulfill({response,json:data});
+   });
+   await b.locator(".chat-back").first().click();
+   const shortChat=b.locator('.chat-list-item[data-chat-order-id="'+id+'"]');
+   const longChat=b.locator('.chat-list-item[data-chat-order-id="'+(9000000+id)+'"]');
+   await shortChat.waitFor();await longChat.waitFor();
+   await shortChat.locator(".avatar-preview-trigger").click();await b.locator(".avatar-viewer[open]").waitFor();assert.equal(await b.locator(".chat-thread").count(),0);await b.locator(".avatar-viewer-close").click();
+   assert.match(await longChat.locator(".chat-list-service-name").innerText(),/Сборка мебели\s+и мелкий ремонт/);
+   assert.equal(await b.locator(".chat-list-order-number").count(),0);
+   for(const width of [320,375,390,430]){
+    await b.setViewportSize({width,height:844});
+    const layout=await longChat.evaluate(card=>{
+     const r=sel=>card.querySelector(sel).getBoundingClientRect(),box=card.getBoundingClientRect(),name=r(".chat-list-name"),avatar=r(".chat-list-avatar"),icon=r(".chat-list-service-icon"),service=r(".chat-list-service-name");
+     return {nameAbove:name.bottom<=avatar.top+1,iconBeside:icon.right<=service.left+1&&Math.abs(icon.top-service.top)<4,inside:service.right<=box.right+1&&box.right<=innerWidth+1,scroll:document.documentElement.scrollWidth<=innerWidth+1};
+    });assert.ok(Object.values(layout).every(Boolean),JSON.stringify({width,...layout}));
+   }
+   await b.setViewportSize({width:390,height:844});
+   await shortChat.click();await b.locator(".chat-person").waitFor();
+   assert.match(await b.locator(".chat-person").innerText(),/#101/);
+   // Bottom navigation must return to the complete inbox without losing a composed draft.
+   const draft="Unsent message retained by bottom chat navigation";
+   await b.locator(".chat-compose textarea").fill(draft);
+   const bottomChat=b.locator('#bottomNav button[data-nav="chat"]');
+   await bottomChat.click();await shortChat.waitFor();
+   assert.equal(await b.locator(".chat-thread").count(),0);
+   await b.locator('[data-chat-filter="unread"]').click();
+   await b.locator(".chat-list-search").fill("no matching chat");
+   await bottomChat.click();await shortChat.waitFor();
+   assert.equal(await b.locator('[data-chat-filter="all"]').getAttribute("aria-pressed"),"true");
+   assert.equal(await b.locator(".chat-list-search").inputValue(),"");
+   await shortChat.click();await b.locator(".chat-compose textarea").waitFor();
+   assert.equal(await b.locator(".chat-compose textarea").inputValue(),draft);
+   await b.locator(".chat-compose textarea").fill("");
+   await b.locator(".chat-back").first().click();await shortChat.waitFor();
+   await b.unroute("**/api/chat/list");
    assert.deepEqual(errors,[]);
    await buyer.close();await helper.close();
    console.log("PASS "+kind+": task field, mandatory validation, recipient identity, message edit and deletion");

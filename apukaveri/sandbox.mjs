@@ -7,7 +7,7 @@ import { termsVersion, privacyVersion, registrationCopy } from "./registration-t
 import { showLanguageChoices, readLanguageChoices } from "./profile-languages.mjs";
 import { setLocationSelects } from "./location-select.mjs";
 import { resolveHelsinki, helsinkiDate } from "./helsinki.mjs";
-import { uploadThumbnail, displayThumbnail } from "./profile-tools.mjs";
+import { uploadAvatarPhoto, displayThumbnail, hasAvatar, avatarPreviewButton } from "./profile-tools.mjs";
 const words = [
   [
     "Apua lähellä, kun sitä tarvitset.",
@@ -711,9 +711,20 @@ const panelCopy={
 function volunteerCard(){
  const w=panelCopy[locale];return '<section class="volunteer-card">'+volunteerIcon+'<div><h2>'+w.volunteer+'</h2><p>'+w.volunteerDesc+'</p><button type="button" data-volunteer-go>'+w[me.pilot_role==="helper"?"choose":"request"]+'</button></div></section>';
 }
+const helperStepIds=["helperCv","serviceFieldset","businessForm","helperReview"];
+let selectedHelperStep="helperCv",helperStepAccount=null;
+function selectHelperStep(id,{scroll=false}={}){
+ if(!helperStepIds.includes(id)||me?.pilot_role!=="helper")return;
+ const nav=el("helperSettings")?.querySelector(".helper-steps");if(!nav)return;
+ const heading=el("helperSettings").querySelector("h2"),top=heading?.getBoundingClientRect().top??0;
+ selectedHelperStep=id;
+ for(const key of helperStepIds){const panel=el(key);if(panel)panel.hidden=key!==id;}
+ for(const b of nav.querySelectorAll("[data-helper-step]")){if(b.dataset.helperStep===id)b.setAttribute("aria-current","step");else b.removeAttribute("aria-current");}
+ if(scroll&&heading&&(top<0||nav.getBoundingClientRect().bottom>innerHeight-100))heading.scrollIntoView({block:"start"});
+}
 function helperSteps(){
- const w=panelCopy[locale],ids=["helperCv","serviceFieldset","businessForm","helperReview"];
- return '<nav class="helper-steps" aria-label="'+cvCopy[locale].title+'">'+w.steps.map((label,i)=>'<button type="button" data-helper-step="'+ids[i]+'" aria-current="'+(i===0?"step":"false")+'"><span>'+(i+1)+'</span><small>'+label+'</small></button>').join("")+'</nav>';
+ const w=panelCopy[locale],ids=helperStepIds;
+ return '<nav class="helper-steps" aria-label="'+cvCopy[locale].title+'">'+w.steps.map((label,i)=>'<button type="button" data-helper-step="'+ids[i]+'" aria-controls="'+ids[i]+'" '+(ids[i]===selectedHelperStep?'aria-current="step"':"")+'><span>'+(i+1)+'</span><small>'+label+'</small></button>').join("")+'</nav>';
 }
 function showServiceChoices(){
   const holder=el("serviceChoices");
@@ -852,6 +863,7 @@ function navigateScreen(key,{historyMode="push",resetScroll=true}={}){
   key=allowedScreen(key,me.pilot_role);
   const changed=activeScreen!==key;
   activeScreen=key;
+  el("walletPanel")?.classList.toggle("wallet-static-for-helper-profile",key==="profile"&&me.pilot_role==="helper");
   el("walletPanel")?.classList.toggle("wallet-hidden-for-support",key==="support"||key==="helpers"||key==="helper-profile");
   for(const section of document.querySelectorAll("[data-app-screen]"))section.hidden=section.dataset.appScreen!==key;
   selectNav(key);
@@ -1102,10 +1114,10 @@ function directoryRating(h){
 function buildDirectoryCard(h,selected=null,requested=false,full=false){
  const w=directoryWords[locale],n=(tag,text)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;return e;};
    const card=n("section");card.className="directory-card";card.dataset.helperId=String(h.user);
-   const head=n(full?"div":"button");head.className="directory-person";if(!full){head.type="button";head.setAttribute("aria-expanded",String(!!requested));}
-   const avatar=n("span");avatar.className="directory-avatar";if(h.avatar&&/^[A-Za-z0-9+/]{12288}$/.test(h.avatar)){const canvas=n("canvas");canvas.width=canvas.height=48;displayThumbnail(canvas,h.avatar);avatar.append(canvas);}else{avatar.innerHTML=uiIcon("person");}
+   const head=n("div");head.className="directory-person";let open=null;if(!full){head.setAttribute("aria-expanded",String(!!requested));open=n("button");open.type="button";open.className="directory-person-open";open.setAttribute("aria-label",h.alias+" · "+w.view);open.setAttribute("aria-expanded",String(!!requested));}
+   const avatar=n(hasAvatar(h.avatar)?"button":"span");avatar.className="directory-avatar";if(hasAvatar(h.avatar)){avatarPreviewButton(avatar,()=>h.avatar,()=>h.alias,()=>locale,()=>api('helpers/directory?id='+h.user+'&photo=1'));const canvas=n("canvas");canvas.width=canvas.height=48;displayThumbnail(canvas,h.avatar);avatar.append(canvas);}else{avatar.innerHTML=uiIcon("person");}
    const identity=n("span"),title=n("strong",h.alias),city=n("small",h.city);identity.className="directory-identity";city.className="directory-city";identity.append(title,city,directoryRating(h));
-   head.append(avatar,identity);if(!full){const arrow=n("span","›");arrow.className="directory-chevron";arrow.setAttribute("aria-hidden","true");head.append(arrow);}
+   head.append(avatar,identity);if(!full){const arrow=n("span","›");arrow.className="directory-chevron";arrow.setAttribute("aria-hidden","true");head.append(arrow,open);}
    const status=n("p",h.available?w.available:w.unavailable);status.className="directory-availability";
    const services=directoryServiceIcons(h.services);
    const cv=publicCv(h);cv.open=true;
@@ -1120,7 +1132,7 @@ function buildDirectoryCard(h,selected=null,requested=false,full=false){
    const detail=n("div");detail.className="directory-person-details";detail.hidden=!full&&!requested;
    const cw=directoryCompactWords[locale],label=n("label",cw.service);label.className="directory-order-picker";label.append(pick);pick.disabled=!h.available;actions.append(favourite,create,offer);
    detail.append(status,services,cv,label,actions,choices);
-   if(!full){const view=n("button",cw.full);view.type="button";view.className="directory-full-profile";view.onclick=()=>{directoryProfileId=h.user;navigateScreen("helper-profile");};detail.append(view);head.onclick=()=>{detail.hidden=!detail.hidden;head.setAttribute("aria-expanded",String(!detail.hidden));};}
+   if(!full){const view=n("button",cw.full);view.type="button";view.className="directory-full-profile";view.onclick=()=>{directoryProfileId=h.user;navigateScreen("helper-profile");};detail.append(view);open.onclick=()=>{detail.hidden=!detail.hidden;head.setAttribute("aria-expanded",String(!detail.hidden));open.setAttribute("aria-expanded",String(!detail.hidden));};}
    card.append(head,detail);return card;
 }
 async function loadDirectoryProfile(){
@@ -1233,6 +1245,8 @@ function entryMarkup(){
  return '<button type="button" class="entry-back" data-entry-role="back">‹ '+c.back+'</button><article class="entry-login '+entryRole+'"><div class="entry-login-heading">'+uiIcon(entryRole==="customer"?"taskList":"helpingHand")+'<h1>'+c[entryRole+"Login"]+'</h1></div><p>'+c.invite+'</p>'+'<label>'+inviteWords[locale].entry+'<input id="email" type="text" required autocomplete="username" autocapitalize="none" spellcheck="false"></label>'+field(4,'<input id="pwd" type="password" required autocomplete="current-password">')+'<label class="entry-remember"><input id="remember" type="checkbox" checked><span>'+t(5)+'</span></label><button type="button" data-action="7" class="entry-submit">'+t(7)+'</button></article>'+legal;
 }
 function render() {
+  const stepAccount=me?.pilot_role==="helper"?me.id:null;
+  if(stepAccount!==helperStepAccount){selectedHelperStep="helperCv";helperStepAccount=stepAccount;}
   if(!me)configureTranslation();
   resetNotificationState(me?.id??null);
   repeatTarget = null;directoryTarget=null;
@@ -1279,7 +1293,7 @@ function render() {
       "</div></article>";
   else
     html += '<article id="providerProfile"><h2>'+personalCopy[locale].title+
-      '</h2><div class="helper-card-header"><canvas width="48" height="48" id="avatar" aria-label="'+personalCopy[locale].photo+'"></canvas><div><strong id="cardAlias"></strong><p id="cardDetails"></p><span id="cardRole" class="current-role"></span></div></div>'+
+      '</h2><div class="helper-card-header"><button type="button" id="ownAvatarPreview" class="own-avatar-preview"><canvas width="48" height="48" id="avatar"></canvas></button><div><strong id="cardAlias"></strong><p id="cardDetails"></p><span id="cardRole" class="current-role"></span></div></div>'+
       '<button type="button" id="editPersonal" class="profile-edit-button" aria-expanded="false" aria-controls="personalFields">✎ '+personalCopy[locale].edit+'</button>'+
       '<div id="personalFields" hidden><p class="profile-test-hint">'+personalCopy[locale].hint+'</p>'+
       '<label>'+personalCopy[locale].name+'<input id="profileAlias" required minlength="2" maxlength="40" autocomplete="off"></label>'+
@@ -1368,12 +1382,13 @@ function render() {
     el("date").onchange = showIntervals;
     showIntervals();
     displayThumbnail(el("avatar"), pixels);
+    const syncAvatarPreview=avatarPreviewButton(el("ownAvatarPreview"),()=>pixels,()=>me?.alias||"",()=>locale,()=>api("avatar?photo=1"));
     el("photo").onchange = async (e) => {
       try {
-        const value = await uploadThumbnail(e.target.files[0]);
-        await api("avatar", { pixels: value });
-        pixels = value;
-        displayThumbnail(el("avatar"), pixels);
+        const value = await uploadAvatarPhoto(e.target.files[0]);
+        await api("avatar", value);
+        pixels = value.pixels;
+        displayThumbnail(el("avatar"), pixels);syncAvatarPreview();
         noticeToast(personalCopy[locale].saved,{dest:"profile"});
       } catch (err) {
         noticeToast(err.message,{error:true});
@@ -1404,6 +1419,7 @@ function render() {
     el("orderMunicipalityLabel").textContent = orderMunicipality;
     el("available").checked = !!me.available;
     organizeScreens();
+    if(me.pilot_role==="helper")selectHelperStep(selectedHelperStep);
     formBaselines={};for(const key of ["order","personal","services","cv","business"])markFormSaved(key);
     chatUI.refresh();
   }
@@ -1876,10 +1892,14 @@ el("app").onclick = async (e) => {
   const modeButton=e.target.closest("button[data-help-mode]");if(modeButton){setOrderHelpMode(modeButton.dataset.helpMode);if(directoryTarget)paintDirectoryTarget();else{repeatTarget=null;el("repeatOrder").hidden=true;}return;}
   const viewButton=e.target.closest("button[data-catalogue-view]");if(viewButton){catalogueView=viewButton.dataset.catalogueView;try{localStorage.setItem("apukaveri-catalogue-view",catalogueView);}catch{}drawCatalogue();return;}
   const categoryButton=e.target.closest("button[data-catalogue-category]");if(categoryButton&&!categoryButton.disabled){const id=Number(categoryButton.dataset.catalogueCategory);setOrderHelpMode(orderHelpMode,{category:id});if(directoryTarget)paintDirectoryTarget();else{repeatTarget=null;el("repeatOrder").hidden=true;}el("catalogueChoices").querySelector('[data-catalogue-category="'+id+'"]')?.focus({preventScroll:true});return;}
-  const step=e.target.closest("button[data-helper-step]");if(step){for(const b of document.querySelectorAll("[data-helper-step]"))b.setAttribute("aria-current",b===step?"step":"false");el(step.dataset.helperStep)?.scrollIntoView({block:"start",behavior:"smooth"});return;}
-  if(e.target.closest("button[data-volunteer-go]")){if(me.pilot_role==="helper"){navigateScreen("profile");el("serviceFieldset")?.scrollIntoView({block:"start"});const v=el("serviceChoices")?.querySelector('input[value="13"]');if(v&&!v.disabled){v.checked=true;v.dispatchEvent(new Event("change"));}}else{navigateScreen("create");setOrderHelpMode("free",{category:13});el("orderCatalogue").scrollIntoView({block:"start"});}return;}
+  const step=e.target.closest("button[data-helper-step]");if(step){selectHelperStep(step.dataset.helperStep,{scroll:true});return;}
+  if(e.target.closest("button[data-volunteer-go]")){if(me.pilot_role==="helper"){navigateScreen("profile");selectHelperStep("serviceFieldset");el("helperSettings")?.querySelector("h2")?.scrollIntoView({block:"start"});const v=el("serviceChoices")?.querySelector('input[value="13"]');if(v&&!v.disabled){v.checked=true;v.dispatchEvent(new Event("change"));}}else{navigateScreen("create");setOrderHelpMode("free",{category:13});el("orderCatalogue").scrollIntoView({block:"start"});}return;}
   const orderTab=e.target.closest("button[data-order-tab]");if(orderTab){selectOrderTab(orderTab.dataset.orderTab);return;}
   const navButton=e.target.closest("button[data-nav],button[data-screen-link]");
+  if(navButton?.dataset.nav==="chat"&&navButton.closest("#bottomNav")){
+    if(document.querySelector("#chatCenter .chat-proposal-form > *")&&!window.confirm(draftWarning[locale]||draftWarning.fi))return;
+    navigateScreen("chat");chatUI.openCenter({all:true});window.scrollTo(0,0);return;
+  }
   if(navButton){if(navButton.dataset.screenLink==="helpers"){directoryId=null;directoryOrder=null;}if(navButton.dataset.catalogueOpen){directoryTarget=null;paintDirectoryTarget();setOrderHelpMode(navButton.dataset.catalogueOpen);repeatTarget=null;el("repeatOrder").hidden=true;}navigateScreen(navButton.dataset.nav||navButton.dataset.screenLink);const tab=navButton.dataset.targetTab||({"homeCount-attention":homeCounts.disputeAttention?"disputes":me?.pilot_role==="helper"?"incoming":"pending","homeCount-active":"active"}[navButton.querySelector(".home-count")?.id]);if(tab)selectOrderTab(tab);if(navButton.dataset.focusField){const field=el(navButton.dataset.focusField);field?.scrollIntoView({block:"start"});if(field?.matches("input,select,textarea"))field.focus();}return;}
   if (!e.target.matches("button")) return;
   const i = Number(e.target.dataset.action),
@@ -1986,7 +2006,7 @@ el("app").onclick = async (e) => {
     if (i === 52) {
       await api("avatar", { pixels: null });
       pixels = null;
-      displayThumbnail(el("avatar"), null);
+      displayThumbnail(el("avatar"), null);el("ownAvatarPreview").disabled=true;
     }
     if ([54, 55, 56].includes(i)) {
       const [type, k] = slotKey();
@@ -2075,7 +2095,7 @@ el("app").onclick = async (e) => {
     if (i === 7) await refresh();
     if (i === 16) {
       const services=selectedServices(),notice=el("serviceNotice"),target=e.target;
-      if(me.pilot_role==="helper"&&el("available").checked&&!cvReady(me)){noticeToast(cvCopy[locale].missing,{error:true});el("helperCv")?.scrollIntoView({block:"center"});return;}
+      if(me.pilot_role==="helper"&&el("available").checked&&!cvReady(me)){noticeToast(cvCopy[locale].missing,{error:true});selectHelperStep("helperCv",{scroll:true});return;}
       if(!services.length){noticeToast(servicesCopy[locale].empty,{error:true});return;}
       const kinds=cats.filter(c=>services.includes(c.id)&&c.specialty_kind).map(c=>c.specialty_kind),specialties=selectedSpecialties.filter(key=>kinds.some(kind=>validSpecialty(kind,key)));
       if(kinds.some(kind=>!specialties.some(key=>validSpecialty(kind,key)))){noticeToast(specialtyCopy[locale].required,{error:true});return;}
