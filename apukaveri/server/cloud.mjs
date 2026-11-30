@@ -35,6 +35,7 @@ export default {
       openLive:live?()=>live.fetch("https://live.internal/connect",{headers:{Upgrade:"websocket"}}):null,
       MODE: "synthetic",
       DB: env.DB,
+      CHAT_VOICE_KEY: env.CHAT_VOICE_KEY,
       AI: env.AI,
       TRANSLATION_FREE_CONFIRMED: env.TRANSLATION_FREE_CONFIRMED,
       supportMail: invitationPilot&&env.RESEND_API_KEY&&env.SUPPORT_EMAIL_FROM&&env.SUPPORT_EMAIL_TO&&env.SUPPORT_EMAIL_FREE_CONFIRMED==="true"?async(ticket,origin)=>{
