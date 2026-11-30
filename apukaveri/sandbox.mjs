@@ -764,12 +764,12 @@ ru:{title:"Написать в поддержку",adminTitle:"Отзывы о �
 fi:{title:"Ota yhteyttä tukeen",adminTitle:"Sivustopalaute",hint:"Ilmoita virheestä, ehdota parannusta tai kysy. Älä anna henkilötietoja, pankki- tai terveystietoja.",type:"Aihe",bug:"Virhe",idea:"Kehitysehdotus",question:"Kysymys",other:"Muu",message:"Viestisi",send:"Lähetä",history:"Omat tukipyynnöt",empty:"Ei tukipyyntöjä",new:"Odottaa vastausta",answered:"Vastattu",closed:"Suljettu",reply:"Vastaa",close:"Sulje pyyntö",confirm:"Suljetaanko tukipyyntö?",admin:"Tuki",you:"Sinä",sent:"Viesti lähetetty",error:"Toiminto epäonnistui. Yritä uudelleen.",refresh:"Päivitä",notice:"Uusi vastaus tuelta"},
 en:{title:"Contact support",adminTitle:"Website feedback",hint:"Report a bug, suggest an improvement or ask a question. Do not include personal, banking or medical information.",type:"Request type",bug:"Bug",idea:"Suggestion",question:"Question",other:"Other",message:"Your message",send:"Send",history:"My requests",empty:"No requests yet",new:"Awaiting response",answered:"Answered",closed:"Closed",reply:"Reply",close:"Close request",confirm:"Close this request?",admin:"Support",you:"You",sent:"Message sent",error:"Action failed. Try again.",refresh:"Refresh",notice:"New support reply"}
 };
-const screenKeys=["home","orders","chat","balance","profile","create","calendar","support","helpers"];
+const screenKeys=["home","orders","chat","balance","profile","create","calendar","support","helpers","helper-profile"];
 let activeNav="home",activeScreen="home",chatUnread=0,homeCounts={active:0,pending:0,incoming:0};
 function allowedScreen(key,role){
-  return screenKeys.includes(key)&&!(key==="create"&&role==="helper")&&!(key==="calendar"&&role!=="helper")&&!(key==="helpers"&&role!=="customer")?key:"home";
+  return screenKeys.includes(key)&&!(key==="create"&&role==="helper")&&!(key==="calendar"&&role!=="helper")&&!((key==="helpers"||key==="helper-profile")&&role!=="customer")?key:"home";
 }
-function screenFromLocation(){return allowedScreen(location.hash.slice(1),me?.pilot_role);}
+function screenFromLocation(){const hash=location.hash.slice(1),match=/^helper-profile-(\d+)$/.exec(hash);if(match){directoryProfileId=Number(match[1]);return allowedScreen("helper-profile",me?.pilot_role);}return allowedScreen(hash,me?.pilot_role);}
 function updateHomeCounts(){
   const dispute=el("homeDisputeNotice");if(dispute){dispute.hidden=!homeCounts.disputes;const activeDisputes=lastOrderRows.filter(isDisputed);const stages=activeDisputes.map(r=>disputeStage(r,me?.id,locale));const unique=[...new Set(stages.map(s=>s.title))];dispute.textContent="⚖ "+(unique.length===1?unique[0]:orderWords[locale].disputes)+(stages.length>1?" · "+stages.length:"");}
   for(const [key,count] of Object.entries({...homeCounts,unread:chatUnread})){
@@ -852,16 +852,17 @@ function navigateScreen(key,{historyMode="push",resetScroll=true}={}){
   key=allowedScreen(key,me.pilot_role);
   const changed=activeScreen!==key;
   activeScreen=key;
-  el("walletPanel")?.classList.toggle("wallet-hidden-for-support",key==="support");
+  el("walletPanel")?.classList.toggle("wallet-hidden-for-support",key==="support"||key==="helpers"||key==="helper-profile");
   for(const section of document.querySelectorAll("[data-app-screen]"))section.hidden=section.dataset.appScreen!==key;
   selectNav(key);
-  const hash="#"+key;
+  const hash="#"+(key==="helper-profile"?"helper-profile-"+directoryProfileId:key);
   if(historyMode==="push"&&location.hash!==hash)history.pushState(null,"",hash);
   if(historyMode==="replace"&&location.hash!==hash)history.replaceState(null,"",hash);
   if(resetScroll&&changed)window.scrollTo(0,0);
   if(key==="calendar")calendarController?.refresh();
   if(key==="support")refreshSiteFeedback().catch(()=>{});
   if(key==="helpers")loadHelperDirectory().catch(()=>{});
+  if(key==="helper-profile")loadDirectoryProfile().catch(()=>{});
   if(key==="chat")chatUI.showScreen();
   else chatUI.hideScreen();
 }
@@ -1046,7 +1047,12 @@ const directoryWords={
  fi:{title:"Etsi auttaja",hint:"Tutustu auttajiin ilman tilauksen luomista.",name:"Auttajan nimi",city:"Kaupunki",all:"Kaikki palvelut",fav:"Vain suosikit",search:"Hae",more:"Näytä lisää",empty:"Sopivia profiileja ei ole.",available:"Ottaa tilauksia",unavailable:"Ei ota nyt tilauksia",free:"Maksuton",paid:"Maksullinen",new:"Luo tilaus auttajalle",offer:"Tarjoa olemassa olevaa tilausta",choose:"Valitse pyyntö",none:"Ei sopivia avoimia pyyntöjä.",confirm:"Tarjotaanko tilaus valitulle auttajalle? Summa ja aika säilyvät.",sent:"Tarjous lähetetty",error:"Toiminto epäonnistui. Tarkista saatavuus ja tilauksen tila.",back:"Kaikki auttajat",saved:"Suosikeissa",add:"Lisää suosikkeihin",selectService:"Valitse palvelu ja avun tyyppi lomakkeella",view:"Katso esittely"},
  en:{title:"Find a helper",hint:"Browse profiles without creating an order.",name:"Helper name",city:"City",all:"All services",fav:"Favourites only",search:"Search",more:"Show more",empty:"No matching profiles.",available:"Accepting requests",unavailable:"Not accepting requests now",free:"Free",paid:"Paid",new:"Create an order for this helper",offer:"Offer an existing order",choose:"Choose a request",none:"No matching open requests.",confirm:"Offer this request to the selected helper? It will become targeted; price and time stay the same.",sent:"Offer sent",error:"Action failed. Check availability and order status.",back:"All helpers",saved:"In favourites",add:"Add to favourites",selectService:"Select the service and help type in the form",view:"View profile"}
 };
-let directoryId=null,directoryOrder=null,directoryOffset=0,directorySeq=0,directoryTarget=null;
+const directoryCompactWords={
+ ru:{sort:"Сортировка",recommended:"Рекомендуемые",rating:"Высокий рейтинг",reviews:"Больше оценок",name:"По имени",available:"Сначала доступные",unrated:"Новый исполнитель",score:"Рейтинг",count:"Оценок",profile:"Анкета исполнителя",full:"Открыть полную анкету",languages:"Языки",service:"Выберите услугу",mode:"Тип помощи"},
+ fi:{sort:"Järjestys",recommended:"Suositellut",rating:"Paras arvosana",reviews:"Eniten arvioita",name:"Nimen mukaan",available:"Saatavilla ensin",unrated:"Uusi auttaja",score:"Arvosana",count:"Arvioita",profile:"Auttajan profiili",full:"Avaa koko profiili",languages:"Kielet",service:"Valitse palvelu",mode:"Avun tyyppi"},
+ en:{sort:"Sort by",recommended:"Recommended",rating:"Highest rating",reviews:"Most ratings",name:"By name",available:"Available first",unrated:"New helper",score:"Rating",count:"Ratings",profile:"Helper profile",full:"Open full profile",languages:"Languages",service:"Choose a service",mode:"Help type"}
+};
+let directoryId=null,directoryOrder=null,directoryOffset=0,directorySeq=0,directoryTarget=null,directoryProfileId=null,directoryProfileSeq=0;
 function makeHelperDirectory(){
  const w=directoryWords[locale],root=document.createElement("article");root.id="helperDirectory";
  const n=(tag,text)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;return e;};
@@ -1054,7 +1060,7 @@ function makeHelperDirectory(){
  const name=n("input"),city=n("input"),category=n("select"),fav=n("input"),label=n("label"),submit=n("button",w.search),back=n("button",w.back),list=n("div");
  name.id="directoryName";name.placeholder=w.name;name.setAttribute("aria-label",w.name);city.id="directoryCity";city.placeholder=w.city;city.setAttribute("aria-label",w.city);category.id="directoryCategory";category.setAttribute("aria-label",w.all);category.add(new Option(w.all,"0"));for(const c of cats.filter(c=>!c.restricted))category.add(new Option(c[locale],String(c.id)));
  fav.id="directoryFavourite";fav.type="checkbox";label.append(fav,n("span",w.fav));submit.type="submit";back.type="button";back.hidden=true;back.id="directoryBack";back.onclick=()=>{directoryId=null;directoryOrder=null;loadHelperDirectory();};list.id="directoryList";list.className="directory-list";
- filters.append(name,city,category,label,submit);filters.onsubmit=e=>{e.preventDefault();directoryId=null;directoryOffset=0;loadHelperDirectory();};
+ const sort=n("select"),sortLabel=n("label",directoryCompactWords[locale].sort);sort.id="directorySort";for(const k of ["recommended","rating","reviews","name","available"])sort.add(new Option(directoryCompactWords[locale][k],k));sortLabel.className="directory-sort-label";sortLabel.append(sort);sort.onchange=()=>{directoryId=null;loadHelperDirectory();};filters.append(name,city,category,sortLabel,label,submit);filters.onsubmit=e=>{e.preventDefault();directoryId=null;directoryOffset=0;loadHelperDirectory();};
  root.append(n("p",w.hint),back,filters,list);return root;
 }
 function paintDirectoryTarget(){
@@ -1086,30 +1092,56 @@ function directoryServiceIcons(services){
  }
  root.addEventListener("keydown",e=>{if(e.key==="Escape"&&active){const b=active;close();b.focus();}});root.append(row,tip);return root;
 }
+function directoryRating(h){
+ const w=directoryCompactWords[locale],row=document.createElement("span");row.className="directory-rating";
+ if(!h.rating_count){row.textContent=w.unrated;return row;}
+ const value=Math.max(0,Math.min(5,Number(h.rating)||0)),stars=document.createElement("span");stars.className="directory-stars";stars.setAttribute("aria-hidden","true");
+ for(let i=0;i<5;i++){const star=document.createElement("span");star.className="directory-star";star.textContent="★";const fill=document.createElement("span");fill.textContent="★";fill.style.width=Math.max(0,Math.min(100,(value-i)*100))+"%";star.append(fill);stars.append(star);}
+ const number=new Intl.NumberFormat(locale,{minimumFractionDigits:1,maximumFractionDigits:1}).format(value),score=document.createElement("span");score.textContent=number+" ("+h.rating_count+")";row.setAttribute("aria-label",w.score+" "+number+" / 5 · "+w.count+" "+h.rating_count);row.append(stars,score);return row;
+}
+function buildDirectoryCard(h,selected=null,requested=false,full=false){
+ const w=directoryWords[locale],n=(tag,text)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;return e;};
+   const card=n("section");card.className="directory-card";card.dataset.helperId=String(h.user);
+   const head=n(full?"div":"button");head.className="directory-person";if(!full){head.type="button";head.setAttribute("aria-expanded",String(!!requested));}
+   const avatar=n("span");avatar.className="directory-avatar";if(h.avatar&&/^[A-Za-z0-9+/]{12288}$/.test(h.avatar)){const canvas=n("canvas");canvas.width=canvas.height=48;displayThumbnail(canvas,h.avatar);avatar.append(canvas);}else{avatar.innerHTML=uiIcon("person");}
+   const identity=n("span"),title=n("strong",h.alias),city=n("small",h.city);identity.className="directory-identity";city.className="directory-city";identity.append(title,city,directoryRating(h));
+   head.append(avatar,identity);if(!full){const arrow=n("span","›");arrow.className="directory-chevron";arrow.setAttribute("aria-hidden","true");head.append(arrow);}
+   const status=n("p",h.available?w.available:w.unavailable);status.className="directory-availability";
+   const services=directoryServiceIcons(h.services);
+   const cv=publicCv(h);cv.open=true;
+   const actions=n("div");actions.className="directory-actions";const favourite=n("button",h.favourite?w.saved:w.add),create=n("button",w.new),offer=n("button",w.offer);for(const b of [favourite,create,offer])b.type="button";
+   favourite.onclick=async()=>{favourite.disabled=true;try{await api("favourites",{helper:h.user,enabled:!h.favourite});h.favourite=!h.favourite;favourite.textContent=h.favourite?w.saved:w.add;}catch{noticeToast(w.error,{error:true});}finally{favourite.disabled=false;}};
+   create.disabled=offer.disabled=!h.available;
+   const pick=n("select");pick.className="directory-order-service";pick.setAttribute("aria-label",directoryCompactWords[locale].service);for(const service of h.services){const name=cats.find(c=>c.id===service.id)?.[locale]||"#"+service.id;for(const mode of ["free","paid"])if(service[mode])pick.add(new Option(name+" · "+w[mode],service.id+":"+mode));}
+   create.onclick=()=>{if(!permitDraftDiscard())return;const [id,mode]=pick.value.split(":");const service=h.services.find(s=>s.id===Number(id)&&s[mode]);if(!service)return;openOrderDraft({city:h.city,category:service.id,labour:mode==="paid"?100:0,reimbursement:0,task_description:""},h.user);el("labour").value=mode==="paid"?"":"0";directoryTarget=h;paintDirectoryTarget();el("orderDescription").focus();};
+   const choices=n("div");choices.className="directory-order-choices";choices.hidden=true;
+   const send=async o=>{if(!confirm(w.confirm))return;offer.disabled=true;try{await api("orders/offer-helper",{id:o.id,helper:h.user,revision:o.revision});directoryOrder=null;noticeToast(w.sent,{dest:"orders"});navigateScreen("orders");await orders();}catch{noticeToast(w.error,{error:true});}finally{offer.disabled=!h.available;}};
+   offer.onclick=async()=>{if(selected){await send(selected);return;}if(!choices.hidden){choices.hidden=true;return;}offer.disabled=true;try{const rows=await api("orders");const suitable=rows.filter(o=>o.customer===me.id&&!o.provider&&!o.candidate&&!o.cancelled&&!o.deleted_at&&o.start>Date.now()&&(!o.target||o.target_declined)&&o.city===h.city&&h.services.some(s=>s.id===o.category&&(o.labour||o.reimbursement?s.paid:s.free)));choices.replaceChildren(n("strong",w.choose));if(!suitable.length)choices.append(n("p",w.none));for(const o of suitable){const b=n("button","#"+o.id+" · "+(cats.find(c=>c.id===o.category)?.[locale]||o.category)+" · "+new Date(o.start).toLocaleString(locale,{timeZone:"Europe/Helsinki"}));b.type="button";b.onclick=()=>send(o);choices.append(b);}choices.hidden=false;}catch{noticeToast(w.error,{error:true});}finally{offer.disabled=false;}};
+   const detail=n("div");detail.className="directory-person-details";detail.hidden=!full&&!requested;
+   const cw=directoryCompactWords[locale],label=n("label",cw.service);label.className="directory-order-picker";label.append(pick);pick.disabled=!h.available;actions.append(favourite,create,offer);
+   detail.append(status,services,cv,label,actions,choices);
+   if(!full){const view=n("button",cw.full);view.type="button";view.className="directory-full-profile";view.onclick=()=>{directoryProfileId=h.user;navigateScreen("helper-profile");};detail.append(view);head.onclick=()=>{detail.hidden=!detail.hidden;head.setAttribute("aria-expanded",String(!detail.hidden));};}
+   card.append(head,detail);return card;
+}
+async function loadDirectoryProfile(){
+ const root=el("directoryProfile"),id=directoryProfileId,account=me?.id,seq=++directoryProfileSeq;if(!root||me?.pilot_role!=="customer")return;
+ const w=directoryWords[locale],back=document.createElement("button"),status=document.createElement("p");back.type="button";back.className="screen-back";back.textContent="‹ "+w.back;back.onclick=()=>navigateScreen("helpers");status.textContent=displayCopy[locale].load;root.replaceChildren(back,status);
+ if(!Number.isSafeInteger(id)||id<1){status.textContent=w.empty;return;}
+ try{const result=await api("helpers/directory?id="+id);if(seq!==directoryProfileSeq||me?.id!==account||root!==el("directoryProfile"))return;const h=result.helpers.find(h=>h.user===id);if(!h){status.textContent=w.empty;return;}status.replaceWith(buildDirectoryCard(h,directoryOrder,true,true));}catch{if(seq===directoryProfileSeq)status.textContent=w.error;}
+}
 async function loadHelperDirectory(append=false){
  const root=el("helperDirectory"),list=el("directoryList");if(!root||!list||me?.pilot_role!=="customer")return;
  const w=directoryWords[locale],seq=++directorySeq,account=me.id,n=(tag,text)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;return e;};
  if(!append){directoryOffset=0;list.replaceChildren(n("p",displayCopy[locale].load));}else list.querySelector(".directory-more")?.remove();
  const selected=directoryOrder,requested=directoryId;el("directoryBack").hidden=!requested&&!selected;
- const params=new URLSearchParams({offset:String(directoryOffset)});
+ const params=new URLSearchParams({offset:String(directoryOffset),sort:el("directorySort")?.value||"recommended"});
  if(requested)params.set("id",String(requested));else if(selected){params.set("city",selected.city);params.set("category",String(selected.category));}else{params.set("q",el("directoryName").value);params.set("city",el("directoryCity").value);params.set("category",el("directoryCategory").value);if(el("directoryFavourite").checked)params.set("favourite","1");}
  try{
   const result=await api("helpers/directory?"+params.toString());
   if(seq!==directorySeq||me?.id!==account||list!==el("directoryList"))return;
   if(!append)list.replaceChildren();if(!result.helpers.length&&!append)list.append(n("p",w.empty));
   for(const h of result.helpers){
-   const card=n("section");card.className="directory-card";const head=n("div");head.className="directory-card-head";const title=n("strong",h.alias+" · #"+h.user),status=n("small",h.available?w.available:w.unavailable);head.append(title,status);
-   const rating=h.rating_count?"★ "+Number(h.rating).toFixed(1)+" ("+h.rating_count+")":ratingCopy[locale][3];
-   const services=directoryServiceIcons(h.services);
-   const cv=publicCv(h);if(requested)cv.open=true;
-   const actions=n("div");actions.className="directory-actions";const favourite=n("button",h.favourite?w.saved:w.add),create=n("button",w.new),offer=n("button",w.offer);for(const b of [favourite,create,offer])b.type="button";
-   favourite.onclick=async()=>{favourite.disabled=true;try{await api("favourites",{helper:h.user,enabled:!h.favourite});h.favourite=!h.favourite;favourite.textContent=h.favourite?w.saved:w.add;}catch{noticeToast(w.error,{error:true});}finally{favourite.disabled=false;}};
-   create.disabled=offer.disabled=!h.available;
-   create.onclick=()=>{if(!permitDraftDiscard())return;const service=h.services.find(s=>s.paid)||h.services[0];if(!service)return;openOrderDraft({city:h.city,category:service.id,labour:service.paid?100:0,reimbursement:0,task_description:""},h.user);el("labour").value=service.paid?"": "0";directoryTarget=h;paintDirectoryTarget();el("orderDescription").focus();};
-   const choices=n("div");choices.className="directory-order-choices";choices.hidden=true;
-   const send=async o=>{if(!confirm(w.confirm))return;offer.disabled=true;try{await api("orders/offer-helper",{id:o.id,helper:h.user,revision:o.revision});directoryOrder=null;noticeToast(w.sent,{dest:"orders"});navigateScreen("orders");await orders();}catch{noticeToast(w.error,{error:true});}finally{offer.disabled=!h.available;}};
-   offer.onclick=async()=>{if(selected){await send(selected);return;}if(!choices.hidden){choices.hidden=true;return;}offer.disabled=true;try{const rows=await api("orders");const suitable=rows.filter(o=>o.customer===me.id&&!o.provider&&!o.candidate&&!o.cancelled&&!o.deleted_at&&o.start>Date.now()&&(!o.target||o.target_declined)&&o.city===h.city&&h.services.some(s=>s.id===o.category&&(o.labour||o.reimbursement?s.paid:s.free)));choices.replaceChildren(n("strong",w.choose));if(!suitable.length)choices.append(n("p",w.none));for(const o of suitable){const b=n("button","#"+o.id+" · "+(cats.find(c=>c.id===o.category)?.[locale]||o.category)+" · "+new Date(o.start).toLocaleString(locale,{timeZone:"Europe/Helsinki"}));b.type="button";b.onclick=()=>send(o);choices.append(b);}choices.hidden=false;}catch{noticeToast(w.error,{error:true});}finally{offer.disabled=false;}};
-   actions.append(favourite,create,offer);card.append(head,n("p",h.city+" · "+rating),services,cv,actions,choices);list.append(card);
+   list.append(buildDirectoryCard(h,selected,!!requested));
   }
   directoryOffset+=result.helpers.length;if(directoryOffset<result.total){const more=n("button",w.more);more.type="button";more.className="directory-more";more.onclick=()=>loadHelperDirectory(true);list.append(more);}
  }catch{if(seq===directorySeq)list.replaceChildren(n("p",w.error));}
@@ -1120,9 +1152,9 @@ function organizeScreens(){
   const walletDetails=wallet.querySelector(".wallet-details");
   const wrap=(key,title)=>{const section=document.createElement("section");section.dataset.appScreen=key;section.className="app-screen";section.hidden=true;const heading=document.createElement("h1");heading.className="screen-title";heading.textContent=title;section.append(heading);return section;};
   const n=navCopy[locale],w=screenCopy[locale];
-  const pages=Object.fromEntries(screenKeys.map((key,i)=>[key,wrap(key,key==="create"?w.create:key==="calendar"?calendarTitle(locale):key==="support"?feedbackWords[locale].title:key==="helpers"?directoryWords[locale].title:n[i])]));
+  const pages=Object.fromEntries(screenKeys.map((key,i)=>[key,wrap(key,key==="create"?w.create:key==="calendar"?calendarTitle(locale):key==="support"?feedbackWords[locale].title:key==="helpers"?directoryWords[locale].title:key==="helper-profile"?directoryCompactWords[locale].profile:n[i])]));
   pages.home.innerHTML=homeMarkup();
-  if(me.pilot_role==="customer"){if(pilotRole){const button=document.createElement("button");button.type="button";button.dataset.screenLink="helpers";button.className="home-primary role-directory-link";button.textContent=directoryWords[locale].title;pages.home.prepend(button);}pages.helpers.append(makeHelperDirectory());}
+  if(me.pilot_role==="customer"){if(pilotRole){const button=document.createElement("button");button.type="button";button.dataset.screenLink="helpers";button.className="home-primary role-directory-link";button.textContent=directoryWords[locale].title;pages.home.prepend(button);}pages.helpers.append(makeHelperDirectory());const profileRoot=document.createElement("div");profileRoot.id="directoryProfile";pages["helper-profile"].append(profileRoot);}
   if(me.pilot_role){if(pilotRole)pages.home.append(feedbackLink());pages.profile.append(feedbackLink(),translationPreference(locale,"user-"+me.id));pages.support.append(makeJessica(),makeFeedbackPage());}
   if(offer)pages.home.append(offer);
   const orderArticle=document.createElement("article");orderArticle.id="orderListPanel";
@@ -2232,7 +2264,7 @@ document.addEventListener("keydown",event=>{
   }
 });
 window.addEventListener("popstate",()=>{if(me)navigateScreen(screenFromLocation(),{historyMode:"none"});});
-window.addEventListener("hashchange",()=>{if(me&&activeScreen!==screenFromLocation())navigateScreen(screenFromLocation(),{historyMode:"none"});});
+window.addEventListener("hashchange",()=>{if(me){const next=screenFromLocation();if(activeScreen!==next||next==="helper-profile")navigateScreen(next,{historyMode:"none"});}});
 let liveSocket=null,liveReconnect=null,liveRenew=null,liveDelay=1000,syncTimer=null,syncRunning=false,syncAgain=false;
 function stopLiveConnection(){
   clearTimeout(liveReconnect);clearTimeout(liveRenew);liveReconnect=liveRenew=null;
