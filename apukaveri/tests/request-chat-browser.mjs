@@ -125,7 +125,7 @@ try{
    assert.equal(await b.locator(".chat-compose textarea").getAttribute("maxlength"),"1000");
    await b.locator(".chat-usage-rule").getByText("Чат предназначен",{exact:false}).waitFor();
    await b.locator(".chat-compose textarea").fill("Mistaken test message");
-   await b.locator(".chat-compose button").click();
+   await b.locator(".chat-compose > button").first().click();
    const bubble=b.locator(".chat-bubble.own").filter({hasText:"Mistaken test message"});await bubble.waitFor();
    assert.equal(await bubble.getByRole("button",{name:"Редактировать",exact:true}).isVisible(),false);
    await bubble.locator("summary").click();
@@ -148,6 +148,15 @@ try{
    await revised.getByRole("button",{name:"Удалить",exact:true}).click();
    await b.locator(".chat-bubble.message-deleted").filter({hasText:"Сообщение удалено"}).waitFor();
    assert.equal(await b.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+   // Record from a synthetic audio stream (not a real microphone) in Chromium.
+   if(kind==="Chromium"){
+    await b.evaluate(()=>{Object.defineProperty(navigator.mediaDevices,"getUserMedia",{configurable:true,value:async()=>{const ctx=new AudioContext(),osc=ctx.createOscillator(),gain=ctx.createGain(),dest=ctx.createMediaStreamDestination();gain.gain.value=.05;osc.connect(gain);gain.connect(dest);osc.start();await ctx.resume();const track=dest.stream.getAudioTracks()[0],stop=track.stop.bind(track);track.stop=()=>{stop();osc.stop();ctx.close();};return dest.stream;}});});
+    const mic=b.locator(".chat-voice-mic");await mic.click();await b.getByRole("button",{name:"Остановить",exact:true}).waitFor();await b.waitForTimeout(1100);await mic.click();
+    await b.locator(".chat-voice-record audio").waitFor();
+    await b.getByRole("button",{name:"Отправить голосовое",exact:true}).click();
+    const voice=b.locator(".chat-bubble.own .chat-voice-play");await voice.waitFor();
+    await voice.click();await b.locator(".chat-bubble.own audio").waitFor();await b.locator(".chat-bubble.own audio").evaluate(x=>x.pause());
+   }
    // Exercise real chat navigation plus a synthetic long service title in the list only.
    await b.route("**/api/chat/list",async route=>{
     const response=await route.fetch();const data=await response.json();const original=data.find(x=>x.id===id);
