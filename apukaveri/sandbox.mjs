@@ -1880,6 +1880,10 @@ el("app").onclick = async (e) => {
   if(e.target.closest("button[data-volunteer-go]")){if(me.pilot_role==="helper"){navigateScreen("profile");el("serviceFieldset")?.scrollIntoView({block:"start"});const v=el("serviceChoices")?.querySelector('input[value="13"]');if(v&&!v.disabled){v.checked=true;v.dispatchEvent(new Event("change"));}}else{navigateScreen("create");setOrderHelpMode("free",{category:13});el("orderCatalogue").scrollIntoView({block:"start"});}return;}
   const orderTab=e.target.closest("button[data-order-tab]");if(orderTab){selectOrderTab(orderTab.dataset.orderTab);return;}
   const navButton=e.target.closest("button[data-nav],button[data-screen-link]");
+  if(navButton?.dataset.nav==="chat"&&navButton.closest("#bottomNav")){
+    if(document.querySelector("#chatCenter .chat-proposal-form > *")&&!window.confirm(draftWarning[locale]||draftWarning.fi))return;
+    navigateScreen("chat");chatUI.openCenter({all:true});window.scrollTo(0,0);return;
+  }
   if(navButton){if(navButton.dataset.screenLink==="helpers"){directoryId=null;directoryOrder=null;}if(navButton.dataset.catalogueOpen){directoryTarget=null;paintDirectoryTarget();setOrderHelpMode(navButton.dataset.catalogueOpen);repeatTarget=null;el("repeatOrder").hidden=true;}navigateScreen(navButton.dataset.nav||navButton.dataset.screenLink);const tab=navButton.dataset.targetTab||({"homeCount-attention":homeCounts.disputeAttention?"disputes":me?.pilot_role==="helper"?"incoming":"pending","homeCount-active":"active"}[navButton.querySelector(".home-count")?.id]);if(tab)selectOrderTab(tab);if(navButton.dataset.focusField){const field=el(navButton.dataset.focusField);field?.scrollIntoView({block:"start"});if(field?.matches("input,select,textarea"))field.focus();}return;}
   if (!e.target.matches("button")) return;
   const i = Number(e.target.dataset.action),
