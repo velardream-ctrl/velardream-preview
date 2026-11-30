@@ -54,14 +54,14 @@ try{
    await page.locator("#email").fill("demo-browserqa@example.invalid");await page.locator("#pwd").fill(pass);
    await page.locator('[data-action="7"]').click();
    await page.locator('.role-choice.helper[aria-pressed="true"]').waitFor();
-   assert.equal(await page.locator(".role-links button").count(),6);
+   assert.equal(await page.locator(".role-links button").count(),7);
    assert.equal(await page.locator(".volunteer-card .volunteer-icon").count(),1);
    page.on("dialog",d=>d.accept());
    await page.locator('.role-choice.customer').click();
    await page.locator('.role-choice.customer[aria-pressed="true"]').waitFor();
    assert.equal(await page.locator(".volunteer-card").count(),0);
    assert.equal(await page.locator(".role-menu-label").count(),0);
-   assert.equal(await page.locator(".role-links.customer button").count(),7);
+   assert.equal(await page.locator(".role-links.customer button").count(),8);
    assert.equal(await page.locator(".role-links.customer button").first().getAttribute("data-screen-link"),"helpers");
    assert.equal(await page.locator(".role-directory-link svg").count(),1);
    for(const width of [375,390,414]){
@@ -175,6 +175,16 @@ try{
    assert.equal((await (await newcomer.request.get(base+"/api/me")).json()).pilot_role,"customer");
    assert.ok(!signup.url().includes("invite="));
    await signup.locator('[data-app-screen="home"] [data-screen-link="support"]').click();
+   await signup.locator("#jessicaSupport").waitFor();
+   assert.ok(await signup.locator(".jessica-head img").evaluate(e=>e.complete&&e.naturalWidth>0));
+   await signup.locator(".jessica-topics button").first().click();
+   await signup.locator(".jessica-status").waitFor({state:"visible"});
+   await signup.waitForFunction(()=>document.querySelector(".jessica-status").textContent==="");
+   await signup.locator(".jessica-form input").fill("Не пришла конкретная выплата номер 999");
+   await signup.locator(".jessica-form button").click();
+   await signup.locator(".jessica-history .jessica-human").click();
+   assert.equal(await signup.locator("#siteFeedbackMessage").inputValue(),"Не пришла конкретная выплата номер 999");
+   await signup.locator("#siteFeedbackMessage").fill("");
    for(const width of [320,390,768]){
     await signup.setViewportSize({width,height:844});
     const metrics=await signup.locator("#siteFeedbackMessage").evaluate(e=>({font:getComputedStyle(e).fontSize,parent:getComputedStyle(e.parentElement).fontSize,height:e.getBoundingClientRect().height,scroll:document.documentElement.scrollWidth,viewport:innerWidth}));
