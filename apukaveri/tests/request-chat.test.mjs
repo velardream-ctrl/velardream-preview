@@ -30,6 +30,8 @@ test("required task, correct recipient, author-only revisions and promotion",asy
  assert.equal((await call(pre,undefined,outsider)).status,404);
  assert.equal((await call("chat/pre/send",{...pair,text:"Wrong original message"},helper)).status,201);
  const message=(await (await call(pre,undefined,buyer)).json()).messages[0];
+ const usage=(await (await call(pre,undefined,helper)).json()).chatUsage;assert.equal(usage.messages,1);assert.equal(usage.chars,"Wrong original message".length);assert.equal(usage.warning,5000);
+ assert.equal((await call("chat/pre/send",{...pair,text:"x".repeat(1001)},helper)).status,400);
  assert.equal((await call("chat/pre/edit",{...pair,message:message.id,text:"Not mine"},buyer)).status,409);
  const revised=await call("chat/pre/edit",{...pair,message:message.id,text:"Corrected message"},helper);assert.equal(revised.status,200,await revised.clone().text());const rev=(await revised.json()).revision;
  assert.equal((await call("chat/pre/edit",{...pair,message:message.id,text:"Stale edit"},helper)).status,409);
@@ -41,10 +43,12 @@ test("required task, correct recipient, author-only revisions and promotion",asy
  const claim=await call("claim",{id,revision:1},helper);assert.equal(claim.status,200,await claim.clone().text());
  assert.equal((await (await call(pre,undefined,buyer)).json()).promoted,true);
  const final="chat/thread?id="+id;let full=await (await call(final,undefined,buyer)).json();
+ assert.equal(full.chatUsage.messages,1);assert.equal(full.chatUsage.chars,"I will bring the leash".length);
  assert.equal(full.order.task_description,updated);assert.equal(full.messages[0].deleted,1);assert.equal(full.messages[0].body,"");
  const promoted=full.messages.find(m=>m.body==="I will bring the leash");
  assert.equal((await call("chat/edit",{id,message:promoted.id,text:"I will bring two leashes"},buyer)).status,200);
  assert.equal((await call("chat/send",{id,text:"Another accidental message"},helper)).status,201);
+ const after=(await (await call(final,undefined,helper)).json()).chatUsage;assert.equal(after.messages,2);assert.equal(after.chars,"Wrong original message".length+"Another accidental message".length);
  full=await (await call(final,undefined,buyer)).json();assert.ok(full.messages.some(m=>m.body==="I will bring two leashes"));
  const own=full.messages.find(m=>m.body==="Another accidental message");
  assert.equal((await call("chat/delete",{id,message:own.id},buyer)).status,409);
