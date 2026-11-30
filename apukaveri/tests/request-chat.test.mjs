@@ -91,4 +91,34 @@ test("required task, correct recipient, author-only revisions and promotion",asy
  full=await (await call(final,undefined,buyer)).json();const formal=full.messages.find(m=>m.body==="Formal dispute evidence");
  assert.equal(formal.editable,0);assert.equal((await call("chat/delete",{id,message:formal.id},buyer)).status,409);
  assert.ok(one("SELECT count(*) n FROM chat_text_revisions").n>=4);
+ // Real per-order metadata for an authorized participant.
+ const chatList=await (await call("chat/list",undefined,buyer)).json();
+ const chat=chatList.find(x=>x.id===id&&!x.preliminary);assert.equal(chat.avatar,thumbnail);assert.ok(chat.message_count>=3);assert.equal(chat.dispute_status,"open");
+ const now=Date.now();
+ run("INSERT INTO orders(id,customer,provider,category,city,start,end,kind,labour,fee,percent) VALUES(904,101,102,3,'Kitee',?,?,'planned',10000,1500,15)",now-7200000,now-3600000);
+ run("INSERT INTO test_card_payments(order_id,cents,expires) VALUES(904,11500,?)",Math.floor(now/1000)+86400);
+ const completion={id:904,topic:"completion",answer:"yes"};
+ assert.equal((await call("confirm",completion,buyer)).status,409);
+ assert.equal(one("SELECT status FROM test_card_payments WHERE order_id=904").status,"reserved");
+ assert.equal((await call("rating/prepare",{id:904,stars:0},buyer)).status,400);
+ assert.equal((await call("rating/prepare",{id:904,stars:2},helper)).status,409);
+ assert.equal((await call("rating/prepare",{id:904,stars:2},buyer)).status,200);
+ assert.equal(one("SELECT status FROM test_card_payments WHERE order_id=904").status,"reserved");
+ assert.equal(one("SELECT stars FROM ratings WHERE order_id=904"),undefined);
+ assert.equal((await (await call("orders",undefined,buyer)).json()).find(x=>x.id===904).rating_prepared,2);
+ assert.equal((await (await call("orders",undefined,helper)).json()).find(x=>x.id===904).rating_prepared,null);
+ assert.equal((await call("confirm",completion,buyer)).status,200);
+ assert.equal(one("SELECT status FROM test_card_payments WHERE order_id=904").status,"captured");
+ assert.equal(one("SELECT stars FROM ratings WHERE order_id=904").stars,2);
+ assert.equal((await call("confirm",completion,buyer)).status,200);
+ assert.equal((await call("rating/prepare",{id:904,stars:5},buyer)).status,409);
+ run("INSERT INTO orders(id,customer,provider,category,city,start,end,kind,labour,fee,percent) VALUES(905,101,102,3,'Kitee',?,?,'planned',10000,1500,15)",now-14400000,now-10800000);
+ assert.equal((await call("wallet/pay",{id:905},buyer)).status,409);
+ run("INSERT INTO test_card_payments(order_id,cents,expires) VALUES(905,11500,?)",Math.floor(now/1000)+86400);
+ assert.equal((await call("rating/prepare",{id:905,stars:1},buyer)).status,200);
+ run("INSERT INTO order_disputes(order_id,opened_by,reason,description,requested,created) VALUES(905,101,'quality','Formal dispute evidence','other',?)",now);
+ assert.equal((await call("confirm",{...completion,id:905},buyer)).status,409);
+ assert.equal(one("SELECT status FROM test_card_payments WHERE order_id=905").status,"reserved");
+ assert.equal(one("SELECT stars FROM ratings WHERE order_id=905"),undefined);
+
 });
