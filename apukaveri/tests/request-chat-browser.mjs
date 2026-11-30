@@ -52,6 +52,18 @@ try{
    await a.goto(base+"/");
    await a.locator('[data-screen-link="helpers"]:visible').first().click();
    const directory=a.locator(".directory-card").filter({hasText:"#102"});await directory.waitFor();
+   const serviceIcon=directory.locator('.directory-service-icon[data-service-id="3"]');await serviceIcon.waitFor();
+   assert.equal(await directory.locator(".directory-service-tip").isVisible(),false);
+   await serviceIcon.click();await directory.locator(".directory-service-tip").waitFor();
+   assert.match(await directory.locator(".directory-service-tip").innerText(),/Выгул собак/);
+   assert.match(await directory.locator(".directory-service-tip").innerText(),/Бесплатно|Платно/);
+   await serviceIcon.click();assert.equal(await directory.locator(".directory-service-tip").isVisible(),false);
+   for(const width of [320,375,390,430]){
+    await a.setViewportSize({width,height:844});
+    const layout=await a.locator("#helperDirectory").evaluate(root=>{const box=root.getBoundingClientRect();return {controls:[...root.querySelectorAll(".directory-filters>input,.directory-filters>select,.directory-filters>button")].every(e=>{const r=e.getBoundingClientRect();return r.left>=box.left-1&&r.right<=box.right+1;}),scroll:document.documentElement.scrollWidth,viewport:innerWidth};});
+    assert.ok(layout.controls,JSON.stringify(layout));assert.ok(layout.scroll<=layout.viewport+1,JSON.stringify(layout));
+   }
+   await a.setViewportSize({width:390,height:844});
    await directory.getByText("Посмотреть анкету",{exact:true}).click();
    await directory.getByText("Synthetic helper introduction for browser and API tests",{exact:true}).waitFor();
    await a.locator("#directoryName").fill("no such helper");await a.locator(".directory-filters button").click();
