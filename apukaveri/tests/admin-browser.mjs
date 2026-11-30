@@ -49,11 +49,11 @@ try{
  const service=page.locator('[data-service-rule="7"]');await service.waitFor();
  const active=service.locator('[data-rule-field="active"]'),free=service.locator('[data-rule-field="free"]'),save=service.locator(".service-rule-save");
  assert.equal(await active.isChecked(),false);assert.ok(await free.isDisabled());assert.ok(await save.isDisabled());
- await active.check();await free.check();page.once("dialog",d=>d.accept());await save.click();
+ await active.check();await free.check();page.once("dialog",d=>d.accept());await Promise.all([page.waitForResponse(r=>r.url().endsWith("/api/admin/helper-access")&&r.request().method()==="POST"&&r.ok()),save.click()]);
  await page.waitForFunction(()=>document.querySelector('[data-service-rule="7"] .service-rule-save')?.disabled===true);
  for(const width of [320,390,768,1440]){await page.setViewportSize({width,height:900});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));assert.equal(await free.evaluate(el=>getComputedStyle(el.parentElement).display),"flex");}
  await page.setViewportSize({width:390,height:844});await page.reload();await service.waitFor();assert.ok(await active.isChecked());assert.ok(await free.isChecked());
- await active.uncheck();await save.click();await page.waitForFunction(()=>document.querySelector('[data-service-rule="7"] .service-rule-save')?.disabled===true);await page.reload();await service.waitFor();assert.equal(await active.isChecked(),false);
+ await active.uncheck();await Promise.all([page.waitForResponse(r=>r.url().endsWith("/api/admin/helper-access")&&r.request().method()==="POST"&&r.ok()),save.click()]);await page.waitForFunction(()=>document.querySelector('[data-service-rule="7"] .service-rule-save')?.disabled===true);await page.reload();await service.waitFor();assert.equal(await active.isChecked(),false);
  await page.goto(base+"/admin#business");
  const review=page.locator('.business-review-card[data-business-id="101"]');
  await review.waitFor();assert.equal(await review.locator("input.business-number").inputValue(),"1234567-1");assert.equal(await review.locator("a").getAttribute("href"),"https://www.ytj.fi/index.html");assert.equal(await review.locator("a").getAttribute("target"),"_blank");await page.evaluate(()=>{Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:async v=>{window.__qaCopied=v;}}});});await review.locator("[data-copy-ytj]").click();assert.equal(await page.evaluate(()=>window.__qaCopied),"1234567-1");await review.locator(".business-copy-status").filter({hasText:"Y-tunnus скопирован"}).waitFor();assert.match(await review.innerText(),/Synthetic Review QA/);
