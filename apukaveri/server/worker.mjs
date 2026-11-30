@@ -21,10 +21,10 @@ const json = (data, status = 200, headers = {}) =>
   });
 // Limit photo payload and dimensions; accept JPEG only, never active image formats.
 function validAvatarJpeg(value){
- if(typeof value!=="string"||value.length<32||value.length>614400||value.length%4||!/^[A-Za-z0-9+/]+={0,2}$/.test(value))return false;
+ if(typeof value!=="string"||value.length<32||value.length>273068||value.length%4||!/^[A-Za-z0-9+/]+={0,2}$/.test(value))return false;
  try{
   const bytes=atob(value),n=bytes.length,b=i=>bytes.charCodeAt(i),u=i=>b(i)*256+b(i+1);
-  if(n>460800||u(0)!==0xffd8||u(n-2)!==0xffd9)return false;
+  if(n>204800||u(0)!==0xffd8||u(n-2)!==0xffd9)return false;
   let p=2,found=false;
   while(p+3<n){
    if(b(p++)!==255)return false;while(b(p)===255)p++;
@@ -127,7 +127,7 @@ export default {
       )
         return json({}, 403);
       const raw = post ? await req.text() : "";
-      if (raw.length > (path==="/api/avatar"?630000:16384)) return json({}, 413);
+      if (raw.length > (path==="/api/avatar"?290000:16384)) return json({}, 413);
       let b;
       try {
         b = raw ? JSON.parse(raw) : {};
@@ -731,13 +731,16 @@ export default {
       ).run();
       if (path === "/api/avatar") {
         if (!post){
-          if(url.searchParams.get("photo")==="1")return json((await sql("SELECT jpeg FROM avatar_photos WHERE user=?",user.id).first())||{});
+          if(url.searchParams.get("photo")==="1"){if(!await sql("SELECT 1 FROM sqlite_master WHERE type='table' AND name='avatar_photos'").first())return json({});return json((await sql("SELECT jpeg FROM avatar_photos WHERE user=?",user.id).first())||{});}
           return json((await sql("SELECT pixels FROM avatars WHERE user=?",user.id).first())||{});
         }
+        // Idempotent initialization lets existing pilot deployments accept new photos even before the numbered migration is applied.
+        if(b.pixels!==null&&!(typeof b.pixels==="string"&&/^[A-Za-z0-9+/]{12288}$/.test(b.pixels)))return json({},400);
+        if(b.pixels!==null&&b.jpeg!==undefined&&!validAvatarJpeg(b.jpeg))return json({error:"invalid_photo"},400);
+        if(!await sql("SELECT 1 FROM sqlite_master WHERE type='table' AND name='avatar_photos'").first())await sql("CREATE TABLE IF NOT EXISTS avatar_photos(user INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,jpeg TEXT NOT NULL CHECK(length(jpeg) BETWEEN 4 AND 614400))").run();
         if(b.pixels===null){
           await env.DB.batch([sql("DELETE FROM avatar_photos WHERE user=?",user.id),sql("DELETE FROM avatars WHERE user=?",user.id)]);
         }else if(typeof b.pixels==="string"&&/^[A-Za-z0-9+/]{12288}$/.test(b.pixels)){
-          if(b.jpeg!==undefined&&!validAvatarJpeg(b.jpeg))return json({error:"invalid_photo"},400);
           const ops=[sql("INSERT OR REPLACE INTO avatars(user,pixels) VALUES(?,?)",user.id,b.pixels),b.jpeg===undefined?sql("DELETE FROM avatar_photos WHERE user=?",user.id):sql("INSERT INTO avatar_photos(user,jpeg) VALUES(?,?) ON CONFLICT(user) DO UPDATE SET jpeg=excluded.jpeg",user.id,b.jpeg)];
           await env.DB.batch(ops);
         }else return json({},400);
@@ -947,6 +950,7 @@ export default {
         const filtered=rows.map(r=>({...r,services:JSON.parse(r.services||"[]")})).filter(r=>r.services.length&&(!query||r.alias.toLocaleLowerCase().includes(query))&&(!city||r.city.toLocaleLowerCase().includes(city))&&(!category||r.services.some(c=>c.id===category))&&(!fav||r.favourite));
         if(url.searchParams.get("photo")==="1"){
           if(!id||!filtered.some(h=>h.user===id))return json({},404);
+          if(!await sql("SELECT 1 FROM sqlite_master WHERE type='table' AND name='avatar_photos'").first())return json({});
           return json((await sql("SELECT jpeg FROM avatar_photos WHERE user=?",id).first())||{});
         }
         const sort=url.searchParams.get("sort")||"recommended";
