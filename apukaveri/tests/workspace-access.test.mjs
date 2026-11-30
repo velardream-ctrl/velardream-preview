@@ -228,3 +228,28 @@ test("translation pilot is owner-controlled, free-confirmed, account-scoped and 
  assert.equal((await call("admin/translation",{enabled:false},owner)).status,200);
  assert.equal((await (await call("translation",body,one)).json()).status,"disabled");
 });
+
+test("Jessica matches FAQ topics, shares free quotas, and sends metadata-only alerts",async()=>{
+ const db=database(),calls=[],mail=[],env={MODE:"synthetic",DB:db,invitationPilot:true,PILOT_ADMIN_PASSWORD:"qa-jessica-test-only-123456",TRANSLATION_FREE_CONFIRMED:"true",AI:{run:async(model,input)=>{calls.push(input);return {response:input.max_tokens===24?"4":"Translated example"};}},supportMail:async(id,origin)=>{mail.push({id,origin});return true;}},origin="https://pilot.example.invalid",pass="qa-jessica-test-12345";
+ const call=(path,body,cookie)=>worker.fetch(new Request(origin+"/api/"+path,{method:body===undefined?"GET":"POST",headers:{...(body===undefined?{}:{"Content-Type":"application/json",Origin:origin}),...(cookie?{Cookie:cookie}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})}),env);
+ await db.prepare("INSERT INTO accounts(id,email,password,verified,pilot_role) VALUES(111,'demo-jessica@example.invalid',?,1,'customer')").bind(await password(pass,"jessica")).run();await db.prepare("INSERT INTO profiles(user,alias) VALUES(111,'QA Jessica')").run();
+ const cookie=r=>r.headers.get("Set-Cookie").split(";")[0],owner=cookie(await call("admin/login",{password:env.PILOT_ADMIN_PASSWORD})),one=cookie(await call("login",{email:"demo-jessica@example.invalid",password:pass}));
+ const body={text:"Could you explain how text is translated?",locale:"en",consent:true};
+ assert.equal((await call("jessica",{...body,consent:false},one)).status,400);
+ assert.equal((await call("admin/jessica",undefined,one)).status,401);
+ const cfg=(await (await call("admin/jessica",undefined,owner)).json()).settings;
+ assert.equal((await call("admin/jessica",{settings:{...cfg,requests:2,accountRequests:1}},owner)).status,200);
+ const result=await (await call("jessica",body,one)).json();assert.deepEqual(result,{status:"ok",topic:4,cached:false});
+ assert.deepEqual(await (await call("jessica",body,one)).json(),{status:"ok",topic:4,cached:true});assert.equal(calls.length,1);
+ assert.equal((await (await call("jessica",{...body,text:"Different question"},one)).json()).status,"limit");
+ const report=await (await call("admin/translation",undefined,owner)).json();assert.equal(report.used,1);
+ assert.equal((await call("admin/translation",{policy:{...report.policy,requests:1,accountRequests:1},enabled:true},owner)).status,200);
+ assert.equal((await (await call("translation",{text:"Hei maailma",target:"ru",consent:true},one)).json()).status,"limit");
+ assert.equal((await (await call("admin/jessica",undefined,owner)).json()).settings.accountRequests,1);
+ assert.equal((await call("site-feedback",{action:"create",type:"question",text:"A private synthetic support question"},one)).status,201);
+ assert.equal(mail.length,1);assert.deepEqual(Object.keys(mail[0]).sort(),["id","origin"]);
+ const stats=await (await call("admin/jessica",undefined,owner)).json();assert.equal(stats.mail.accepted,1);
+ env.TRANSLATION_FREE_CONFIRMED="false";
+ assert.equal((await (await call("jessica",{...body,text:"Another question"},one)).json()).status,"disabled");
+ assert.equal(calls.length,1);
+});
