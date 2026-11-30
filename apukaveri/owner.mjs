@@ -674,7 +674,7 @@ function inviteTesterPanel(){
  const section=n("section");section.id="pilotInvitations";const create=n("button",w.create),revokeAll=n("button",w.revokeAll),refresh=n("button",w.refresh),note=n("input"),label=n("label",w.label),actions=n("div"),status=n("p"),count=n("p"),list=n("div");
  create.id="createPilotInvitation";status.id="pilotInviteStatus";count.id="pilotInviteCount";list.id="pilotInviteList";note.type="text";note.maxLength=80;note.placeholder=w.placeholder;note.autocomplete="off";label.append(note);
  status.setAttribute("role","status");status.setAttribute("aria-live","polite");actions.className="pilot-invite-actions";for(const b of [create,revokeAll,refresh])b.type="button";
- let busy=false,snapshot="",rows=[];
+ let busy=false,snapshot="",rows=[],loadSequence=0;
  const show=(message,error=false)=>{status.textContent=message;status.classList.toggle("invite-error",error);};
  const describe=e=>{const code=e.message;return w.failed+" — "+(["401","403"].includes(code)?w.session:code==="404"?w.reload:/^\d{3}$/.test(code)?"HTTP "+code+". "+w.reload:w.network);};
  const time=value=>new Date(value).toLocaleString(lang,{timeZone:"Europe/Helsinki"});
@@ -699,13 +699,14 @@ function inviteTesterPanel(){
  }
  async function load(force=false){
   if(busy&&!force)return;
+  const seq=++loadSequence;
   const data=await api("admin/invitations");
   if(!Array.isArray(data.invitations))throw Error("502");
-  if(!section.isConnected)return;
+  if(!section.isConnected||seq!==loadSequence)return;
   const next=JSON.stringify(data.invitations);if(next!==snapshot){snapshot=next;rows=data.invitations;draw();}
  }
  async function act(body,message){
-  if(busy)return;busy=true;lock();try{await api("admin/invitations",body);if(body.action==="create")note.value="";show(message);await load(true);}catch(e){show(describe(e),true);}finally{busy=false;lock();}
+  if(busy)return;busy=true;loadSequence++;lock();try{await api("admin/invitations",body);if(body.action==="create")note.value="";show(message);await load(true);}catch(e){show(describe(e),true);}finally{busy=false;lock();}
  }
  create.onclick=()=>{show(w.pending);act({action:"create",note:note.value.trim()},w.ready);};
  revokeAll.onclick=()=>{if(confirm(w.confirmAll))act({action:"revoke"},w.allRevoked);};
