@@ -1,4 +1,13 @@
 import {DEFAULT_POLICY,readPolicy,detectTextLanguage} from "./translation-policy.mjs";
+import {displayThumbnail} from "./profile-tools.mjs";
+import {volunteerIcon} from "./service-categories.mjs";
+const chatListCopy={
+ ru:{all:"Все",active:"Активные",unread:"Непрочитанные",waiting:"Ожидают ответа",closed:"Закрытые",disputes:"Споры",search:"Поиск по чатам",empty:"Нет подходящих чатов",open:"Заказ открыт",clarify:"Уточнение",offerClosed:"Предложение закрыто",complete:"Завершено",cancelled:"Отменён",dispute:"Спор",resolved:"Спор решён",pending:"Ожидает ответа",messages:"Сообщений",unreadCount:"Непрочитанных",rating:"Рейтинг",yesterday:"Вчера"},
+ fi:{all:"Kaikki",active:"Aktiiviset",unread:"Lukemattomat",waiting:"Odottaa vastausta",closed:"Suljetut",disputes:"Riidat",search:"Hae keskusteluja",empty:"Ei sopivia keskusteluja",open:"Tilaus avoinna",clarify:"Tarkennus",offerClosed:"Tarjous suljettu",complete:"Valmis",cancelled:"Peruttu",dispute:"Riita",resolved:"Riita ratkaistu",pending:"Odottaa vastausta",messages:"Viestejä",unreadCount:"Lukemattomia",rating:"Arvosana",yesterday:"Eilen"},
+ en:{all:"All",active:"Active",unread:"Unread",waiting:"Awaiting reply",closed:"Closed",disputes:"Disputes",search:"Search chats",empty:"No matching chats",open:"Order open",clarify:"Clarification",offerClosed:"Offer closed",complete:"Completed",cancelled:"Cancelled",dispute:"Dispute",resolved:"Dispute resolved",pending:"Awaiting reply",messages:"Messages",unreadCount:"Unread",rating:"Rating",yesterday:"Yesterday"}
+};
+function chatListState(item){if(item.preliminary)return item.can_write?"clarify":"offerClosed";if(item.dispute_status==="open")return "dispute";if(item.dispute_status==="resolved")return "resolved";if(item.cancelled)return "cancelled";if(item.completed)return "complete";if(item.pending_reply)return "pending";return "open";}
+
 // Private order chat. DOM is independent of the order list so polling never destroys drafts.
 const copy = {
  ru:{pre:"Уточнение до принятия",preHint:"Переписка не резервирует заказ и не означает согласие на работу.",preClosed:"Предложение закрыто. История переписки сохранена.",ask:"Написать заказчику",askHelper:"Написать исполнителю",title:"Сообщения",open:"Открыть чат",move:"Предложить другое время",cancel:"Предложить отмену заказа",back:"Все сообщения",empty:"Пока нет согласованных заказов",noMessages:"Начните общение",placeholder:"Написать сообщение…",send:"Отправить",reason:"Причина или комментарий",accept:"Согласиться",reject:"Отклонить",withdraw:"Отозвать предложение",pending:"Ожидает ответа",accepted:"Согласовано",rejected:"Отклонено",withdrawn:"Отозвано",expired:"Срок истёк",old:"Текущее время",new:"Предложенное время",moveTitle:"Предложение изменить время",cancelTitle:"Предложение отменить заказ",notice:"До согласия второй стороны действуют прежние условия.",cancelHint:"При согласии обеих сторон до начала работы резерв снимается или тестовые средства возвращаются.",readOnly:"Заказ закрыт. Переписка доступна для чтения.",error:"Не удалось выполнить действие. Проверьте состояние заказа.",hold:"Действующий резерв карты не покрывает новое время. Выберите более ранний срок или обратитесь к администратору.",conflict:"Новое время пересекается с другим заказом.",unavailable:"Исполнитель недоступен в выбранное время.",invalid:"Укажите корректное время в будущем.",locked:"Заказ изменился или уже закрыт. Обновите переписку.",startDate:"Дата начала",startTime:"Время начала",endDate:"Дата окончания",endTime:"Время окончания",fold:"Второе время при переводе часов",submit:"Отправить предложение",close:"Закрыть",older:"Более ранние сообщения",read:"Прочитано",support:"Обратиться к администратору",supportConfirm:"Отправить администратору запрос на рассмотрение? Он сможет прочитать переписку этого заказа.",supportSent:"Запрос администратору отправлен.",cancelled:"Отменён",order:"Заказ",you:"Вы"},
@@ -171,7 +180,7 @@ export function createOrderChat({api,getLocale,getUser,getCategories,onViewHelpe
   const fmt=ms=>new Intl.DateTimeFormat(lang(),{timeZone:"Europe/Helsinki",dateStyle:"medium",timeStyle:"short"}).format(ms);
   const category=id=>{const c=getCategories().find(c=>c.id===id);return c?(c.icon||"🤝")+" "+c[lang()]:"";};
   const showError=err=>{const message=({hold_too_short:t("hold"),customer_occupied:t("conflict"),helper_unavailable:t("unavailable"),invalid_time:t("invalid"),order_locked:t("locked")})[err.code]||t("error");onNotice?.(message,true);};
-  const composerDrafts=new Map(),editDrafts=new Map();let draftAccount=null;const mw=()=>messageActionsCopy[lang()]||messageActionsCopy.fi;
+  const composerDrafts=new Map(),editDrafts=new Map();let draftAccount=null,chatFilter="all",chatQuery="";const mw=()=>messageActionsCopy[lang()]||messageActionsCopy.fi;
   const peer=o=>o.customer===getUser()?.id?(o.helper??o.provider):o.customer;
   const party=o=>peer(o)===o.customer?mw().customer:mw().helper;
   const safePeer=o=>Number.isSafeInteger(peer(o))&&peer(o)>0&&peer(o)!==getUser()?.id;
@@ -179,7 +188,7 @@ export function createOrderChat({api,getLocale,getUser,getCategories,onViewHelpe
   const discardDrafts=()=>{editDrafts.clear();composerDrafts.clear();host?.querySelector(".chat-proposal-form")?.replaceChildren();};
   const reset=()=>{generation++;active=null;thread=null;older=[];snapshot="";lastVisible=0;busy=false;};
   function mount(element){
-    const account=getUser()?.id??null;if(account!==draftAccount){editDrafts.clear();composerDrafts.clear();draftAccount=account;}
+    const account=getUser()?.id??null;if(account!==draftAccount){editDrafts.clear();composerDrafts.clear();chatFilter="all";chatQuery="";draftAccount=account;}
     reset();list=[];host=element;visible=false;
     if(!host)return;
     host.replaceChildren();
@@ -191,14 +200,36 @@ export function createOrderChat({api,getLocale,getUser,getCategories,onViewHelpe
   }
   function renderList(){
     if(!host||active)return;
-    const target=host.querySelector(".chat-content");target.replaceChildren();
-    if(!list.length)target.append(node("p","chat-muted",t("empty")));
-    for(const item of list.filter(safePeer)){
-      const b=btn("",()=>openOrder(item.id,undefined,item.helper),"chat-list-item");
-      const text=node("span","chat-list-text");text.append(node("strong","",party(item)+" · "+item.alias+" (#"+peer(item)+")"),node("span","chat-muted",category(item.category)+" · #"+item.id+(item.preliminary?" · "+t(item.can_write?"pre":"preClosed"):item.dispute_status?" · "+d(item.dispute_status==="open"?"active":"resolved"):"")));
-      if(item.last_kind)text.append(node("span","chat-preview",item.last_kind==="text"?(item.last_deleted?mw().deleted:(item.last_admin?d("admin")+": ":"")+item.last_body):item.last_kind==="proposal"?t("pending"):t(item.last_body)||t("title")));
-      b.append(text);if(item.unread)b.append(node("span","chat-badge",String(item.unread)));target.append(b);
+    const target=host.querySelector(".chat-content"),w=chatListCopy[lang()]||chatListCopy.fi;
+    const focusSearch=target.querySelector(".chat-list-search")===document.activeElement;
+    const caret=focusSearch?document.activeElement.selectionStart:null;
+    target.replaceChildren();
+    const toolbar=node("div","chat-list-toolbar"),search=node("input","chat-list-search");search.type="search";search.placeholder=w.search;search.setAttribute("aria-label",w.search);search.value=chatQuery;
+    const tabs=node("div","chat-list-tabs");tabs.setAttribute("role","group");const rows=node("div","chat-list-rows");
+    const isClosed=state=>["offerClosed","complete","cancelled","resolved"].includes(state);
+    const matches=(item,key)=>{const state=chatListState(item);return key==="all"||key==="active"&&!isClosed(state)||key==="unread"&&item.unread>0||key==="waiting"&&state==="pending"||key==="closed"&&isClosed(state)||key==="disputes"&&["dispute","resolved"].includes(state);};
+    const keys=["all","active","unread","waiting","closed","disputes"],items=list.filter(safePeer);
+    for(const key of keys){const button=btn(w[key]+" · "+items.filter(item=>matches(item,key)).length,()=>{chatFilter=key;for(const b of tabs.children)b.setAttribute("aria-pressed",String(b.dataset.chatFilter===key));paintRows();},"chat-filter");button.dataset.chatFilter=key;button.setAttribute("aria-pressed",String(chatFilter===key));tabs.append(button);}
+    function stamp(ms){if(!ms)return "";const date=new Date(Number(ms));if(!Number.isFinite(date.getTime()))return "";const zone="Europe/Helsinki",day=new Intl.DateTimeFormat("en-CA",{timeZone:zone,year:"numeric",month:"2-digit",day:"2-digit"}),time=new Intl.DateTimeFormat(lang(),{timeZone:zone,hour:"2-digit",minute:"2-digit"}).format(date);if(day.format(date)===day.format(Date.now()))return time;if(day.format(date)===day.format(Date.now()-86400000))return w.yesterday+" "+time;return new Intl.DateTimeFormat(lang(),{timeZone:zone,day:"numeric",month:"short",year:date.getFullYear()===new Date().getFullYear()?undefined:"numeric"}).format(date);}
+    function paintRows(){
+      rows.replaceChildren();
+      const query=chatQuery.trim().toLocaleLowerCase(),visibleItems=items.filter(item=>matches(item,chatFilter)&&(!query||[item.alias,category(item.category),"#"+item.id,String(item.id)].some(v=>String(v||"").toLocaleLowerCase().includes(query))));
+      if(!visibleItems.length)rows.append(node("p","chat-muted",w.empty));
+      for(const item of visibleItems){
+        const state=chatListState(item),b=btn("",()=>openOrder(item.id,undefined,item.helper),"chat-list-item"+(item.unread?" chat-unread-item":""));b.dataset.chatOrderId=String(item.id);b.dataset.chatState=state;
+        const avatar=node("span","chat-list-avatar");avatar.setAttribute("aria-hidden","true");if(item.avatar&&/^[A-Za-z0-9+/]{12288}$/.test(item.avatar)){const canvas=node("canvas");canvas.width=canvas.height=48;displayThumbnail(canvas,item.avatar);avatar.append(canvas);}else{avatar.textContent=String(item.alias||"?").trim().slice(0,1).toLocaleUpperCase()||"?";}
+        const body=node("span","chat-list-text"),top=node("span","chat-list-top"),name=node("strong","chat-list-name",item.alias);top.append(name);
+        if(item.rating_count>0&&Number.isFinite(Number(item.rating))){const value=new Intl.NumberFormat(lang(),{minimumFractionDigits:1,maximumFractionDigits:1}).format(Number(item.rating));const rating=node("span","chat-list-rating","★ "+value+" ("+item.rating_count+")");rating.setAttribute("aria-label",w.rating+" "+value+" / 5 ("+item.rating_count+")");top.append(rating);}
+        const subject=node("span","chat-list-subject"),c=getCategories().find(c=>c.id===item.category),serviceIcon=node("span","chat-list-service-icon");serviceIcon.setAttribute("aria-hidden","true");if(c?.id===13)serviceIcon.innerHTML=volunteerIcon;else serviceIcon.textContent=c?.icon||"🤝";subject.append(serviceIcon,node("span","chat-list-service-name",c?.[lang()]||t("order")),node("span","chat-list-order-number","№"+item.id));
+        const preview=node("span","chat-preview",item.last_kind?item.last_kind==="text"?(item.last_deleted?mw().deleted:(item.last_admin?d("admin")+": ":"")+item.last_body):item.last_kind==="proposal"?t("pending"):t(item.last_body)||t("title"):t("noMessages"));if(item.last_deleted)preview.classList.add("chat-preview-deleted");
+        body.append(top,subject,preview);
+        const meta=node("span","chat-list-meta");meta.append(node("span","chat-list-time",stamp(item.last_at)),node("span","chat-list-state state-"+state,w[state]));
+        const counts=node("span","chat-list-counts"),total=node("span","chat-list-total",String(item.message_count??0));total.title=w.messages+": "+(item.message_count??0);total.setAttribute("aria-label",total.title);counts.append(total);
+        if(item.unread){const unread=node("span","chat-badge",String(item.unread));unread.setAttribute("aria-label",w.unreadCount+": "+item.unread);counts.append(unread);}meta.append(counts);b.append(avatar,body,meta);rows.append(b);
+      }
     }
+    search.addEventListener("input",()=>{chatQuery=search.value;paintRows();});toolbar.append(search,tabs);target.append(toolbar,rows);paintRows();
+    if(focusSearch){search.focus({preventScroll:true});try{search.setSelectionRange(caret,caret);}catch{}}
   }
   async function refresh(interactive=false){
     if(!host?.isConnected||!getUser()||busy)return;
