@@ -58,9 +58,14 @@ let translationObserver=null;
 const words=locale=>translationLabels[locale]||translationLabels.fi;
 export function setTextPolicy(value){policy=readPolicy(JSON.stringify(value));}
 export function textLimit(field){return policy.write[field]||2000;}
+const briefHints={
+ ru:{chat:"Кратко обсудите детали заказа…",order:"Кратко опишите задачу и ожидаемый результат…",bio:"Кратко расскажите о себе…",experience:"Кратко опишите опыт работы…",qualifications:"Кратко перечислите квалификации…",references:"Кратко укажите рекомендации…",support:"Кратко опишите вопрос или предложение…",proposal:"Кратко объясните причину…",dispute:"Кратко изложите обстоятельства и факты…",chatRule:"Чат предназначен для обсуждения заказа. Пожалуйста, формулируйте сообщения кратко и по существу.",chatWarning:"Сегодня вы отправили много текста. Пожалуйста, используйте переписку только для согласования заказа, а не для личного общения. Важные сообщения по заказу по-прежнему доступны.",today:"Сегодня отправлено"},
+ fi:{chat:"Sovi tilauksen yksityiskohdista lyhyesti…",order:"Kuvaile tehtävä ja tavoite lyhyesti…",bio:"Kerro lyhyesti itsestäsi…",experience:"Kuvaile kokemustasi lyhyesti…",qualifications:"Luettele pätevyytesi lyhyesti…",references:"Kerro suosituksista lyhyesti…",support:"Kuvaile kysymys tai ehdotus lyhyesti…",proposal:"Kerro syy lyhyesti…",dispute:"Kuvaile tilanne ja tosiasiat lyhyesti…",chatRule:"Keskustelu on tarkoitettu tilauksen asioihin. Kirjoita lyhyesti ja pysy asiassa.",chatWarning:"Olet lähettänyt tänään paljon tekstiä. Käytä keskustelua vain tilauksen sopimiseen, ei yksityiseen jutusteluun. Tärkeiden tilausviestien lähettäminen on edelleen mahdollista.",today:"Lähetetty tänään"},
+ en:{chat:"Briefly discuss the order details…",order:"Briefly describe the task and expected result…",bio:"Briefly introduce yourself…",experience:"Briefly describe your experience…",qualifications:"Briefly list your qualifications…",references:"Briefly list your references…",support:"Briefly describe your question or suggestion…",proposal:"Briefly explain the reason…",dispute:"Briefly describe the facts and circumstances…",chatRule:"This chat is for discussing the order. Please keep messages brief and relevant.",chatWarning:"You have sent a lot of text today. Please use this chat for arranging the order, not personal conversations. Important order messages remain available.",today:"Sent today"}
+};
 export function characterCounter(input,field,locale){
  if(!input||input.dataset.characterCounter)return;
- input.dataset.characterCounter="1";input.maxLength=textLimit(field);
+ input.dataset.characterCounter="1";input.maxLength=textLimit(field);input.placeholder=briefHints[locale]?.[field]||input.placeholder;
  const counter=document.createElement("small");counter.className="character-counter";
  const update=()=>{counter.textContent=input.value.length+" / "+input.maxLength+" "+words(locale).chars;counter.classList.toggle("over",input.value.length>input.maxLength);};
  input.addEventListener("input",update);input.after(counter);update();return counter;
@@ -92,7 +97,7 @@ export function translationText(el,text,locale,field="chat"){
  el.dataset.machineText="1";const info={text,locale,field,source:detectTextLanguage(text)};translationNodes.set(el,info);renderTranslation(el,info);return el;
 }
 function renderTranslation(el,info){
- el.replaceChildren(document.createTextNode(info.text));
+ const original=document.createElement("span");original.className="translation-original";original.textContent=info.text;el.replaceChildren(original);
  if(!translationScope||info.source===info.locale||info.source==="neutral")return;
  const w=words(info.locale),key=keyFor(info);
  if(shown.has(key)&&translationMemory.has(key)){paintTranslation(el,info,translationMemory.get(key));return;}
@@ -266,7 +271,7 @@ export function createOrderChat({api,getLocale,getUser,getCategories,resolveHels
     let shell=target.querySelector(".chat-thread");
     if(!shell){
       target.replaceChildren();shell=node("div","chat-thread");
-      shell.append(btn("‹ "+t("back"),()=>{reset();renderList();refresh();},"chat-back"),node("h3","chat-person"),node("p","chat-order-meta"),node("div","chat-commands"),node("div","chat-proposal-form"),node("div","chat-messages"),node("div","chat-compose"));target.append(shell);
+      shell.append(btn("‹ "+t("back"),()=>{reset();renderList();refresh();},"chat-back"),node("h3","chat-person"),node("p","chat-order-meta"),node("div","chat-commands"),node("div","chat-proposal-form"),node("div","chat-messages"),node("p","chat-usage-rule"),node("div","chat-compose"));target.append(shell);
     }
     const o=thread.order;shell.querySelector(".chat-person").textContent=party(o)+" · "+o.alias+" (#"+peer(o)+")";
     shell.querySelector(".chat-order-meta").textContent=category(o.category)+" · #"+o.id+" · "+fmt(o.start)+" – "+fmt(o.end);
@@ -323,13 +328,16 @@ export function createOrderChat({api,getLocale,getUser,getCategories,resolveHels
       bubble.append(meta);messages.append(bubble);
     }
     if(atBottom)messages.scrollTop=messages.scrollHeight;
-    const composer=shell.querySelector(".chat-compose");
+    const composer=shell.querySelector(".chat-compose"),rule=shell.querySelector(".chat-usage-rule"),hints=briefHints[lang()],usage=thread.chatUsage;
+    const warned=!!usage?.warning&&usage.chars>=usage.warning;
+    rule.textContent=(warned?hints.chatWarning:hints.chatRule)+(usage?" "+hints.today+": "+Number(usage.chars||0).toLocaleString(lang())+" "+words(lang()).chars+".":"");rule.classList.toggle("chat-usage-warning",warned);rule.setAttribute("role",warned?"status":"note");
+    const oldCounter=shell.querySelector(":scope > .character-counter");if(!thread.can_write)oldCounter?.remove();
     if(thread.can_write&&!composer.querySelector("textarea:not([readonly])")){
       composer.replaceChildren();const input=node("textarea","");input.maxLength=textLimit("chat");input.rows=1;input.placeholder=t("placeholder");input.setAttribute("aria-label",mw().to+": "+party(o)+" "+o.alias);
       const draftKey=active;input.value=composerDrafts.get(draftKey)||"";input.addEventListener("input",()=>{if(input.value.trim())composerDrafts.set(draftKey,input.value);else composerDrafts.delete(draftKey);});
-      let sending=false;const send=messengerSend(btn(t("send"),async b=>{const text=input.value.trim(),sent=input.value;if(!text||sending)return;sending=true;b.disabled=true;try{const ok=await mutate("chat/send",{text},()=>{if(input.value===sent){input.value="";composerDrafts.delete(draftKey);}});if(ok&&composerDrafts.get(draftKey)===sent)composerDrafts.delete(draftKey);if(ok){const messages=shell.querySelector(".chat-messages");messages.scrollTop=messages.scrollHeight;}}finally{sending=false;size();}}),t("send"));
+      let sending=false;const send=messengerSend(btn(t("send"),async b=>{const text=input.value.trim(),sent=input.value;if(!text||sending)return;sending=true;b.disabled=true;try{const ok=await mutate("chat/send",{text},()=>{if(input.value===sent){input.value="";input.dispatchEvent(new Event("input"));composerDrafts.delete(draftKey);}});if(ok&&composerDrafts.get(draftKey)===sent)composerDrafts.delete(draftKey);if(ok){const messages=shell.querySelector(".chat-messages");messages.scrollTop=messages.scrollHeight;}}finally{sending=false;size();}}),t("send"));
       const size=()=>{input.style.height="auto";input.style.height=Math.min(128,Math.max(44,input.scrollHeight+2))+"px";send.disabled=sending||!input.value.trim();};
-      input.addEventListener("input",size);composer.append(input,send);const counter=characterCounter(input,"chat",lang());if(counter)composer.after(counter);size();
+      input.addEventListener("input",size);composer.append(input,send);oldCounter?.remove();const counter=characterCounter(input,"chat",lang());if(counter)composer.after(counter);size();
     }else if(!thread.can_write){composer.replaceChildren(node("p","chat-muted",t(thread.preliminary?"preClosed":"readOnly")));const saved=composerDrafts.get(active);if(saved){const key=active,notice={ru:"Неотправленный черновик (чат закрыт)",fi:"Lähettämätön luonnos (keskustelu suljettu)",en:"Unsent draft (conversation closed)"}[lang()];const text=node("textarea","");text.value=saved;text.readOnly=true;text.setAttribute("aria-label",notice);composer.append(node("p","chat-muted",notice),text,btn({ru:"Удалить черновик",fi:"Poista luonnos",en:"Discard draft"}[lang()],()=>{composerDrafts.delete(key);renderThread();},"secondary-action"));}}
   }
   async function mutate(path,body,after){

@@ -310,9 +310,9 @@ const editCopy = {
  en:{edit:"Change date and time",repeat:"Change time and republish",remove:"Delete request",confirm:"Delete this unaccepted request from your list?",startDate:"Start date",startTime:"Start time",endDate:"End date",endTime:"End time",foldStart:"Start: later time during clock change",foldEnd:"End: later time during clock change",open:"Send to all matching helpers instead of the selected helper",save:"Save and notify helpers",publish:"Publish new request",back:"Keep unchanged",saved:"Time changed. Request updated.",published:"New request published",removed:"Request deleted",invalid:"Choose a valid future time (up to 24 hours).",locked:"The request changed, was accepted or reserved. Refresh the list.",hint:"Price and service stay the same. Helpers receive the new time.",repeatHint:"The cancelled order stays in history. A new request is created."}
 };
 const taskCopy={
- ru:{title:"Что необходимо сделать? *",label:"Описание задачи",placeholder:"Например: компьютер не включается после обновления. Нужно проверить причину и восстановить работу.",hint:"Опишите задачу, ожидаемый результат и важные условия. Не указывайте пароли, коды доступа и чувствительные данные.",invalid:"Опишите задачу (от 10 до 2000 символов).",legacy:"Описание не было указано в старой заявке.",edit:"Изменить описание и время",repeat:"Повторить заявку"},
- fi:{title:"Mitä pitää tehdä? *",label:"Tehtävän kuvaus",placeholder:"Esimerkiksi: tietokone ei käynnisty päivityksen jälkeen. Selvitä syy ja korjaa ongelma.",hint:"Kuvaile tehtävä, tavoite ja tärkeät ehdot. Älä anna salasanoja, koodeja tai arkaluonteisia tietoja.",invalid:"Kuvaile tehtävä (10–2000 merkkiä).",legacy:"Vanhaan pyyntöön ei lisätty kuvausta.",edit:"Muokkaa kuvausta ja aikaa",repeat:"Julkaise pyyntö uudelleen"},
- en:{title:"What needs to be done? *",label:"Task description",placeholder:"For example: the computer will not start after an update. Diagnose the issue and restore it.",hint:"Describe the task, expected result and important conditions. Do not include passwords, access codes or sensitive information.",invalid:"Describe the task (10–2000 characters).",legacy:"No description was provided for this older request.",edit:"Edit description and time",repeat:"Republish request"}
+ ru:{title:"Что необходимо сделать? *",label:"Описание задачи",placeholder:"Например: компьютер не включается после обновления. Нужно проверить причину и восстановить работу.",hint:"Кратко опишите задачу, ожидаемый результат и важные условия. Не указывайте пароли, коды доступа и чувствительные данные.",invalid:"Кратко опишите задачу в пределах указанного лимита (не менее 10 символов).",legacy:"Описание не было указано в старой заявке.",edit:"Изменить описание и время",repeat:"Повторить заявку"},
+ fi:{title:"Mitä pitää tehdä? *",label:"Tehtävän kuvaus",placeholder:"Esimerkiksi: tietokone ei käynnisty päivityksen jälkeen. Selvitä syy ja korjaa ongelma.",hint:"Kuvaile lyhyesti tehtävä, tavoite ja tärkeät ehdot. Älä anna salasanoja, koodeja tai arkaluonteisia tietoja.",invalid:"Kuvaile tehtävä lyhyesti annetun rajan puitteissa (vähintään 10 merkkiä).",legacy:"Vanhaan pyyntöön ei lisätty kuvausta.",edit:"Muokkaa kuvausta ja aikaa",repeat:"Julkaise pyyntö uudelleen"},
+ en:{title:"What needs to be done? *",label:"Task description",placeholder:"For example: the computer will not start after an update. Diagnose the issue and restore it.",hint:"Briefly describe the task, expected result and important conditions. Do not include passwords, access codes or sensitive information.",invalid:"Briefly describe the task within the displayed limit (at least 10 characters).",legacy:"No description was provided for this older request.",edit:"Edit description and time",repeat:"Republish request"}
 };
 function orderTimeEditor(row) {
   const copy=editCopy[locale], panel=document.createElement("div");
@@ -937,7 +937,7 @@ function makeFeedbackPage(){
  const root=n("article");root.id="siteFeedback";const type=n("select"),message=n("textarea"),send=n("button",w.send),list=n("div"),refresh=n("button",w.refresh);
  list.id="siteFeedbackList";type.setAttribute("aria-label",w.type);for(const k of ["bug","idea","question","other"])type.add(new Option(w[k],k));message.id="siteFeedbackMessage";message.rows=4;message.maxLength=textLimit("support");message.placeholder=w.message;message.setAttribute("aria-label",w.message);message.style.width="100%";send.type=refresh.type="button";send.disabled=true;
  message.oninput=()=>send.disabled=message.value.trim().length<3;
- send.onclick=async()=>{send.disabled=true;try{await api("site-feedback",{action:"create",type:type.value,text:message.value.trim()});message.value="";noticeToast(w.sent);await refreshSiteFeedback(true);}catch{noticeToast(w.error,{error:true});}finally{send.disabled=message.value.trim().length<3;}};
+ send.onclick=async()=>{send.disabled=true;try{await api("site-feedback",{action:"create",type:type.value,text:message.value.trim()});message.value="";message.dispatchEvent(new Event("input"));noticeToast(w.sent);await refreshSiteFeedback(true);}catch{noticeToast(w.error,{error:true});}finally{send.disabled=message.value.trim().length<3;}};
  refresh.onclick=()=>refreshSiteFeedback(true).catch(()=>noticeToast(w.error,{error:true}));
  root.append(n("p",w.hint),type,message,send,n("h2",w.history),refresh,list);characterCounter(message,"support",locale);return root;
 }
@@ -1290,7 +1290,7 @@ function openOrderDraft(order, target) {
     required: true, selectedCity: order.city,
   });
   setOrderHelpMode(order.labour||order.reimbursement?"paid":"free",{category:order.category,keepPrice:true});renderOrderSpecialty(order.specialty);
-  el("orderDescription").value=order.task_description||"";
+  el("orderDescription").value=order.task_description||"";el("orderDescription").dispatchEvent(new Event("input"));
   el("orderDate").value = helsinkiDate(Date.now() + 86400000);
   el("fold").checked = false;
   el("labour").value = new Intl.NumberFormat(locale, {useGrouping:false}).format(order.labour / 100);
@@ -1756,7 +1756,7 @@ el("app").onclick = async (e) => {
       if(!start||!end||start<=Date.now()||end<=start||end-start>86400000||end>Date.now()+366*86400000){noticeToast(copy.invalid,{error:true});return;}
       target.disabled=true;
       try{
-        const description=field("description")?.value.trim()||"";if(description.length<10||description.length>2000){field("description")?.focus();panel.querySelector(".edit-notice").textContent=taskCopy[locale].invalid;return;}
+        const description=field("description")?.value.trim()||"";if(description.length<10||description.length>textLimit("order")){field("description")?.focus();panel.querySelector(".edit-notice").textContent=taskCopy[locale].invalid;return;}
         const result=await api("orders/reschedule",{id:Number(target.dataset.saveTime),revision:Number(panel.dataset.revision),start,end,description,open:!!field("open")?.checked});
         panel.hidden=true;await orders();
         noticeToast(copy[result.repeated?"published":"saved"]+" #"+result.id,{dest:"orders",icon:"📅"});
@@ -1984,7 +1984,7 @@ el("app").onclick = async (e) => {
           navigateScreen("orders");
           repeatTarget = null;
           el("repeatOrder").hidden = true;
-          el("matches").replaceChildren();el("orderDescription").value="";markFormSaved("order");
+          el("matches").replaceChildren();el("orderDescription").value="";el("orderDescription").dispatchEvent(new Event("input"));markFormSaved("order");
         } catch (error) {
           if (error.code === "customer_occupied") {
             const message = error.message + (error.orderId ? " (#" + error.orderId + ")" : "");

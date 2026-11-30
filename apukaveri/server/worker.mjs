@@ -663,7 +663,18 @@ export default {
       const dispute=await disputeApi({path,post,b,user,sql,json,now,env,url});
       if(dispute)return dispute;
       const chat = await orderChat({path,post,b,user,sql,json,now,env,url,covers});
-      if (chat) return chat;
+      if (chat){
+        if(env.invitationPilot&&user.pilot_role&&!post&&chat.ok&&["/api/chat/thread","/api/chat/pre/thread"].includes(path)){
+          const data=await chat.clone().json();
+          if(data.order){
+            // Count original messages only; promoted preliminary messages must not be counted twice.
+            const dayStart=Math.floor(now/86400000)*86400000;
+            const usage=await sql("SELECT COUNT(*) messages,COALESCE(SUM(length(body)),0) chars FROM (SELECT body FROM order_messages WHERE sender=? AND kind='text' AND pre_message_id IS NULL AND created>=? UNION ALL SELECT body FROM pre_order_messages WHERE sender=? AND created>=?)",user.id,dayStart,user.id,dayStart).first();
+            return json({...data,chatUsage:{...usage,warning:textPolicy.chatWarning}});
+          }
+        }
+        return chat;
+      }
       const wallet = await testWallet(path, post, b, user, sql, json);
       if (wallet) return wallet;
       const financial = await finance(

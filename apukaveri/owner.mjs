@@ -765,11 +765,11 @@ function translationAdminPanel(){
  const root=n("section"),state=n("p"),status=n("p"),stats=n("div"),form=n("div"),save=n("button",w.save),refresh=n("button",w.refresh),input=n("input"),label=n("label");
  root.id="translationAdmin";root.classList.add("translation-admin");form.className="translation-settings-grid";stats.className="translation-stats";status.setAttribute("role","status");input.type="checkbox";input.disabled=true;label.className="admin-check";label.append(input,n("span",w.enable));save.type=refresh.type="button";save.disabled=true;
  const fields=Object.keys(FIELD_CAPS),controls=new Map();let dirty=false,busy=false;
- const numeric=(key,min,max)=>{const e=n("input");e.type="number";e.min=min;e.max=max;e.step=1;e.required=true;e.setAttribute("aria-label",key);controls.set(key,e);e.oninput=()=>{dirty=true;save.disabled=busy;};return e;};
+ const numeric=(key,min,max)=>{const e=n("input");e.id="translation-limit-"+key.replace(".","-");e.type="number";e.min=min;e.max=max;e.step=1;e.required=true;e.setAttribute("aria-label",key);controls.set(key,e);e.oninput=()=>{dirty=true;save.disabled=busy;};return e;};
  const grid=n("div");grid.className="translation-limit-table";grid.append(n("strong",""),n("strong",w.site),n("strong",w.perAccount),n("span",w.requests),numeric("requests",1,30),numeric("accountRequests",1,30),n("span",w.chars),numeric("chars",100,60000),numeric("accountChars",100,60000));
  const table=n("div");table.className="translation-limit-table";table.append(n("strong",w.fields),n("strong",w.write),n("strong",w.translate));
  fields.forEach((k,i)=>table.append(n("span",w.names[i]),numeric("write."+k,k==="bio"?30:k==="order"||k==="experience"?10:3,FIELD_CAPS[k]),numeric("translate."+k,0,FIELD_CAPS[k])));
- form.append(grid,table,save);root.append(n("h2",w.title),state,label,n("p",w.hint),form,status,stats,refresh,translationPreference(lang,"owner",true));
+ const warningLabel=n("label",({ru:"Предупреждать о большом объёме чата (символов в сутки; 0 — выключено)",fi:"Varoitus pitkästä keskustelusta (merkkiä päivässä; 0 = pois)",en:"Chat usage warning (characters per day; 0 = off)"}[lang]));warningLabel.append(numeric("chatWarning",0,100000));form.append(grid,table,warningLabel,save);root.append(n("h2",w.title),state,label,n("p",w.hint),form,status,stats,refresh,translationPreference(lang,"owner",true));
  const format=v=>Number(v||0).toLocaleString(lang);
  const paint=data=>{
   state.textContent=data.ready?w.ready:w.notReady;input.checked=data.enabled;input.disabled=!data.ready||busy;
@@ -780,7 +780,7 @@ function translationAdminPanel(){
   for(const a of data.accounts){const card=n("div");card.className="translation-stat-card";card.append(n("strong",a.alias+" · #"+a.account),n("p",w.used+": "+format(a.today_chars)+" / "+format(data.policy.accountChars)+" · "+format(a.today_requests)+" / "+format(data.policy.accountRequests)),n("p",w.month+": "+format(a.month_chars)+" · "+format(a.month_requests)+" "+w.requests.toLowerCase()));users.append(card);}stats.append(users);
  };
  const load=async()=>{try{paint(await api("admin/translation"));}catch{state.textContent=w.error;}};
- save.onclick=async()=>{const p=structuredClone(DEFAULT_POLICY);for(const [k,e] of controls){const [a,b]=k.split(".");if(b)p[a][b]=Number(e.value);else p[a]=Number(e.value);}if(!validPolicy(p)){status.textContent=w.error;return;}busy=true;save.disabled=true;try{const data=await api("admin/translation",{policy:p});dirty=false;paint(data);status.textContent=w.saved;}catch{status.textContent=w.error;}finally{busy=false;save.disabled=!dirty;await load();}};
+ save.onclick=async()=>{const p=structuredClone(DEFAULT_POLICY);for(const [k,e] of controls){const [a,b]=k.split(".");if(b)p[a][b]=Number(e.value);else p[a]=Number(e.value);}if(!validPolicy(p)){status.textContent=w.error;return;}busy=true;save.disabled=true;try{const data=await api("admin/translation",{policy:p});dirty=false;for(const e of controls.values())dirtyAdminFields.delete(e.id);paint(data);status.textContent=w.saved;}catch{status.textContent=w.error;}finally{busy=false;save.disabled=!dirty;await load();}};
  input.onchange=async()=>{busy=true;input.disabled=true;try{paint(await api("admin/translation",{enabled:input.checked}));}catch{status.textContent=w.error;}finally{busy=false;await load();}};
  refresh.onclick=load;load();return root;
 }

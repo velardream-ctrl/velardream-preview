@@ -219,8 +219,9 @@ test("translation pilot is owner-controlled, free-confirmed, account-scoped and 
  for(let i=0;i<6;i++)assert.equal((await (await call(adminPath,{...body,text:"Admin "+i},owner)).json()).status,"ok");
  assert.equal((await (await call(adminPath,{...body,text:"Global limit"},owner)).json()).status,"limit");
  const report=await (await call("admin/translation",undefined,owner)).json();assert.equal(report.used,30);assert.ok(report.totals.today_chars>0);assert.equal(report.accounts.length,3);
- const policy=structuredClone(report.policy);policy.translate.chat=5;policy.write.support=10;
+ const policy=structuredClone(report.policy);policy.translate.chat=5;policy.write.support=10;policy.chatWarning=1234;
  assert.equal((await call("admin/translation",{policy},owner)).status,200);
+ assert.equal((await (await call("translation",undefined,one)).json()).policy.chatWarning,1234);
  assert.equal((await (await call("translation",{...body,text:"Longer text"},one)).json()).status,"field_limit");
  assert.equal((await call("site-feedback",{action:"create",type:"idea",text:"Too long for this limit"},one)).status,400);
  assert.equal((await call("site-feedback",{action:"create",type:"idea",text:"Short idea"},one)).status,201);
