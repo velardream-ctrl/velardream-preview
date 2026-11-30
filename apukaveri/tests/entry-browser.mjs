@@ -132,6 +132,25 @@ try{
    assert.deepEqual(JSON.parse(stored.schedule).overrides[date],[{start:"09:00",end:"12:00"},{start:"15:00",end:"19:00"}]);
    await Promise.all([page.waitForResponse(r=>r.url().endsWith("/api/profile/availability")),calendar.locator('[data-cal-action="offDay"]').click()]);
    const changed=await (await context.request.get(base+"/api/me")).json();assert.deepEqual(JSON.parse(changed.schedule).overrides[date],[]);
+   const ownerContext=await browser.newContext({ignoreHTTPSErrors:true,serviceWorkers:"block"});
+   const ownerAuth=await ownerContext.request.post(base+"/api/admin/login",{headers:{Origin:base},data:{password:secret}});assert.equal(ownerAuth.status(),200);
+   const generated=await ownerContext.request.post(base+"/api/admin/invitations",{headers:{Origin:base},data:{action:"create"}});assert.equal(generated.status(),201);
+   const {token}=await generated.json();await ownerContext.close();
+   const newcomer=await browser.newContext({...devices["iPhone 13"],viewport:{width:390,height:844},ignoreHTTPSErrors:true,serviceWorkers:"block"});
+   await newcomer.addInitScript(()=>localStorage.setItem("apukaveri-demo-language","ru"));
+   const signup=await newcomer.newPage();await signup.goto(base+"/#invite="+token);
+   await signup.locator('[data-entry-role="customer"]').click();
+   await signup.getByRole("heading",{name:"Регистрация по приглашению"}).waitFor();
+   const username="test"+kind.toLowerCase();
+   await signup.locator("#inviteLogin").fill(username);await signup.locator("#invitePassword").fill(pass);await signup.locator("#inviteRepeat").fill(pass);
+   await signup.locator("#acceptTerms").check();await signup.locator("#ackPrivacy").check();
+   const [created]=await Promise.all([signup.waitForResponse(r=>r.url().endsWith("/api/pilot/register")),signup.locator("#registerInvite").click()]);assert.equal(created.status(),201,await created.text());
+   await signup.locator('.role-choice.customer[aria-pressed="true"]').waitFor();
+   assert.equal((await (await newcomer.request.get(base+"/api/me")).json()).pilot_role,"customer");
+   assert.ok(!signup.url().includes("invite="));
+   await newcomer.request.post(base+"/api/logout",{headers:{Origin:base},data:{}});await signup.goto(base+"/");
+   await signup.locator('[data-entry-role="customer"]').click();await signup.locator("#email").fill(username);await signup.locator("#pwd").fill(pass);await signup.locator('[data-action="7"]').click();
+   await signup.locator('.role-choice.customer[aria-pressed="true"]').waitFor();await newcomer.close();
    console.log("PASS "+kind+": entry portals, mismatched login, secure switching, separate sessions");
   }finally{await browser.close();}
  }
