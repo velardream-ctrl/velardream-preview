@@ -138,5 +138,18 @@ test("required task, correct recipient, author-only revisions and promotion",asy
  assert.equal((await call("confirm",{...completion,id:905},buyer)).status,409);
  assert.equal(one("SELECT status FROM test_card_payments WHERE order_id=905").status,"reserved");
  assert.equal(one("SELECT stars FROM ratings WHERE order_id=905"),undefined);
+ // A voice note sent before booking stays accessible to the same participants after promotion.
+ const openPair={id:openId,helper:102};
+ assert.equal((await call("chat/pre/send",{...openPair,voice},buyer)).status,201);
+ const preVoiceThread=await (await call("chat/pre/thread?id="+openId+"&helper=102",undefined,helper)).json(),preVoice=preVoiceThread.messages.find(m=>m.body.startsWith("[[ak-voice:"));
+ assert.ok(preVoice);
+ const preVoicePath="chat/pre/voice?id="+openId+"&helper=102&message="+preVoice.id;
+ assert.equal((await call(preVoicePath,undefined,outsider)).status,404);
+ assert.deepEqual(await (await call(preVoicePath,undefined,helper)).json(),voice);
+ const offered=one("SELECT revision FROM orders WHERE id=?",openId);
+ const booked=await call("claim",{id:openId,revision:offered.revision},helper);assert.equal(booked.status,200,await booked.clone().text());
+ const bookedVoice=(await (await call("chat/thread?id="+openId,undefined,buyer)).json()).messages.find(m=>m.body===preVoice.body);
+ assert.ok(bookedVoice);assert.deepEqual(await (await call("chat/voice?id="+openId+"&message="+bookedVoice.id,undefined,helper)).json(),voice);
+
 
 });
