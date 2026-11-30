@@ -67,7 +67,7 @@ export function characterCounter(input,field,locale){
  if(!input||input.dataset.characterCounter)return;
  input.dataset.characterCounter="1";input.maxLength=textLimit(field);input.placeholder=briefHints[locale]?.[field]||input.placeholder;
  const counter=document.createElement("small");counter.className="character-counter";
- const update=()=>{counter.textContent=input.value.length+" / "+input.maxLength+" "+words(locale).chars;counter.classList.toggle("over",input.value.length>input.maxLength);};
+ const update=()=>{const label={ru:"Для перевода",fi:"Käännösraja",en:"For translation"}[locale],limit=policy.translate[field];counter.textContent=input.value.length+" / "+input.maxLength+" "+words(locale).chars+(limit>0&&limit<input.maxLength?" · "+label+": "+limit:"");counter.classList.toggle("over",input.value.length>input.maxLength);};
  input.addEventListener("input",update);input.after(counter);update();return counter;
 }
 export function configureTranslation({scope="",enabled=false,admin=false}={}){

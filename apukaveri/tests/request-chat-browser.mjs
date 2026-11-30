@@ -53,7 +53,7 @@ try{
    await a.locator('[data-screen-link="create"]:visible').first().click();
    const field=a.locator("#orderDescription");await field.waitFor({state:"visible"});
    assert.equal(await field.getAttribute("required"),"");
-   assert.equal(await field.getAttribute("maxlength"),"2000");
+   assert.equal(await field.getAttribute("maxlength"),"1500");
    await a.locator('[data-action="18"]:visible').click();
    assert.equal(await field.evaluate(n=>n.validity.valueMissing),true);
    const description="Browser QA: walk the dog and use the blue leash.";
@@ -70,6 +70,8 @@ try{
    assert.match(await b.locator(".chat-person").innerText(),/#101/);
    assert.match(await b.locator(".chat-recipient").innerText(),/#102.*#101/);
    assert.equal(await b.locator(".task-description-card:visible").last().innerText().then(x=>x.includes(description)),true);
+   assert.equal(await b.locator(".chat-compose textarea").getAttribute("maxlength"),"1000");
+   await b.locator(".chat-usage-rule").getByText("Чат предназначен",{exact:false}).waitFor();
    await b.locator(".chat-compose textarea").fill("Mistaken test message");
    await b.locator(".chat-compose button").click();
    const bubble=b.locator(".chat-bubble.own").filter({hasText:"Mistaken test message"});await bubble.waitFor();
@@ -80,10 +82,12 @@ try{
    await b.locator(".chat-bubble.own").getByRole("button",{name:"Сохранить",exact:true}).click();
    const revised=b.locator(".chat-bubble.own").filter({hasText:"Corrected test message"});await revised.waitFor();
    // Explicitly enable machine translation and test original toggle using a fake provider.
+   const translationRequests=[];b.on("request",r=>{if(r.url().endsWith("/api/translation")&&r.method()==="POST")translationRequests.push(r);});
    await b.evaluate(()=>localStorage.setItem("apukaveri-translation-optin-user-102","1"));
    await b.evaluate(async()=>{const url=[...document.scripts].find(s=>s.src.includes("sandbox.mjs")).src;const version=new URL(url).search;const {configureTranslation}=await import("/order-chat-ui.mjs"+version);configureTranslation({scope:"user-102",enabled:true});});
+   assert.equal(translationRequests.length,0);
    await revised.getByRole("button",{name:"Показать перевод",exact:true}).click();
-   const translated=b.locator(".chat-bubble.own").filter({hasText:"Исправленное тестовое сообщение"});await translated.waitFor();
+   const translated=b.locator(".chat-bubble.own").filter({hasText:"Исправленное тестовое сообщение"});await translated.waitFor();assert.equal(translationRequests.length,1);
    await translated.getByRole("button",{name:"Показать оригинал",exact:true}).click();await revised.waitFor();
    await b.evaluate(async()=>{const version=new URL([...document.scripts].find(s=>s.src.includes("sandbox.mjs")).src).search;const {configureTranslation}=await import("/order-chat-ui.mjs"+version);configureTranslation({scope:"user-102",enabled:false});});
    await revised.waitFor();
