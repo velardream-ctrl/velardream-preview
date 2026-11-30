@@ -13,6 +13,13 @@ export async function orderChat({path,post,b,user,sql,json,now,env,url,covers}) 
     const rows=[...results,...(pre||[])].sort((a,b)=>(b.last_at||0)-(a.last_at||0)||a.start-b.start);
     // Look up thumbnails and helper ratings only for already-authorized chat participants.
     const peerOf=r=>r.customer===user.id?(r.helper??r.provider):r.customer;
+    if(url.searchParams.has("photo")){
+      const id=Number(url.searchParams.get("photo"));
+      if(!Number.isSafeInteger(id)||id<=0||!rows.some(r=>peerOf(r)===id))return json({},404);
+      const active=await sql("SELECT 1 FROM accounts WHERE id=? AND account_state='active'",id).first();
+      if(!active)return json({},404);
+      return json((await sql("SELECT jpeg FROM avatar_photos WHERE user=?",id).first())||{});
+    }
     const peers=[...new Set(rows.map(peerOf).filter(id=>Number.isSafeInteger(id)&&id>0&&id!==user.id))],profiles=new Map();
     for(let i=0;i<peers.length;i+=40){const ids=peers.slice(i,i+40),marks=ids.map(()=>"?").join(",");const {results:people}=await sql("SELECT p.user,a.pixels avatar,(SELECT AVG(r.stars) FROM ratings r JOIN orders o ON o.id=r.order_id WHERE o.provider=p.user) rating,(SELECT COUNT(*) FROM ratings r JOIN orders o ON o.id=r.order_id WHERE o.provider=p.user) rating_count FROM profiles p LEFT JOIN avatars a ON a.user=p.user WHERE p.user IN ("+marks+")",...ids).all();for(const p of people)profiles.set(p.user,p);}
     return json(rows.map(r=>{const p=profiles.get(peerOf(r));return {...r,avatar:p?.avatar||null,rating:r.customer===user.id?p?.rating??null:null,rating_count:r.customer===user.id?p?.rating_count??0:0};}));
