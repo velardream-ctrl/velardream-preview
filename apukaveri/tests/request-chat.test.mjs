@@ -91,6 +91,24 @@ test("required task, correct recipient, author-only revisions and promotion",asy
  full=await (await call(final,undefined,buyer)).json();const formal=full.messages.find(m=>m.body==="Formal dispute evidence");
  assert.equal(formal.editable,0);assert.equal((await call("chat/delete",{id,message:formal.id},buyer)).status,409);
  assert.ok(one("SELECT count(*) n FROM chat_text_revisions").n>=4);
+ // Voice transport, quota and expiry: use a synthetic container header for API boundary tests.
+ const payload=Buffer.concat([Buffer.from([0x1a,0x45,0xdf,0xa3]),Buffer.alloc(64)]).toString("base64"),voice={audio:payload,mime:"audio/webm",duration:20};
+ assert.equal((await call("chat/send",{id,voice:{...voice,duration:31}},helper)).status,400);
+ assert.equal((await call("chat/send",{id,voice},outsider)).status,404);
+ assert.equal((await call("chat/send",{id,voice},helper)).status,201);
+ const voiceThread=await (await call(final,undefined,buyer)).json(),voiceMessage=voiceThread.messages.find(m=>m.body.startsWith("[[ak-voice:"));
+ assert.ok(voiceMessage);assert.ok(!JSON.stringify(voiceThread).includes(payload));
+ const voicePath="chat/voice?id="+id+"&message="+voiceMessage.id;
+ assert.equal((await call(voicePath,undefined,outsider)).status,404);
+ assert.deepEqual(await (await call(voicePath,undefined,buyer)).json(),voice);
+ assert.equal((await call("chat/edit",{id,message:voiceMessage.id,text:"Replace voice"},helper)).status,409);
+ assert.equal((await call("chat/send",{id,text:voiceMessage.body},helper)).status,400);
+ for(let i=1;i<20;i++)assert.equal((await call("chat/send",{id,voice},helper)).status,201);
+ assert.equal((await call("chat/send",{id,voice},helper)).status,429);
+ run("UPDATE chat_voice SET expires=? WHERE order_id=?",Date.now()-1,id);
+ assert.equal((await call(voicePath,undefined,buyer)).status,410);
+ assert.equal(one("SELECT count(*) n FROM chat_voice WHERE order_id=?",id).n,0);
+
  // Real per-order metadata for an authorized participant.
  const chatList=await (await call("chat/list",undefined,buyer)).json();
  const chat=chatList.find(x=>x.id===id&&!x.preliminary);assert.equal(chat.avatar,thumbnail);assert.ok(chat.message_count>=3);assert.equal(chat.dispute_status,"open");
