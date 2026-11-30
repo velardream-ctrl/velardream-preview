@@ -1,5 +1,5 @@
 import {DEFAULT_POLICY,readPolicy,detectTextLanguage} from "./translation-policy.mjs";
-import {displayThumbnail} from "./profile-tools.mjs";
+import {displayThumbnail,hasAvatar,avatarPreviewButton} from "./profile-tools.mjs";
 import {volunteerIcon} from "./service-categories.mjs";
 const chatListCopy={
  ru:{all:"Все",active:"Активные",unread:"Непрочитанные",waiting:"Ожидают ответа",closed:"Закрытые",disputes:"Споры",search:"Поиск по чатам",empty:"Нет подходящих чатов",open:"Заказ открыт",clarify:"Уточнение",offerClosed:"Предложение закрыто",complete:"Завершено",cancelled:"Отменён",dispute:"Спор",resolved:"Спор решён",pending:"Ожидает ответа",messages:"Сообщений",unreadCount:"Непрочитанных",rating:"Рейтинг",yesterday:"Вчера"},
@@ -216,8 +216,8 @@ export function createOrderChat({api,getLocale,getUser,getCategories,onViewHelpe
       const query=chatQuery.trim().toLocaleLowerCase(),visibleItems=items.filter(item=>matches(item,chatFilter)&&(!query||[item.alias,category(item.category),"#"+item.id,String(item.id)].some(v=>String(v||"").toLocaleLowerCase().includes(query))));
       if(!visibleItems.length)rows.append(node("p","chat-muted",w.empty));
       for(const item of visibleItems){
-        const state=chatListState(item),b=btn("",()=>openOrder(item.id,undefined,item.helper),"chat-list-item"+(item.unread?" chat-unread-item":""));b.dataset.chatOrderId=String(item.id);b.dataset.chatState=state;
-        const avatar=node("span","chat-list-avatar");avatar.setAttribute("aria-hidden","true");if(item.avatar&&/^[A-Za-z0-9+/]{12288}$/.test(item.avatar)){const canvas=node("canvas");canvas.width=canvas.height=48;displayThumbnail(canvas,item.avatar);avatar.append(canvas);}else{avatar.textContent=String(item.alias||"?").trim().slice(0,1).toLocaleUpperCase()||"?";}
+        const state=chatListState(item),b=node("div","chat-list-item"+(item.unread?" chat-unread-item":"")),open=btn("",()=>openOrder(item.id,undefined,item.helper),"chat-list-open");open.setAttribute("aria-label",item.alias+" · "+category(item.category));b.dataset.chatOrderId=String(item.id);b.dataset.chatState=state;
+        const avatar=node(hasAvatar(item.avatar)?"button":"span","chat-list-avatar");if(hasAvatar(item.avatar)){avatarPreviewButton(avatar,()=>item.avatar,()=>item.alias,lang);const canvas=node("canvas");canvas.width=canvas.height=48;displayThumbnail(canvas,item.avatar);avatar.append(canvas);}else{avatar.textContent=String(item.alias||"?").trim().slice(0,1).toLocaleUpperCase()||"?";}
         const body=node("span","chat-list-text"),top=node("span","chat-list-top"),name=node("strong","chat-list-name",item.alias);top.append(name);
         if(item.rating_count>0&&Number.isFinite(Number(item.rating))){const value=new Intl.NumberFormat(lang(),{minimumFractionDigits:1,maximumFractionDigits:1}).format(Number(item.rating));const rating=node("span","chat-list-rating","★ "+value+" ("+item.rating_count+")");rating.setAttribute("aria-label",w.rating+" "+value+" / 5 ("+item.rating_count+")");top.append(rating);}
         const subject=node("span","chat-list-subject"),c=getCategories().find(c=>c.id===item.category),serviceIcon=node("span","chat-list-service-icon");serviceIcon.setAttribute("aria-hidden","true");if(c?.id===13)serviceIcon.innerHTML=volunteerIcon;else serviceIcon.textContent=c?.icon||"🤝";const serviceName=node("span","chat-list-service-name"),serviceLabel=c?.[lang()]||t("order");if(lang()==="ru"&&serviceLabel==="Сборка мебели и мелкий ремонт"){serviceName.append(node("span","chat-service-phrase","Сборка мебели"),document.createTextNode(" "),node("span","chat-service-phrase","и мелкий ремонт"));}else serviceName.textContent=serviceLabel;subject.append(serviceIcon,serviceName);
@@ -225,7 +225,7 @@ export function createOrderChat({api,getLocale,getUser,getCategories,onViewHelpe
         body.append(subject,preview);
         const time=node("span","chat-list-time",stamp(item.last_at)),meta=node("span","chat-list-meta");meta.append(node("span","chat-list-state state-"+state,w[state]));
         const counts=node("span","chat-list-counts"),total=node("span","chat-list-total",String(item.message_count??0));total.title=w.messages+": "+(item.message_count??0);total.setAttribute("aria-label",total.title);counts.append(total);
-        if(item.unread){const unread=node("span","chat-badge",String(item.unread));unread.setAttribute("aria-label",w.unreadCount+": "+item.unread);counts.append(unread);}meta.append(counts);b.append(top,time,avatar,body,meta);rows.append(b);
+        if(item.unread){const unread=node("span","chat-badge",String(item.unread));unread.setAttribute("aria-label",w.unreadCount+": "+item.unread);counts.append(unread);}meta.append(counts);b.append(top,time,avatar,body,meta,open);rows.append(b);
       }
     }
     search.addEventListener("input",()=>{chatQuery=search.value;paintRows();});toolbar.append(search,tabs);target.append(toolbar,rows);paintRows();
@@ -305,7 +305,7 @@ export function createOrderChat({api,getLocale,getUser,getCategories,onViewHelpe
       target.replaceChildren();shell=node("div","chat-thread");
       shell.append(btn("‹ "+t("back"),()=>{reset();renderList();refresh();},"chat-back"),node("h3","chat-person"),node("p","chat-order-meta"),node("div","chat-commands"),node("div","chat-proposal-form"),node("div","chat-messages"),node("p","chat-usage-rule"),node("div","chat-compose"));target.append(shell);
     }
-    const o=thread.order,heading=shell.querySelector(".chat-person");heading.textContent=party(o)+" · "+o.alias+" (#"+peer(o)+")";
+    const o=thread.order,heading=shell.querySelector(".chat-person");heading.textContent=party(o)+" · "+o.alias+" (#"+peer(o)+")";const photo=list.find(item=>peer(item)===peer(o)&&hasAvatar(item.avatar))?.avatar;if(photo){const avatar=node("button","chat-thread-avatar"),canvas=node("canvas");canvas.width=canvas.height=48;displayThumbnail(canvas,photo);avatar.append(canvas);avatarPreviewButton(avatar,()=>photo,()=>o.alias,lang);heading.prepend(avatar); }
     if(getUser().pilot_role==="customer"&&onViewHelper){const view=btn({ru:"Посмотреть анкету",fi:"Katso esittely",en:"View profile"}[lang()],()=>onViewHelper(peer(o)),"secondary-action chat-profile-link");heading.append(view);}
     shell.querySelector(".chat-order-meta").textContent=category(o.category)+" · #"+o.id+" · "+fmt(o.start)+" – "+fmt(o.end);
     const command=shell.querySelector(".chat-commands");command.replaceChildren();
