@@ -1,4 +1,4 @@
-import {sendVoice,readVoice,reservedVoiceText} from "./chat-voice.mjs";
+import {sendVoice,readVoice,reservedVoiceText,voiceMetadata} from "./chat-voice.mjs";
 import {notifyUser} from "./pilot-push.mjs";
 
 // Availability is calculated independently of conversation history. Opening chat never claims a job.
@@ -30,7 +30,7 @@ export async function preliminaryChat({path,post,b,user,sql,json,now,env,url,cov
   if(!Number.isSafeInteger(before)||before<=0)return json({},400);
   const messages=(await sql("SELECT id,sender,body,created,revision_id,deleted,edited_at,1 editable,'text' kind FROM visible_pre_messages WHERE order_id=? AND helper=? AND id<? ORDER BY id DESC LIMIT 100",id,helper,before).all()).results.reverse();
   const read=await sql("SELECT last_id FROM pre_order_reads WHERE order_id=? AND helper=? AND reader=?",id,helper,other).first();
-  return json({order:describe(o),messages,can_write:canWrite,can_propose:false,pending_id:null,other_read:read?.last_id||0,preliminary:true});
+  return json({order:describe(o),messages:await voiceMetadata(sql,now,id,messages),can_write:canWrite,can_propose:false,pending_id:null,other_read:read?.last_id||0,preliminary:true});
  }
  if(post&&["/api/chat/pre/edit","/api/chat/pre/delete"].includes(path)){
   const body=path.endsWith("/delete")?null:typeof b.text==="string"?b.text.trim():"";
