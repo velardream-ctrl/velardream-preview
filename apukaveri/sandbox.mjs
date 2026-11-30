@@ -7,7 +7,7 @@ import { termsVersion, privacyVersion, registrationCopy } from "./registration-t
 import { showLanguageChoices, readLanguageChoices } from "./profile-languages.mjs";
 import { setLocationSelects } from "./location-select.mjs";
 import { resolveHelsinki, helsinkiDate } from "./helsinki.mjs";
-import { uploadThumbnail, displayThumbnail } from "./profile-tools.mjs";
+import { uploadThumbnail, displayThumbnail, hasAvatar, avatarPreviewButton } from "./profile-tools.mjs";
 const words = [
   [
     "Apua lähellä, kun sitä tarvitset.",
@@ -1114,10 +1114,10 @@ function directoryRating(h){
 function buildDirectoryCard(h,selected=null,requested=false,full=false){
  const w=directoryWords[locale],n=(tag,text)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;return e;};
    const card=n("section");card.className="directory-card";card.dataset.helperId=String(h.user);
-   const head=n(full?"div":"button");head.className="directory-person";if(!full){head.type="button";head.setAttribute("aria-expanded",String(!!requested));}
-   const avatar=n("span");avatar.className="directory-avatar";if(h.avatar&&/^[A-Za-z0-9+/]{12288}$/.test(h.avatar)){const canvas=n("canvas");canvas.width=canvas.height=48;displayThumbnail(canvas,h.avatar);avatar.append(canvas);}else{avatar.innerHTML=uiIcon("person");}
+   const head=n("div");head.className="directory-person";let open=null;if(!full){head.setAttribute("aria-expanded",String(!!requested));open=n("button");open.type="button";open.className="directory-person-open";open.setAttribute("aria-label",h.alias+" · "+w.view);open.setAttribute("aria-expanded",String(!!requested));}
+   const avatar=n(hasAvatar(h.avatar)?"button":"span");avatar.className="directory-avatar";if(hasAvatar(h.avatar)){avatarPreviewButton(avatar,()=>h.avatar,()=>h.alias,()=>locale);const canvas=n("canvas");canvas.width=canvas.height=48;displayThumbnail(canvas,h.avatar);avatar.append(canvas);}else{avatar.innerHTML=uiIcon("person");}
    const identity=n("span"),title=n("strong",h.alias),city=n("small",h.city);identity.className="directory-identity";city.className="directory-city";identity.append(title,city,directoryRating(h));
-   head.append(avatar,identity);if(!full){const arrow=n("span","›");arrow.className="directory-chevron";arrow.setAttribute("aria-hidden","true");head.append(arrow);}
+   head.append(avatar,identity);if(!full){const arrow=n("span","›");arrow.className="directory-chevron";arrow.setAttribute("aria-hidden","true");head.append(arrow,open);}
    const status=n("p",h.available?w.available:w.unavailable);status.className="directory-availability";
    const services=directoryServiceIcons(h.services);
    const cv=publicCv(h);cv.open=true;
@@ -1132,7 +1132,7 @@ function buildDirectoryCard(h,selected=null,requested=false,full=false){
    const detail=n("div");detail.className="directory-person-details";detail.hidden=!full&&!requested;
    const cw=directoryCompactWords[locale],label=n("label",cw.service);label.className="directory-order-picker";label.append(pick);pick.disabled=!h.available;actions.append(favourite,create,offer);
    detail.append(status,services,cv,label,actions,choices);
-   if(!full){const view=n("button",cw.full);view.type="button";view.className="directory-full-profile";view.onclick=()=>{directoryProfileId=h.user;navigateScreen("helper-profile");};detail.append(view);head.onclick=()=>{detail.hidden=!detail.hidden;head.setAttribute("aria-expanded",String(!detail.hidden));};}
+   if(!full){const view=n("button",cw.full);view.type="button";view.className="directory-full-profile";view.onclick=()=>{directoryProfileId=h.user;navigateScreen("helper-profile");};detail.append(view);open.onclick=()=>{detail.hidden=!detail.hidden;head.setAttribute("aria-expanded",String(!detail.hidden));open.setAttribute("aria-expanded",String(!detail.hidden));};}
    card.append(head,detail);return card;
 }
 async function loadDirectoryProfile(){
@@ -1293,7 +1293,7 @@ function render() {
       "</div></article>";
   else
     html += '<article id="providerProfile"><h2>'+personalCopy[locale].title+
-      '</h2><div class="helper-card-header"><canvas width="48" height="48" id="avatar" aria-label="'+personalCopy[locale].photo+'"></canvas><div><strong id="cardAlias"></strong><p id="cardDetails"></p><span id="cardRole" class="current-role"></span></div></div>'+
+      '</h2><div class="helper-card-header"><button type="button" id="ownAvatarPreview" class="own-avatar-preview"><canvas width="48" height="48" id="avatar"></canvas></button><div><strong id="cardAlias"></strong><p id="cardDetails"></p><span id="cardRole" class="current-role"></span></div></div>'+
       '<button type="button" id="editPersonal" class="profile-edit-button" aria-expanded="false" aria-controls="personalFields">✎ '+personalCopy[locale].edit+'</button>'+
       '<div id="personalFields" hidden><p class="profile-test-hint">'+personalCopy[locale].hint+'</p>'+
       '<label>'+personalCopy[locale].name+'<input id="profileAlias" required minlength="2" maxlength="40" autocomplete="off"></label>'+
@@ -1382,12 +1382,13 @@ function render() {
     el("date").onchange = showIntervals;
     showIntervals();
     displayThumbnail(el("avatar"), pixels);
+    const syncAvatarPreview=avatarPreviewButton(el("ownAvatarPreview"),()=>pixels,()=>me?.alias||"",()=>locale);
     el("photo").onchange = async (e) => {
       try {
         const value = await uploadThumbnail(e.target.files[0]);
         await api("avatar", { pixels: value });
         pixels = value;
-        displayThumbnail(el("avatar"), pixels);
+        displayThumbnail(el("avatar"), pixels);syncAvatarPreview();
         noticeToast(personalCopy[locale].saved,{dest:"profile"});
       } catch (err) {
         noticeToast(err.message,{error:true});
@@ -2005,7 +2006,7 @@ el("app").onclick = async (e) => {
     if (i === 52) {
       await api("avatar", { pixels: null });
       pixels = null;
-      displayThumbnail(el("avatar"), null);
+      displayThumbnail(el("avatar"), null);el("ownAvatarPreview").disabled=true;
     }
     if ([54, 55, 56].includes(i)) {
       const [type, k] = slotKey();
