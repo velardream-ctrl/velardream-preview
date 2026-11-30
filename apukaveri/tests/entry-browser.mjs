@@ -180,7 +180,14 @@ try{
    await signup.locator(".jessica-topics button").first().click();
    await signup.locator(".jessica-status").waitFor({state:"visible"});
    await signup.waitForFunction(()=>document.querySelector(".jessica-status").textContent==="");
-   await signup.locator(".jessica-form input").fill("Не пришла конкретная выплата номер 999");
+   assert.equal(await signup.locator("#walletPanel").isVisible(),false);
+    for(const question of ["Как мне стать помощником и начать зарабатывать на Apukaveri?","Я иногда помогаю соседям по хозяйству. Могу ли я получать за это деньги, если у меня нет своей фирмы?"]){
+     await signup.locator(".jessica-form input").fill(question);await signup.locator(".jessica-form button").click();
+     await signup.waitForFunction(()=>document.querySelector(".jessica-status").textContent==="");
+     assert.match(await signup.locator(".jessica-bubble:not(.own)").last().innerText(),/Реального заработка и выплат в пилоте пока нет/);
+     assert.equal(await signup.locator(".jessica-history .jessica-human").count(),0);
+    }
+    await signup.locator(".jessica-form input").fill("Не пришла конкретная выплата номер 999");
    await signup.locator(".jessica-form button").click();
    await signup.locator(".jessica-history .jessica-human").click();
    assert.equal(await signup.locator("#siteFeedbackMessage").inputValue(),"Не пришла конкретная выплата номер 999");
