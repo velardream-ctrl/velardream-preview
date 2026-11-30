@@ -33,6 +33,8 @@ export default {
       openLive:live?()=>live.fetch("https://live.internal/connect",{headers:{Upgrade:"websocket"}}):null,
       MODE: "synthetic",
       DB: env.DB,
+      AI: env.AI,
+      TRANSLATION_FREE_CONFIRMED: env.TRANSLATION_FREE_CONFIRMED,
       requireTestPayment: pilot || invitationPilot,
       invitationPilot,
       PILOT_ADMIN_PASSWORD: env.PILOT_ADMIN_PASSWORD,
@@ -58,7 +60,7 @@ export default {
       const response=await worker.fetch(request, serverEnv);
       // All subscribers receive only a generic wake-up signal. Each subsequent API read
       // is authenticated and scoped to its own user. Do not forward content or IDs.
-      const quiet=new Set(["/api/login","/api/register","/api/pilot/register","/api/admin/invitations","/api/push/subscribe","/api/search","/api/pilot-role","/api/logout","/api/admin/login","/api/admin/staff-login","/api/admin/logout","/api/admin/push/subscribe"]);
+      const quiet=new Set(["/api/login","/api/register","/api/pilot/register","/api/admin/invitations","/api/translation","/api/admin/translation/text","/api/admin/translation","/api/push/subscribe","/api/search","/api/pilot-role","/api/logout","/api/admin/login","/api/admin/staff-login","/api/admin/logout","/api/admin/push/subscribe"]);
       if(live&&ctx&&request.method==="POST"&&response.ok&&!quiet.has(url.pathname)){
         ctx.waitUntil(live.fetch("https://live.internal/signal",{method:"POST"}).catch(error=>console.warn("Live signal failed",String(error))));
       }

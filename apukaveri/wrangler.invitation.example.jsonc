@@ -18,6 +18,8 @@
     "MODE": "invitation-pilot",
     "PILOT_HOST": "apukaveri-closed-pilot.velardream.workers.dev"
   },
+  // Set TRANSLATION_FREE_CONFIRMED=true in the dashboard only after verifying Workers Free.
+  "ai": {"binding":"AI"},
   "durable_objects": {"bindings":[{"name":"LIVE_UPDATES","class_name":"LiveUpdates"}]},
   "migrations":[{"tag":"live-v1","new_sqlite_classes":["LiveUpdates"]}],
   "d1_databases": [
