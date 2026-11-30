@@ -852,10 +852,12 @@ function organizeAdmin(r,review){
  organizeSettings(sections.settings,{update:settings,notifications,account,translation:translationAdminPanel(),jessica:jessicaAdminPanel()});
  const sw=settingsCopy[lang];
  foldAdminSection(sections.orders.querySelector("section"),"order-filter",sw.filter);
- foldAdminSection(sections.orders.querySelector("section:not(details section)"),"order-list",sw.orders);
+ foldAdminSection([...sections.orders.children].find(n=>n.tagName==="SECTION"),"order-list",sw.orders);
  for(const [id,key] of [["rate","payment-policy"],["customer-fee-result","customer-fee"],["who","helper-fee"],["order","finance-entry"],["ledger","ledger"],["invoices","invoices"]])foldAdminSection(sections.finance.querySelector("#"+id)?.closest("section"),key);
  if(review.parentElement===sections.finance)foldAdminSection(review,"payment-review");
  foldAdminSection(sections.services.querySelector("#cat")?.closest("section"),"category-edit");
+ foldAdminSection(sections.services.querySelector("#helperAccessPanel"),"service-rules");
+ foldAdminSection(sections.users.querySelector("#pilotInvitations"),"invitations",sw.invites);
  foldAdminSection(sections.analytics.querySelector("#helpers")?.closest("section"),"helper-stats",sw.helpers);
  foldAdminSection(sections.logs.querySelector("#events")?.closest("section"),"events",sw.events);
  const output=el("status");panel.replaceChildren(...adminPages.map(k=>sections[k]),output);drawAdminNavigation();goAdmin(adminPage,false);syncAdminPush().catch(()=>{});
