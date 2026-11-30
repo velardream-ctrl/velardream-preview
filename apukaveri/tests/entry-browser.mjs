@@ -145,7 +145,7 @@ try{
    const ownerContext=await browser.newContext({ignoreHTTPSErrors:true,serviceWorkers:"block"});
    const ownerAuth=await ownerContext.request.post(base+"/api/admin/login",{headers:{Origin:base},data:{password:secret}});assert.equal(ownerAuth.status(),200);
    await ownerContext.addInitScript(()=>localStorage.setItem("apukaveri-demo-language","ru"));
-   const ownerPage=await ownerContext.newPage();await ownerPage.goto(base+"/admin#users");
+   const ownerPage=await ownerContext.newPage();await ownerPage.goto(base+"/admin#users");await ownerPage.locator('[data-admin-fold="invitations"] > summary').click();
    const create=ownerPage.locator("#createPilotInvitation");await create.waitFor({state:"visible"});
    assert.ok(await create.isDisabled());
    await ownerPage.locator("#pilotInviteName").fill("Виктория");
