@@ -16,7 +16,13 @@ test("required task, correct recipient, author-only revisions and promotion",asy
  }
  for(const id of [102,103])run("INSERT INTO helper_business(helper,business_id,business_name,status) VALUES(?,'0000000-0','Synthetic QA','test_approved')",id);
  const buyer=await signIn(101),helper=await signIn(102),outsider=await signIn(103);
+ const thumbnail=Buffer.alloc(48*48*4,120).toString("base64");
+ run("INSERT INTO avatars(user,pixels) VALUES(?,?)",102,thumbnail);
  const directory=await (await call("helpers/directory",undefined,buyer)).json();assert.equal(directory.total,2);assert.ok(directory.helpers.every(h=>!Object.hasOwn(h,"email")&&!Object.hasOwn(h,"schedule")));
+ assert.equal(directory.helpers.find(h=>h.user===102).avatar,thumbnail);
+ assert.equal(directory.helpers.find(h=>h.user===103).avatar,null);
+ assert.equal((await (await call("helpers/directory?id=102&sort=rating",undefined,buyer)).json()).helpers.length,1);
+ assert.equal((await call("helpers/directory?sort=bad",undefined,buyer)).status,400);
  assert.equal((await call("helpers/directory",undefined,helper)).status,403);
  const start=Math.ceil(Date.now()/60000)*60000+86400000,slot={kind:"planned",target:102,city:"Kitee",category:3,start,end:start+3600000,labour:2500};
  assert.equal((await call("orders",slot,buyer)).status,400);
