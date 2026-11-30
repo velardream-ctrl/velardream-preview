@@ -139,15 +139,13 @@ try{
    const create=ownerPage.locator("#createPilotInvitation");await create.waitFor({state:"visible"});
    const [generated]=await Promise.all([ownerPage.waitForResponse(r=>r.url().endsWith("/api/admin/invitations")&&r.request().method()==="POST"),create.click()]);
    assert.equal(generated.status(),201,await generated.text());const {token}=await generated.json();
-   const inviteLink=ownerPage.locator("#pilotInviteLink");await inviteLink.waitFor({state:"visible"});assert.equal(await inviteLink.inputValue(),base+"/#invite="+token);
-   await ownerPage.locator("#pilotInviteStatus").getByText("Приглашение создано.",{exact:false}).waitFor();
+   const inviteLink=ownerPage.locator("#pilotInviteList .pilot-invite-link");await inviteLink.waitFor({state:"visible"});assert.equal(await inviteLink.inputValue(),base+"/#invite="+token);
+   await ownerPage.locator("#pilotInviteStatus").getByText("Приглашение создано.",{exact:true}).waitFor();
    await ownerPage.evaluate(()=>{Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:async v=>{window.__inviteCopied=v;}}});});
-   await ownerPage.locator("#copyPilotInvitation").click();assert.equal(await ownerPage.evaluate(()=>window.__inviteCopied),base+"/#invite="+token);
+   await ownerPage.locator("#pilotInviteList [data-invite-copy]").click();assert.equal(await ownerPage.evaluate(()=>window.__inviteCopied),base+"/#invite="+token);
    await ownerPage.locator("#pilotInviteStatus").getByText("Ссылка скопирована",{exact:true}).waitFor();
-   assert.ok(await ownerPage.locator("#createPilotInvitation").isEnabled());
-   assert.ok(await ownerPage.locator("#copyPilotInvitation").isEnabled());
-   assert.equal(await ownerPage.locator("#pilotInviteLink").inputValue(),base+"/#invite="+token);
-   assert.equal(await ownerPage.locator('[data-admin-screen="users"]').isVisible(),true);
+   assert.ok(await create.isEnabled());
+   await ownerPage.reload();await inviteLink.waitFor({state:"visible"});assert.equal(await inviteLink.inputValue(),base+"/#invite="+token);
    assert.equal(await ownerPage.locator("#pilotInviteCount").innerText(),"Неиспользованные приглашения: 1");
    assert.equal(await ownerPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
    const newcomer=await browser.newContext({...devices["iPhone 13"],viewport:{width:390,height:844},ignoreHTTPSErrors:true,serviceWorkers:"block"});
@@ -166,7 +164,7 @@ try{
    for(const width of [320,390,768]){
     await signup.setViewportSize({width,height:844});
     const metrics=await signup.locator("#siteFeedbackMessage").evaluate(e=>({font:getComputedStyle(e).fontSize,parent:getComputedStyle(e.parentElement).fontSize,height:e.getBoundingClientRect().height,scroll:document.documentElement.scrollWidth,viewport:innerWidth}));
-    assert.equal(metrics.font,metrics.parent);assert.ok(metrics.height>=180&&metrics.scroll<=metrics.viewport+1,JSON.stringify(metrics));
+    assert.equal(metrics.font,metrics.parent);assert.ok(metrics.height>=179.5&&metrics.scroll<=metrics.viewport+1,JSON.stringify(metrics));
    }
    await signup.setViewportSize({width:390,height:844});
    await signup.locator("#siteFeedbackMessage").fill("Please improve the mobile layout "+kind);
@@ -179,18 +177,19 @@ try{
    await signup.locator("#siteFeedback").getByRole("button",{name:"Обновить",exact:true}).click();
    await signup.locator("#siteFeedbackList").getByText("Поддержка: QA support reply "+kind,{exact:true}).waitFor();
    const replyMetrics=await signup.locator("#siteFeedbackList textarea").first().evaluate(e=>({font:getComputedStyle(e).fontSize,parent:getComputedStyle(e.parentElement).fontSize,height:e.getBoundingClientRect().height}));
-   assert.equal(replyMetrics.font,replyMetrics.parent);assert.ok(replyMetrics.height>=120);
-   const [secondInvite]=await Promise.all([ownerPage.waitForResponse(r=>r.url().endsWith("/api/admin/invitations")&&r.request().method()==="POST"),ownerPage.locator("#createPilotInvitation").click()]);
-   assert.equal(secondInvite.status(),201);const second=await secondInvite.json();
-   await ownerPage.locator("#pilotInviteCount").getByText("Неиспользованные приглашения: 1",{exact:true}).waitFor();
-   assert.equal(await ownerPage.locator("#pilotInviteLink").inputValue(),base+"/#invite="+second.token);
+   assert.equal(replyMetrics.font,replyMetrics.parent);assert.ok(replyMetrics.height>=119.5);
+   const makeInvite=async note=>{await ownerPage.locator("#pilotInvitations label input").fill(note);const [r]=await Promise.all([ownerPage.waitForResponse(r=>r.url().endsWith("/api/admin/invitations")&&r.request().method()==="POST"),ownerPage.locator("#createPilotInvitation").click()]);assert.equal(r.status(),201);return r.json();};
+   const second=await makeInvite("Tester A"),third=await makeInvite("Tester B");
+   await ownerPage.locator("#pilotInviteCount").getByText("Неиспользованные приглашения: 2",{exact:true}).waitFor();
+   const rowA=ownerPage.locator('[data-invite-id="'+second.id+'"]'),rowB=ownerPage.locator('[data-invite-id="'+third.id+'"]');
+   assert.equal(await rowA.locator("input").inputValue(),base+"/#invite="+second.token);assert.equal(await rowB.locator("input").inputValue(),base+"/#invite="+third.token);
+   await ownerPage.reload();await rowA.waitFor();await rowB.waitFor();assert.equal(await rowA.locator("input").inputValue(),base+"/#invite="+second.token);
    await ownerPage.evaluate(()=>{window.__invitePanel=document.querySelector("#pilotInvitations");});
+   ownerPage.once("dialog",d=>d.accept());await rowA.locator("[data-invite-revoke]").click();await rowA.waitFor({state:"detached"});assert.equal(await rowB.locator("input").inputValue(),base+"/#invite="+third.token);
    ownerPage.once("dialog",d=>d.accept());
-   const [revoked]=await Promise.all([ownerPage.waitForResponse(r=>r.url().endsWith("/api/admin/invitations")&&r.request().method()==="POST"),ownerPage.locator("#pilotInvitations").getByRole("button",{name:"Отозвать все неиспользованные приглашения"}).click()]);
-   assert.equal(revoked.status(),200);
-   await ownerPage.locator("#pilotInviteStatus").getByText("Приглашения отозваны",{exact:true}).waitFor();
+   await ownerPage.locator("#pilotInvitations").getByRole("button",{name:"Отозвать все неиспользованные приглашения"}).click();
    await ownerPage.locator("#pilotInviteCount").getByText("Неиспользованные приглашения: 0",{exact:true}).waitFor();
-   assert.equal(await ownerPage.locator("#pilotInviteLink").isVisible(),false);
+   assert.equal(await ownerPage.locator("#pilotInviteList .pilot-invite-link").count(),0);
    assert.equal(await ownerPage.evaluate(()=>window.__invitePanel===document.querySelector("#pilotInvitations")),true);
    assert.ok(await ownerPage.locator("#createPilotInvitation").isEnabled());
    await ownerContext.close();

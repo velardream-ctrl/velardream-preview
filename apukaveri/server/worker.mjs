@@ -166,19 +166,46 @@ export default {
         ).run();
         return code;
       }
-      // Owner invitations are one-use pilot credentials, not email verification.
+      // Keep the original digest as the redemption credential. An independent, encrypted
+      // copy is recoverable only by the owner API; existing token rows need no migration.
       if(path==="/api/admin/invitations"){
         if(!env.invitationPilot||!adminMode||!user?.owner)return json({},403);
+        const key=await crypto.subtle.importKey("raw",await crypto.subtle.digest("SHA-256",bytes.encode("apukaveri-invite-copy-v1:"+adminSecret)),{name:"AES-GCM"},false,["encrypt","decrypt"]);
+        const unhex=value=>Uint8Array.from(value.match(/../g)||[],v=>parseInt(v,16));
         if(!post){
-          const row=await sql("SELECT count(*) n FROM tokens WHERE user=? AND purpose='pilot_invite' AND expires>?",user.id,now).first();
-          return json({pending:row.n});
+          await sql("DELETE FROM tokens WHERE user=? AND purpose IN ('pilot_invite','pilot_invite_copy') AND expires<=?",user.id,now).run();
+          const rows=(await sql("SELECT t.hash id,t.expires,c.hash encrypted FROM tokens t LEFT JOIN tokens c ON c.user=t.user AND c.purpose='pilot_invite_copy' AND substr(c.hash,1,65)=t.hash||':' AND c.expires=t.expires WHERE t.user=? AND t.purpose='pilot_invite' AND t.expires>? ORDER BY t.expires DESC,t.hash",user.id,now).all()).results;
+          const invitations=await Promise.all(rows.map(async row=>{
+            let token=null,note="";
+            if(row.encrypted)try{
+              const [,iv,cipher]=row.encrypted.split(":");
+              const plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:unhex(iv),additionalData:bytes.encode(row.id)},key,unhex(cipher));
+              const saved=JSON.parse(new TextDecoder().decode(plain));
+              if(typeof saved.token==="string"&&await digest(saved.token)===row.id){token=saved.token;note=typeof saved.note==="string"?saved.note:"";}
+            }catch{/* An old or unreadable copy never invalidates the redemption digest. */}
+            return {id:row.id,token,note,created:row.expires-7*86400000,expires:row.expires};
+          }));
+          return json({pending:invitations.length,invitations});
         }
         if(b.action==="create"){
-          const token=await issue(user.id,"pilot_invite",7*86400000);
-          return json({token,expires:now+7*86400000},201);
+          if(b.note!==undefined&&(typeof b.note!=="string"||b.note.length>80))return json({},400);
+          const token=crypto.randomUUID(),id=await digest(token),expires=now+7*86400000,note=(b.note||"").trim();
+          const iv=crypto.getRandomValues(new Uint8Array(12));
+          const cipher=await crypto.subtle.encrypt({name:"AES-GCM",iv,additionalData:bytes.encode(id)},key,bytes.encode(JSON.stringify({token,note})));
+          await env.DB.batch([
+            sql("INSERT INTO tokens VALUES(?,?,?,?)",id,user.id,"pilot_invite",expires),
+            sql("INSERT INTO tokens VALUES(?,?,?,?)",id+":"+hex(iv)+":"+hex(cipher),user.id,"pilot_invite_copy",expires)
+          ]);
+          return json({id,token,note,expires,created:now},201);
         }
         if(b.action==="revoke"){
-          await sql("DELETE FROM tokens WHERE user=? AND purpose='pilot_invite'",user.id).run();
+          if(b.id!==undefined&&(typeof b.id!=="string"||!/^[a-f0-9]{64}$/.test(b.id)))return json({},400);
+          if(b.id!==undefined){
+            await env.DB.batch([
+              sql("DELETE FROM tokens WHERE user=? AND purpose='pilot_invite_copy' AND substr(hash,1,65)=?||':'",user.id,b.id),
+              sql("DELETE FROM tokens WHERE user=? AND purpose='pilot_invite' AND hash=?",user.id,b.id)
+            ]);
+          }else await sql("DELETE FROM tokens WHERE user=? AND purpose IN ('pilot_invite','pilot_invite_copy')",user.id).run();
           return json({ok:true});
         }
         return json({},400);
@@ -198,7 +225,8 @@ export default {
             sql("INSERT INTO accounts(email,password,verified,owner,pilot_role) SELECT ?,?,1,0,? WHERE EXISTS("+eligible+")",email,hash,b.role,inviteHash,now),
             sql("INSERT INTO profiles(user,alias,available) SELECT id,'Demo '||id,0 FROM accounts WHERE email=? AND password=?",email,hash),
             sql("INSERT INTO registration_terms(account_id,terms_version,privacy_version,language) SELECT id,?,?,? FROM accounts WHERE email=? AND password=?",termsVersion,privacyVersion,b.locale,email,hash),
-            sql("DELETE FROM tokens WHERE hash=? AND purpose='pilot_invite' AND EXISTS(SELECT 1 FROM accounts WHERE email=? AND password=?)",inviteHash,email,hash)
+            sql("DELETE FROM tokens WHERE hash=? AND purpose='pilot_invite' AND EXISTS(SELECT 1 FROM accounts WHERE email=? AND password=?)",inviteHash,email,hash),
+            sql("DELETE FROM tokens WHERE purpose='pilot_invite_copy' AND substr(hash,1,65)=?||':' AND EXISTS(SELECT 1 FROM accounts WHERE email=? AND password=?)",inviteHash,email,hash)
           ]);
         }catch{return json({error:"registration_conflict"},409);}
         if(!result[0].meta.changes||!result[3].meta.changes)return json({error:"invalid_invitation"},403);

@@ -165,3 +165,28 @@ test("site feedback is private, independent of orders, and supports replies and 
  assert.equal((await call("site-feedback",{action:"reply",id,text:"More details"},one)).status,409);
  assert.equal((await (await call("site-feedback",undefined,one)).json())[0].status,"closed");
 });
+
+test("active invite links are recoverable only by owner and individual revocation preserves other links",async()=>{
+ const db=database(),env={MODE:"synthetic",DB:db,invitationPilot:true,PILOT_ADMIN_PASSWORD:"qa-persistent-invite-secret-123456789"},origin="https://pilot.example.invalid";
+ const call=(path,body,cookie)=>worker.fetch(new Request(origin+"/api/"+path,{method:body===undefined?"GET":"POST",headers:{...(body===undefined?{}:{"Content-Type":"application/json",Origin:origin}),...(cookie?{Cookie:cookie}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})}),env);
+ const owner=(await call("admin/login",{password:env.PILOT_ADMIN_PASSWORD})).headers.get("Set-Cookie").split(";")[0];
+ const create=async note=>{const r=await call("admin/invitations",{action:"create",note},owner);assert.equal(r.status,201);return r.json();};
+ const a=await create("First tester"),b=await create("Second tester");
+ const get=async()=>{const r=await call("admin/invitations",undefined,owner);assert.equal(r.status,200);return r.json();};
+ assert.equal((await call("admin/invitations",undefined)).status,403);
+ const saved=await get();assert.equal(saved.pending,2);assert.equal(saved.invitations.find(x=>x.id===a.id).token,a.token);assert.equal(saved.invitations.find(x=>x.id===b.id).note,"Second tester");
+ const records=(await db.prepare("SELECT hash,purpose FROM tokens WHERE purpose LIKE 'pilot_invite%'").bind().all()).results;assert.equal(records.length,4);assert.ok(records.every(r=>!r.hash.includes(a.token)&&!r.hash.includes(b.token)));
+ assert.equal((await call("admin/invitations",{action:"revoke",id:a.id},owner)).status,200);
+ assert.deepEqual((await get()).invitations.map(x=>x.id),[b.id]);
+ const form={invite:b.token,login:"persistentqa",password:"qa-test-password-123456",role:"customer",termsVersion,privacyVersion,locale:"ru",acceptTerms:true,ackPrivacy:true};
+ assert.equal((await call("pilot/register",{...form,invite:a.token})).status,403);
+ const registered=await call("pilot/register",form);assert.equal(registered.status,201);
+ assert.equal((await get()).pending,0);
+ assert.equal((await db.prepare("SELECT count(*) n FROM tokens WHERE purpose LIKE 'pilot_invite%'").bind().first()).n,0);
+ const tester=registered.headers.get("Set-Cookie").split(";")[0];
+ assert.equal((await call("site-feedback",{action:"create",type:"idea",text:"Keep this feedback"},tester)).status,201);
+ const c=await create("Third tester");await db.prepare("UPDATE tokens SET expires=0 WHERE purpose LIKE 'pilot_invite%'").bind().run();assert.equal((await get()).pending,0);
+ assert.equal((await call("admin/invitations",{action:"revoke"},owner)).status,200);
+ assert.equal((await call("login",{email:"demo-persistentqa@example.invalid",password:form.password})).status,200);
+ assert.equal((await (await call("site-feedback",undefined,tester)).json())[0].text,"Keep this feedback");
+});

@@ -168,7 +168,12 @@ html[data-theme=dark] .business-review-counts [data-business-filter=pending] str
 #pilotInvitations .pilot-invite-actions{display:flex;flex-wrap:wrap;gap:8px}
 #pilotInvitations .pilot-invite-actions button{flex:1 1 155px;min-width:0;min-height:44px;white-space:normal;overflow-wrap:anywhere}
 #pilotInvitations .pilot-invite-result{display:grid;gap:10px;min-width:0;padding:12px;border:1px solid var(--ak-line);border-radius:12px;background:var(--ak-surface)}
-#pilotInviteLink{width:100%;min-width:0;user-select:all;font-size:16px}
+#pilotInviteList{display:grid;gap:10px;min-width:0;margin-top:12px}
+#pilotInvitations label input,.pilot-invite-link{width:100%;min-width:0;font-size:16px}
+.pilot-invite-link{user-select:all}
+#pilotInviteList small{overflow-wrap:anywhere;color:var(--ak-muted)}
+#pilotInviteList .pilot-invite-result p{margin:0;overflow-wrap:anywhere}
+#pilotInviteList [data-invite-revoke]{background:transparent;color:inherit;border-color:var(--ak-line)}
 #pilotInviteStatus{margin:12px 0;color:var(--ak-ink);font-size:.9rem}
 #pilotInviteStatus:empty{display:none}
 #pilotInviteStatus.invite-error{color:var(--ak-danger)}

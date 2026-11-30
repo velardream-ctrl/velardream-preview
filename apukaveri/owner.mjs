@@ -386,7 +386,7 @@ async function refreshSupport(force=false){
  }finally{supportBusy=false;if(supportRefreshQueued){supportRefreshQueued=false;queueMicrotask(()=>refreshSupport(true).catch(()=>{}));}}
 }
 window.addEventListener("focus",()=>{if(isOwner()){refreshSupport().catch(()=>{});refreshBusinessReviews().catch(()=>{});syncAdminPush().catch(()=>{});}});
-setInterval(()=>{if(!document.hidden&&isOwner()){refreshSupport().catch(()=>{});refreshBusinessReviews().catch(()=>{});refreshAdminFeedback().catch(()=>{});}},5000);
+setInterval(()=>{if(!document.hidden&&isOwner()){refreshSupport().catch(()=>{});refreshBusinessReviews().catch(()=>{});refreshAdminFeedback().catch(()=>{});invitationRefresh?.();}},5000);
 if("serviceWorker" in navigator)navigator.serviceWorker.addEventListener("message",event=>{if(isOwner()&&event.data?.type==="apukaveri-changed")refreshSupport().catch(()=>{});if(event.data?.type==="apukaveri-admin-open")goAdmin("disputes")});
 const adminNavWords={"ru":["Обзор","Пользователи","Заказы","Споры и поддержка","Финансы","Услуги и категории","Статистика","Журнал событий","Настройки","Ещё","Администратор","Требуют внимания","Активные заказы","Срок истёк","Ожидает исполнителя","Согласован","Выполнен","Отменён","Спор решён","Просмотр аккаунтов. Проверка личности и блокировки — следующий этап.","Обновить данные","Сначала сохраните изменения.","Имя","Роль","Заказчик","Исполнитель","Обе роли"],"fi":["Yleiskatsaus","Käyttäjät","Tilaukset","Riidat ja tuki","Talous","Palvelut ja luokat","Tilastot","Tapahtumaloki","Asetukset","Lisää","Ylläpito","Vaatii huomiota","Aktiiviset tilaukset","Aika päättyi","Odottaa auttajaa","Sovittu","Valmis","Peruttu","Riita ratkaistu","Tilien katselu. Henkilöllisyyden tarkistus ja estot myöhemmin.","Päivitä tiedot","Tallenna muutokset ensin.","Nimi","Rooli","Tilaaja","Auttaja","Molemmat"],"en":["Overview","Users","Orders","Disputes and support","Finance","Services and categories","Analytics","Event log","Settings","More","Administrator","Needs attention","Active orders","Expired","Waiting for helper","Agreed","Completed","Cancelled","Dispute resolved","View accounts. Identity checks and blocking will follow.","Refresh data","Save changes first.","Name","Role","Customer","Helper","Both roles"]};
 const adminPages=["overview","users","orders","disputes","finance","services","analytics","logs","settings","business"],adminGlyph=["⌂","♙","▣","⚖","€","▤","▥","≡","⚙","☰"];
@@ -664,34 +664,55 @@ function businessReviewPanel(){
  drawBusinessReviews(panel);queueMicrotask(()=>refreshBusinessReviews(true));return panel;
 }
 const invitationCopy={
- ru:{title:"Пригласить тестировщика",note:"Одноразовая ссылка действует 7 дней. Пользователь выбирает роль, логин и пароль. Реальный email не требуется; оплата только тестовая.",create:"Создать приглашение",copy:"Копировать ссылку",copied:"Ссылка скопирована",revoke:"Отозвать все неиспользованные приглашения",confirm:"Отозвать все неиспользованные приглашения?",revoked:"Приглашения отозваны",manual:"Скопируйте ссылку вручную. Она показывается только после создания.",error:"Не удалось выполнить действие."},
- fi:{title:"Kutsu testaaja",note:"Kertakäyttöinen linkki on voimassa 7 päivää. Käyttäjä valitsee roolin, tunnuksen ja salasanan. Oikeaa sähköpostia ei tarvita; vain testimaksut.",create:"Luo kutsu",copy:"Kopioi linkki",copied:"Linkki kopioitu",revoke:"Peru kaikki käyttämättömät kutsut",confirm:"Perutaanko kaikki käyttämättömät kutsut?",revoked:"Kutsut peruttu",manual:"Kopioi linkki käsin. Linkki näkyy vain luomisen jälkeen.",error:"Toiminto epäonnistui."},
- en:{title:"Invite a tester",note:"A single-use link lasts 7 days. The user chooses a role, username and password. No real email is required; payments are simulated.",create:"Create invitation",copy:"Copy link",copied:"Link copied",revoke:"Revoke all unused invitations",confirm:"Revoke all unused invitations?",revoked:"Invitations revoked",manual:"Copy the link manually. It is displayed only after creation.",error:"Action failed."}
+ ru:{title:"Пригласить тестировщика",note:"Одноразовые ссылки действуют 7 дней и сохраняются до регистрации, отзыва или окончания срока. Все платежи тестовые.",create:"Создать приглашение",copy:"Копировать ссылку",copied:"Ссылка скопирована",revokeAll:"Отозвать все неиспользованные приглашения",confirmAll:"Отозвать все неиспользованные приглашения?",revoke:"Отозвать",confirm:"Отозвать это приглашение?",revoked:"Приглашение отозвано",allRevoked:"Приглашения отозваны",ready:"Приглашение создано.",pending:"Создаём приглашение…",expires:"Действует до",created:"Создано",count:"Неиспользованные приглашения",share:"Поделиться",failed:"Не удалось выполнить действие",session:"Войдите в админку заново",reload:"Обновите сайт и попробуйте снова",network:"Проверьте соединение и повторите попытку",select:"Ссылка выделена. Скопируйте её вручную.",label:"Заметка (необязательно)",placeholder:"Например: тестировщик 1",empty:"Нет действующих приглашений",legacy:"Старое приглашение: исходная ссылка не сохранилась. Если она у получателя, она ещё действует.",refresh:"Обновить список",active:"Действует"},
+ fi:{title:"Kutsu testaaja",note:"Kertakäyttöiset linkit ovat voimassa 7 päivää ja säilyvät rekisteröintiin, perumiseen tai vanhenemiseen asti. Vain testimaksut.",create:"Luo kutsu",copy:"Kopioi linkki",copied:"Linkki kopioitu",revokeAll:"Peru kaikki käyttämättömät kutsut",confirmAll:"Perutaanko kaikki käyttämättömät kutsut?",revoke:"Peru",confirm:"Perutaanko tämä kutsu?",revoked:"Kutsu peruttu",allRevoked:"Kutsut peruttu",ready:"Kutsu luotu.",pending:"Luodaan kutsua…",expires:"Voimassa asti",created:"Luotu",count:"Käyttämättömät kutsut",share:"Jaa",failed:"Toiminto epäonnistui",session:"Kirjaudu uudelleen ylläpitoon",reload:"Päivitä sivu ja yritä uudelleen",network:"Tarkista yhteys ja yritä uudelleen",select:"Linkki valittu. Kopioi se käsin.",label:"Muistiinpano (valinnainen)",placeholder:"Esim. testaaja 1",empty:"Ei voimassa olevia kutsuja",legacy:"Vanha kutsu: alkuperäistä linkkiä ei ole tallennettu. Vastaanottajan linkki toimii vielä.",refresh:"Päivitä lista",active:"Voimassa"},
+ en:{title:"Invite a tester",note:"Single-use links last 7 days and are retained until registration, revocation or expiry. All payments are simulated.",create:"Create invitation",copy:"Copy link",copied:"Link copied",revokeAll:"Revoke all unused invitations",confirmAll:"Revoke all unused invitations?",revoke:"Revoke",confirm:"Revoke this invitation?",revoked:"Invitation revoked",allRevoked:"Invitations revoked",ready:"Invitation created.",pending:"Creating invitation…",expires:"Valid until",created:"Created",count:"Unused invitations",share:"Share",failed:"Action failed",session:"Sign in to admin again",reload:"Refresh the site and try again",network:"Check your connection and retry",select:"Link selected. Copy it manually.",label:"Note (optional)",placeholder:"For example: tester 1",empty:"No active invitations",legacy:"Older invitation: original link was not saved. The recipient's link still works.",refresh:"Refresh list",active:"Active"}
 };
-let lastInvitation=null;
+let invitationRefresh=null;
 function inviteTesterPanel(){
  const w=invitationCopy[lang],n=(tag,text)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;return e;};
- const extra={
- ru:{ready:"Приглашение создано. Скопируйте ссылку или поделитесь ею.",pending:"Создаём приглашение…",expires:"Действует до",count:"Неиспользованные приглашения",share:"Поделиться",failed:"Не удалось создать приглашение",session:"Войдите в админку заново",reload:"Обновите сайт и попробуйте снова",network:"Проверьте соединение и повторите попытку",select:"Выделена ссылка. Скопируйте её вручную."},
- fi:{ready:"Kutsu luotu. Kopioi tai jaa linkki.",pending:"Luodaan kutsua…",expires:"Voimassa asti",count:"Käyttämättömät kutsut",share:"Jaa",failed:"Kutsun luominen epäonnistui",session:"Kirjaudu uudelleen ylläpitoon",reload:"Päivitä sivu ja yritä uudelleen",network:"Tarkista yhteys ja yritä uudelleen",select:"Linkki valittu. Kopioi se käsin."},
- en:{ready:"Invitation created. Copy or share the link.",pending:"Creating invitation…",expires:"Valid until",count:"Unused invitations",share:"Share",failed:"Could not create invitation",session:"Sign in to admin again",reload:"Refresh the site and try again",network:"Check your connection and retry",select:"Link selected. Copy it manually."}
- }[lang];
- const section=n("section");section.id="pilotInvitations";const create=n("button",w.create),copy=n("button",w.copy),share=n("button",extra.share),revoke=n("button",w.revoke),link=n("input"),hint=n("small",w.manual),actions=n("div"),result=n("div"),status=n("p"),expiry=n("small"),count=n("p"),links=n("div");
- create.id="createPilotInvitation";link.id="pilotInviteLink";copy.id="copyPilotInvitation";share.id="sharePilotInvitation";status.id="pilotInviteStatus";count.id="pilotInviteCount";status.setAttribute("role","status");status.setAttribute("aria-live","polite");
- link.readOnly=true;link.type="text";link.setAttribute("aria-label",w.copy);link.setAttribute("autocomplete","off");result.hidden=true;result.className="pilot-invite-result";actions.className="pilot-invite-actions";links.className="pilot-invite-actions";
- for(const b of [create,copy,share,revoke])b.type="button";
- share.hidden=typeof navigator.share!=="function";
+ const section=n("section");section.id="pilotInvitations";const create=n("button",w.create),revokeAll=n("button",w.revokeAll),refresh=n("button",w.refresh),note=n("input"),label=n("label",w.label),actions=n("div"),status=n("p"),count=n("p"),list=n("div");
+ create.id="createPilotInvitation";status.id="pilotInviteStatus";count.id="pilotInviteCount";list.id="pilotInviteList";note.type="text";note.maxLength=80;note.placeholder=w.placeholder;note.autocomplete="off";label.append(note);
+ status.setAttribute("role","status");status.setAttribute("aria-live","polite");actions.className="pilot-invite-actions";for(const b of [create,revokeAll,refresh])b.type="button";
+ let busy=false,snapshot="",rows=[];
  const show=(message,error=false)=>{status.textContent=message;status.classList.toggle("invite-error",error);};
- const paint=()=>{const valid=lastInvitation&&lastInvitation.expires>Date.now();result.hidden=!valid;if(valid){link.value=location.origin+"/#invite="+lastInvitation.token;expiry.textContent=extra.expires+": "+new Date(lastInvitation.expires).toLocaleString(lang,{timeZone:"Europe/Helsinki"});}else link.value="";};
- const updateCount=async()=>{try{const r=await api("admin/invitations");count.textContent=extra.count+": "+r.pending;}catch{count.textContent="";}};
- const describe=e=>{const code=e.message;return extra.failed+" — "+(["401","403"].includes(code)?extra.session:code==="404"?extra.reload:/^\d{3}$/.test(code)?"HTTP "+code+". "+extra.reload:extra.network);};
- actions.append(create,revoke);links.append(copy,share);result.append(link,expiry,links,hint);section.append(n("h2",w.title),n("p",w.note),actions,status,count,result);
- paint();if(!result.hidden)show(extra.ready);updateCount();
- create.onclick=async()=>{create.disabled=revoke.disabled=true;show(extra.pending);try{const r=await api("admin/invitations",{action:"create"});if(typeof r.token!=="string"||!/^[a-f0-9-]{36}$/.test(r.token)||!Number.isFinite(r.expires)||r.expires<=Date.now())throw Error("502");lastInvitation=r;paint();show(extra.ready);await updateCount();}catch(e){show(describe(e),true);}finally{create.disabled=revoke.disabled=false;}};
- copy.onclick=async()=>{try{await navigator.clipboard.writeText(link.value);show(w.copied);}catch{link.focus();link.select();link.setSelectionRange(0,link.value.length);show(extra.select);}};
- share.onclick=async()=>{try{await navigator.share({title:"Apukaveri",url:link.value});}catch(e){if(e.name!=="AbortError"){link.focus();link.select();show(extra.select);}}};
- revoke.onclick=async()=>{if(!confirm(w.confirm))return;create.disabled=revoke.disabled=true;try{await api("admin/invitations",{action:"revoke"});lastInvitation=null;paint();show(w.revoked);await updateCount();}catch(e){show(describe(e),true);}finally{create.disabled=revoke.disabled=false;}};
-
+ const describe=e=>{const code=e.message;return w.failed+" — "+(["401","403"].includes(code)?w.session:code==="404"?w.reload:/^\d{3}$/.test(code)?"HTTP "+code+". "+w.reload:w.network);};
+ const time=value=>new Date(value).toLocaleString(lang,{timeZone:"Europe/Helsinki"});
+ const lock=()=>{create.disabled=refresh.disabled=busy;revokeAll.disabled=busy||!rows.length;for(const b of list.querySelectorAll("[data-invite-revoke]"))b.disabled=busy;};
+ function draw(){
+  count.textContent=w.count+": "+rows.length;
+  list.replaceChildren();
+  if(!rows.length)list.append(n("p",w.empty));
+  for(const row of rows){
+   const card=n("div");card.className="pilot-invite-result";card.dataset.inviteId=row.id;
+   const title=n("strong",row.note||w.active+" · "+row.id.slice(0,6).toUpperCase()),dates=n("small",w.created+": "+time(row.created)+" · "+w.expires+": "+time(row.expires)),buttons=n("div");
+   buttons.className="pilot-invite-actions";card.append(title,dates);
+   if(row.token){
+    const link=n("input"),copy=n("button",w.copy),share=n("button",w.share);link.type="text";link.readOnly=true;link.className="pilot-invite-link";link.value=location.origin+"/#invite="+row.token;link.setAttribute("aria-label",w.copy);link.autocomplete="off";copy.type=share.type="button";copy.dataset.inviteCopy="1";share.hidden=typeof navigator.share!=="function";
+    copy.onclick=async()=>{try{await navigator.clipboard.writeText(link.value);show(w.copied);}catch{link.focus();link.select();link.setSelectionRange(0,link.value.length);show(w.select);}};
+    share.onclick=async()=>{try{await navigator.share({title:"Apukaveri",url:link.value});}catch(e){if(e.name!=="AbortError"){link.focus();link.select();show(w.select);}}};
+    card.append(link);buttons.append(copy,share);
+   }else card.append(n("p",w.legacy));
+   const revoke=n("button",w.revoke);revoke.type="button";revoke.dataset.inviteRevoke="1";revoke.onclick=()=>{if(confirm(w.confirm))act({action:"revoke",id:row.id},w.revoked);};buttons.append(revoke);card.append(buttons);list.append(card);
+  }
+  lock();
+ }
+ async function load(force=false){
+  if(busy&&!force)return;
+  const data=await api("admin/invitations");
+  if(!Array.isArray(data.invitations))throw Error("502");
+  if(!section.isConnected)return;
+  const next=JSON.stringify(data.invitations);if(next!==snapshot){snapshot=next;rows=data.invitations;draw();}
+ }
+ async function act(body,message){
+  if(busy)return;busy=true;lock();try{await api("admin/invitations",body);if(body.action==="create")note.value="";show(message);await load(true);}catch(e){show(describe(e),true);}finally{busy=false;lock();}
+ }
+ create.onclick=()=>{show(w.pending);act({action:"create",note:note.value.trim()},w.ready);};
+ revokeAll.onclick=()=>{if(confirm(w.confirmAll))act({action:"revoke"},w.allRevoked);};
+ refresh.onclick=()=>load().catch(e=>show(describe(e),true));
+ actions.append(create,refresh,revokeAll);section.append(n("h2",w.title),n("p",w.note),label,actions,status,count,list);lock();
+ invitationRefresh=()=>{if(section.isConnected&&!section.closest("[hidden]"))load().catch(()=>{});};
+ queueMicrotask(()=>load().catch(e=>show(describe(e),true)));
  return section;
 }
 const feedbackWords={
