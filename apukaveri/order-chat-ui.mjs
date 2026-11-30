@@ -186,7 +186,7 @@ export function createOrderChat({api,getLocale,getUser,getCategories,onViewHelpe
   const fmt=ms=>new Intl.DateTimeFormat(lang(),{timeZone:"Europe/Helsinki",dateStyle:"medium",timeStyle:"short"}).format(ms);
   const category=id=>{const c=getCategories().find(c=>c.id===id);return c?(c.icon||"🤝")+" "+c[lang()]:"";};
   const voiceWords=()=>voiceCopy[lang()]||voiceCopy.fi;
-  const showError=err=>{const message=({voice_limit:voiceWords().limit,voice_invalid:voiceWords().error,hold_too_short:t("hold"),customer_occupied:t("conflict"),helper_unavailable:t("unavailable"),invalid_time:t("invalid"),order_locked:t("locked")})[err.code]||t("error");onNotice?.(message,true);};
+  const showError=err=>{const message=({voice_encryption_unavailable:({ru:"Защищённые голосовые сообщения пока не настроены",fi:"Suojattuja ääniviestejä ei ole vielä määritetty",en:"Secure voice messages are not configured yet"})[lang()],voice_limit:voiceWords().limit,voice_invalid:voiceWords().error,hold_too_short:t("hold"),customer_occupied:t("conflict"),helper_unavailable:t("unavailable"),invalid_time:t("invalid"),order_locked:t("locked")})[err.code]||t("error");onNotice?.(message,true);};
   const composerDrafts=new Map(),editDrafts=new Map();let draftAccount=null,chatFilter="all",chatQuery="";const mw=()=>messageActionsCopy[lang()]||messageActionsCopy.fi;
   const peer=o=>o.customer===getUser()?.id?(o.helper??o.provider):o.customer;
   const party=o=>peer(o)===o.customer?mw().customer:mw().helper;
