@@ -151,8 +151,20 @@ try{
    // Record from a synthetic audio stream (not a real microphone) in Chromium.
    if(kind==="Chromium"){
     await b.evaluate(()=>{Object.defineProperty(navigator.mediaDevices,"getUserMedia",{configurable:true,value:async()=>{const ctx=new AudioContext(),osc=ctx.createOscillator(),gain=ctx.createGain(),dest=ctx.createMediaStreamDestination();gain.gain.value=.05;osc.connect(gain);gain.connect(dest);osc.start();await ctx.resume();const track=dest.stream.getAudioTracks()[0],stop=track.stop.bind(track);track.stop=()=>{stop();osc.stop();ctx.close();};return dest.stream;}});});
-    const mic=b.locator(".chat-voice-mic");await mic.click();await b.getByRole("button",{name:"Остановить",exact:true}).waitFor();await b.waitForTimeout(1100);await mic.click();
-    await b.locator(".chat-voice-record audio").waitFor();
+    const mic=b.locator(".chat-voice-mic"),compose=b.locator(".chat-compose"),wave=b.locator(".chat-voice-wave");
+    await b.locator(".chat-compose textarea").fill("Draft");assert.equal(await mic.isVisible(),false);await b.locator(".chat-compose textarea").fill("");await mic.waitFor();
+    await mic.click();await b.getByRole("button",{name:"Остановить",exact:true}).waitFor();await wave.waitFor();
+    assert.equal(await b.locator(".chat-compose textarea").isVisible(),false);
+    await b.waitForTimeout(1100);
+    assert.ok(await wave.locator("i").evaluateAll(bars=>bars.some(x=>parseFloat(x.style.height)>3)));
+    for(const width of [320,375,430]){await b.setViewportSize({width,height:844});assert.ok(await compose.evaluate(c=>{const v=[...c.querySelectorAll(".chat-voice-record button,.chat-voice-field")].filter(x=>!x.hidden&&x.getClientRects().length).map(x=>x.getBoundingClientRect());return v.every(r=>Math.abs(r.top-v[0].top)<3&&r.right<=innerWidth+1&&r.left>=0);}),"one row "+width);}
+    await b.getByRole("button",{name:"Удалить запись",exact:true}).click();await b.locator(".chat-compose textarea").waitFor();
+    assert.equal(await b.locator(".chat-voice-field").isVisible(),false);
+    await b.setViewportSize({width:390,height:844});
+    await mic.click();await b.getByRole("button",{name:"Остановить",exact:true}).waitFor();await b.waitForTimeout(1100);await mic.click();
+    await b.locator(".chat-voice-record audio").waitFor({state:"attached"});
+    await b.getByRole("button",{name:"Воспроизвести",exact:true}).waitFor();
+    assert.equal(await b.locator(".chat-compose textarea").isVisible(),false);
     const sentVoice=b.waitForResponse(r=>r.request().method()==="POST"&&new URL(r.url()).pathname==="/api/chat/pre/send");
     await b.getByRole("button",{name:"Отправить голосовое",exact:true}).click();
     const sentVoiceResponse=await sentVoice;assert.equal(sentVoiceResponse.status(),201,await sentVoiceResponse.text());
