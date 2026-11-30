@@ -1,3 +1,4 @@
+import {DEFAULT_POLICY,readPolicy,detectTextLanguage} from "./translation-policy.mjs";
 // Private order chat. DOM is independent of the order list so polling never destroys drafts.
 const copy = {
  ru:{pre:"Уточнение до принятия",preHint:"Переписка не резервирует заказ и не означает согласие на работу.",preClosed:"Предложение закрыто. История переписки сохранена.",ask:"Написать заказчику",askHelper:"Написать исполнителю",title:"Сообщения",open:"Открыть чат",move:"Предложить другое время",cancel:"Предложить отмену заказа",back:"Все сообщения",empty:"Пока нет согласованных заказов",noMessages:"Начните общение",placeholder:"Написать сообщение…",send:"Отправить",reason:"Причина или комментарий",accept:"Согласиться",reject:"Отклонить",withdraw:"Отозвать предложение",pending:"Ожидает ответа",accepted:"Согласовано",rejected:"Отклонено",withdrawn:"Отозвано",expired:"Срок истёк",old:"Текущее время",new:"Предложенное время",moveTitle:"Предложение изменить время",cancelTitle:"Предложение отменить заказ",notice:"До согласия второй стороны действуют прежние условия.",cancelHint:"При согласии обеих сторон до начала работы резерв снимается или тестовые средства возвращаются.",readOnly:"Заказ закрыт. Переписка доступна для чтения.",error:"Не удалось выполнить действие. Проверьте состояние заказа.",hold:"Действующий резерв карты не покрывает новое время. Выберите более ранний срок или обратитесь к администратору.",conflict:"Новое время пересекается с другим заказом.",unavailable:"Исполнитель недоступен в выбранное время.",invalid:"Укажите корректное время в будущем.",locked:"Заказ изменился или уже закрыт. Обновите переписку.",startDate:"Дата начала",startTime:"Время начала",endDate:"Дата окончания",endTime:"Время окончания",fold:"Второе время при переводе часов",submit:"Отправить предложение",close:"Закрыть",older:"Более ранние сообщения",read:"Прочитано",support:"Обратиться к администратору",supportConfirm:"Отправить администратору запрос на рассмотрение? Он сможет прочитать переписку этого заказа.",supportSent:"Запрос администратору отправлен.",cancelled:"Отменён",order:"Заказ",you:"Вы"},
@@ -46,29 +47,35 @@ const messageActionsCopy={
  en:{edit:"Edit",remove:"Delete",save:"Save",cancel:"Cancel",edited:"Edited",deleted:"Message deleted",confirm:"Delete this message for both participants? The original is retained for dispute review.",customer:"Customer",helper:"Helper",you:"You",to:"Recipient",task:"Task description",legacy:"No description was provided for this older request.",self:"You cannot start a conversation with yourself."}
 };
 const translationLabels={
- ru:{translated:"Машинный перевод",original:"Оригинал",back:"Перевод",enable:"Автоматический перевод",hint:"Видимые сообщения и описания обрабатываются Cloudflare AI. Используйте только вымышленные тестовые данные. Перевод может содержать ошибки."},
- fi:{translated:"Konekäännös",original:"Alkuperäinen",back:"Käännös",enable:"Automaattinen käännös",hint:"Näkyvät viestit ja kuvaukset käsitellään Cloudflare AI:ssa. Käytä vain keksittyjä testitietoja. Käännös voi sisältää virheitä."},
- en:{translated:"Machine translation",original:"Original",back:"Translation",enable:"Automatic translation",hint:"Visible messages and descriptions are processed by Cloudflare AI. Use invented test data only. Translations may contain errors."}
+ ru:{translated:"Машинный перевод",original:"Показать оригинал",back:"Показать перевод",enable:"Автоматически переводить анкеты",hint:"Чаты, заказы и поддержка переводятся только по нажатию. Для перевода Cloudflare AI обрабатывает текст; используйте вымышленные тестовые данные. Перевод может содержать ошибки.",consent:"Разрешить отправку этого текста в Cloudflare AI для машинного перевода? Используйте только вымышленные тестовые данные.",limit:"Лимит перевода исчерпан. Оригинал доступен.",field:"Текст слишком длинный для перевода.",unavailable:"Перевод пока недоступен.",same:"Текст уже на выбранном языке.",loading:"Переводим…",chars:"симв."},
+ fi:{translated:"Konekäännös",original:"Näytä alkuperäinen",back:"Näytä käännös",enable:"Käännä profiilit automaattisesti",hint:"Viestit, tilaukset ja tukipyynnöt käännetään vain painamalla. Cloudflare AI käsittelee tekstin; käytä keksittyjä testitietoja. Käännös voi sisältää virheitä.",consent:"Sallitaanko tekstin lähettäminen Cloudflare AI:lle käännöstä varten? Käytä vain keksittyjä testitietoja.",limit:"Käännösraja täynnä. Alkuperäinen on saatavilla.",field:"Teksti on liian pitkä käännettäväksi.",unavailable:"Käännös ei ole saatavilla.",same:"Teksti on jo valitulla kielellä.",loading:"Käännetään…",chars:"merkkiä"},
+ en:{translated:"Machine translation",original:"Show original",back:"Show translation",enable:"Automatically translate profiles",hint:"Chats, orders and support are translated only on request. Cloudflare AI processes the text; use invented test data. Translations may contain errors.",consent:"Allow this text to be sent to Cloudflare AI for translation? Use invented test data only.",limit:"Translation limit reached. Original remains available.",field:"Text is too long to translate.",unavailable:"Translation is currently unavailable.",same:"Text is already in the selected language.",loading:"Translating…",chars:"chars"}
 };
-let translationScope="",translationOn=false,translationAdmin=false,translationGeneration=0,translationBlocked=0;
-const translationNodes=new WeakMap(),translationMemory=new Map(),translationPending=new Map();
+let translationScope="",translationOn=false,translationAdmin=false,translationGeneration=0;
+let policy=structuredClone(DEFAULT_POLICY);
+const translationNodes=new WeakMap(),translationMemory=new Map(),translationPending=new Map(),shown=new Set();
 let translationObserver=null;
-const translationLabelsFor=lang=>translationLabels[lang]||translationLabels.fi;
+const words=locale=>translationLabels[locale]||translationLabels.fi;
+export function setTextPolicy(value){policy=readPolicy(JSON.stringify(value));}
+export function textLimit(field){return policy.write[field]||2000;}
+export function characterCounter(input,field,locale){
+ if(!input||input.dataset.characterCounter)return;
+ input.dataset.characterCounter="1";input.maxLength=textLimit(field);
+ const counter=document.createElement("small");counter.className="character-counter";
+ const update=()=>{counter.textContent=input.value.length+" / "+input.maxLength+" "+words(locale).chars;counter.classList.toggle("over",input.value.length>input.maxLength);};
+ input.addEventListener("input",update);input.after(counter);update();return counter;
+}
 export function configureTranslation({scope="",enabled=false,admin=false}={}){
  const changed=scope!==translationScope||enabled!==translationOn||admin!==translationAdmin;
- if(scope!==translationScope||admin!==translationAdmin){translationMemory.clear();translationPending.clear();translationBlocked=0;}
+ if(scope!==translationScope||admin!==translationAdmin){translationMemory.clear();translationPending.clear();shown.clear();}
  if(changed)translationGeneration++;
  translationScope=scope;translationOn=!!scope&&enabled;translationAdmin=admin;
  if(!changed)return;
  translationObserver?.disconnect();
- for(const el of document.querySelectorAll("[data-machine-text]")){
-  const info=translationNodes.get(el);if(!info)continue;
-  el.replaceChildren(document.createTextNode(info.text));
-  if(translationOn)watchTranslation(el);
- }
+ for(const el of document.querySelectorAll("[data-machine-text]")){const info=translationNodes.get(el);if(info)renderTranslation(el,info);}
 }
 export function translationPreference(locale,scope,admin=false){
- const w=translationLabelsFor(locale),label=document.createElement("label"),input=document.createElement("input"),title=document.createElement("span"),hint=document.createElement("small");
+ const w=words(locale),label=document.createElement("label"),input=document.createElement("input"),title=document.createElement("span"),hint=document.createElement("small");
  label.className="translation-preference";input.type="checkbox";const key="apukaveri-translation-optin-"+scope;
  input.checked=localStorage.getItem(key)==="1";title.textContent=w.enable;hint.textContent=w.hint;label.append(input,title,hint);
  input.onchange=()=>{localStorage.setItem(key,input.checked?"1":"0");configureTranslation({scope,enabled:input.checked,admin});};
@@ -76,35 +83,54 @@ export function translationPreference(locale,scope,admin=false){
 }
 function watchTranslation(el){
  if(!translationOn)return;
- if(!translationObserver&&typeof IntersectionObserver!=="undefined")translationObserver=new IntersectionObserver(entries=>{for(const entry of entries)if(entry.isIntersecting){translationObserver.unobserve(entry.target);applyTranslation(entry.target);}});
- if(translationObserver)translationObserver.observe(el);else setTimeout(()=>{if(el.isConnected&&el.getClientRects().length)applyTranslation(el);},0);
+ if(!translationObserver&&typeof IntersectionObserver!=="undefined")translationObserver=new IntersectionObserver(entries=>{for(const entry of entries)if(entry.isIntersecting){translationObserver.unobserve(entry.target);applyTranslation(entry.target,true);}});
+ if(translationObserver)translationObserver.observe(el);else setTimeout(()=>{if(el.isConnected&&el.getClientRects().length)applyTranslation(el,true);},0);
 }
-export function translationText(el,text,locale){
+const keyFor=info=>translationScope+"\0"+info.locale+"\0"+info.text;
+export function translationText(el,text,locale,field="chat"){
  el.textContent=text;if(typeof text!=="string"||!text.trim()||text.length>2000)return el;
- el.dataset.machineText="1";translationNodes.set(el,{text,locale});watchTranslation(el);return el;
+ el.dataset.machineText="1";const info={text,locale,field,source:detectTextLanguage(text)};translationNodes.set(el,info);renderTranslation(el,info);return el;
 }
-async function applyTranslation(el){
- const info=translationNodes.get(el);if(!info||!translationOn||!el.isConnected)return;
- const generation=translationGeneration,key=translationScope+"\0"+info.locale+"\0"+info.text;
+function renderTranslation(el,info){
+ el.replaceChildren(document.createTextNode(info.text));
+ if(!translationScope||info.source===info.locale||info.source==="neutral")return;
+ const w=words(info.locale),key=keyFor(info);
+ if(shown.has(key)&&translationMemory.has(key)){paintTranslation(el,info,translationMemory.get(key));return;}
+ const meta=document.createElement("span"),button=document.createElement("button");
+ meta.className="translation-meta";button.type="button";button.className="translation-toggle";button.textContent=w.back;meta.append(button);el.append(meta);
+ button.onclick=e=>{e.stopPropagation();applyTranslation(el,false,button);};
+ if(["bio","experience","qualifications","references"].includes(info.field)&&info.source&&translationOn)watchTranslation(el);
+}
+function paintTranslation(el,info,translated){
+ const w=words(info.locale),content=document.createElement("span"),meta=document.createElement("span"),toggle=document.createElement("button");
+ content.textContent=translated;meta.className="translation-meta";toggle.type="button";toggle.className="translation-toggle";toggle.textContent=w.original;meta.append(document.createTextNode(w.translated+" · "),toggle);
+ toggle.onclick=e=>{e.stopPropagation();shown.delete(keyFor(info));renderTranslation(el,info);};
+ el.replaceChildren(content,meta);
+}
+async function applyTranslation(el,automatic=false,button){
+ const info=translationNodes.get(el);if(!info||!translationScope||!el.isConnected||automatic&&!translationOn)return;
+ const w=words(info.locale),key=keyFor(info),generation=translationGeneration;
+ if(!automatic&&localStorage.getItem("apukaveri-translation-consent-"+translationScope)!=="1"&&!translationOn){
+  if(!confirm(w.consent))return;
+  localStorage.setItem("apukaveri-translation-consent-"+translationScope,"1");
+ }
+ if(button){button.disabled=true;button.textContent=w.loading;}
  try{
-  let translated=translationMemory.get(key);
-  if(translated===undefined){
-   if(Date.now()<translationBlocked)return;
+  let data=translationMemory.has(key)?{status:"ok",text:translationMemory.get(key)}:null;
+  if(!data){
    let task=translationPending.get(key);
-   if(!task){
-    task=(async()=>{const r=await fetch(translationAdmin?"/api/admin/translation/text":"/api/translation",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:info.text,target:info.locale,consent:true})});if(!r.ok)throw Error("translation");const data=await r.json();if(data.status!=="ok"){if(data.status==="disabled"||data.status==="unavailable")translationBlocked=Date.now()+30000;return null;}return data.text;})();
-    translationPending.set(key,task);
-   }
-   try{translated=await task;}finally{if(translationPending.get(key)===task)translationPending.delete(key);}
-   if(generation!==translationGeneration)return;
-   if(typeof translated==="string"){if(translationMemory.size>500)translationMemory.clear();translationMemory.set(key,translated);}
+   if(!task){task=(async()=>{const r=await fetch(translationAdmin?"/api/admin/translation/text":"/api/translation",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:info.text,target:info.locale,field:info.field,consent:true,automatic})});if(!r.ok)throw Error("translation");return r.json();})();translationPending.set(key,task);}
+   try{data=await task;}finally{if(translationPending.get(key)===task)translationPending.delete(key);}
   }
-  if(!el.isConnected||generation!==translationGeneration||!translationOn||translationNodes.get(el)!==info||typeof translated!=="string"||translated.trim()===info.text.trim())return;
-  const w=translationLabelsFor(info.locale),content=document.createElement("span"),meta=document.createElement("span"),toggle=document.createElement("button");let original=false;
-  content.textContent=translated;meta.className="translation-meta";toggle.type="button";toggle.className="translation-toggle";toggle.textContent=w.original;meta.append(document.createTextNode(w.translated+" · "),toggle);
-  toggle.onclick=e=>{e.stopPropagation();original=!original;content.textContent=original?info.text:translated;toggle.textContent=original?w.back:w.original;};
-  el.replaceChildren(content,meta);
- }catch{translationBlocked=Date.now()+30000;}
+  if(generation!==translationGeneration)return;
+  if(data.status==="ok"&&typeof data.text==="string"){
+   if(translationMemory.size>=500){translationMemory.clear();shown.clear();}
+   translationMemory.set(key,data.text);shown.add(key);
+   if(el.isConnected&&translationNodes.get(el)===info&&data.text.trim()!==info.text.trim())paintTranslation(el,info,data.text);
+   else if(button)button.textContent=w.same;
+  }else if(button){button.textContent=data.status==="limit"?w.limit:data.status==="field_limit"?w.field:data.status==="same"?w.same:w.unavailable;}
+ }catch{if(button)button.textContent=w.unavailable;}
+ finally{if(button)button.disabled=false;}
 }
 export function messengerSend(button,label){
  button.classList.add("messenger-send");button.setAttribute("aria-label",label);button.title=label;
@@ -112,10 +138,10 @@ export function messengerSend(button,label){
  return button;
 }
 export function messengerTime(stamp,locale){return new Intl.DateTimeFormat(locale,{timeZone:"Europe/Helsinki",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(stamp);}
-export function messengerBubble({text,own=false,stamp,locale,sender,translate=true}){
+export function messengerBubble({text,own=false,stamp,locale,sender,translate=true,field="support"}){
  const b=document.createElement("div");b.className="messenger-bubble"+(own?" own":"");
  if(sender){const label=document.createElement("strong");label.className="messenger-sender";label.textContent=sender;b.append(label);}
- const p=document.createElement("p");if(translate)translationText(p,text,locale);else p.textContent=text;b.append(p);
+ const p=document.createElement("p");if(translate)translationText(p,text,locale,field);else p.textContent=text;b.append(p);
  if(Number.isFinite(stamp)){const time=document.createElement("small");time.textContent=messengerTime(stamp,locale);time.title=new Date(stamp).toLocaleString(locale,{timeZone:"Europe/Helsinki"});b.append(time);}
  return b;
 }
@@ -222,7 +248,7 @@ export function createOrderChat({api,getLocale,getUser,getCategories,resolveHels
   function proposalCard(message){
     const p=node("div","chat-proposal");
     p.append(node("strong","",t(message.proposal_kind==="move"?"moveTitle":"cancelTitle")));
-    if(message.reason)p.append(translationText(node("p",""),message.reason,lang()));
+    if(message.reason)p.append(translationText(node("p",""),message.reason,lang(),"proposal"));
     if(message.proposal_kind==="move"){
       p.append(node("span","chat-muted",t("new")),node("strong","chat-new-time",fmt(message.new_start)+" – "+fmt(message.new_end)));
     }
@@ -245,7 +271,7 @@ export function createOrderChat({api,getLocale,getUser,getCategories,resolveHels
     const o=thread.order;shell.querySelector(".chat-person").textContent=party(o)+" · "+o.alias+" (#"+peer(o)+")";
     shell.querySelector(".chat-order-meta").textContent=category(o.category)+" · #"+o.id+" · "+fmt(o.start)+" – "+fmt(o.end);
     const command=shell.querySelector(".chat-commands");command.replaceChildren();
-    const task=node("div","task-description-card");task.append(node("strong","",mw().task),o.task_description?translationText(node("p",""),o.task_description,lang()):node("p","",mw().legacy));command.append(task,node("p","chat-recipient",mw().you+": "+(o.customer===getUser().id?mw().customer:mw().helper)+" · #"+getUser().id+" → "+mw().to+": "+party(o)+" · #"+peer(o)));
+    const task=node("div","task-description-card");task.append(node("strong","",mw().task),o.task_description?translationText(node("p",""),o.task_description,lang(),"order"):node("p","",mw().legacy));command.append(task,node("p","chat-recipient",mw().you+": "+(o.customer===getUser().id?mw().customer:mw().helper)+" · #"+getUser().id+" → "+mw().to+": "+party(o)+" · #"+peer(o)));
     const pending=!!thread.pending_id;
     if(thread.can_propose&&!pending)command.append(btn(t("move"),()=>showProposalForm("move")),btn(t("cancel"),()=>showProposalForm("cancel"),"secondary-action"));
     if(thread.preliminary)command.append(node("p","chat-muted",t("preHint")));
@@ -259,7 +285,7 @@ export function createOrderChat({api,getLocale,getUser,getCategories,resolveHels
       if(q.requested_refund_cents!=null)info.append(node("p","",d("requestedAmount")+": "+money(q.requested_refund_cents)));
       if(q.status==="open"&&!q.escalated)info.append(node("p","chat-muted",d("frozen")));
       if(thread.negotiation?.length)renderNegotiation(info,q);
-      if(q.resolution)info.append(translationText(node("p",""),q.resolution,lang()));
+      if(q.resolution)info.append(translationText(node("p",""),q.resolution,lang(),"dispute"));
       const paid=paidDisputeDetails(q,lang());if(paid)for(const line of paid.lines)info.append(node("p","",line));
       if(q.settlement_total!=null){const money=x=>new Intl.NumberFormat(lang(),{style:"currency",currency:"EUR"}).format(x/100);info.append(node("p","chat-muted",d("test")),node("p","",d("refund")+": "+money(q.settlement_refund)),node("p","",d("earning")+": "+money(q.settlement_helper)),node("p","",d("fee")+": "+money(q.settlement_fee)));}
       command.append(info);
@@ -284,10 +310,10 @@ export function createOrderChat({api,getLocale,getUser,getCategories,resolveHels
       if(m.dispute_admin)bubble.append(node("strong","",d("admin")));
       const key=String(active)+":"+m.id,draft=editDrafts.get(key),editable=own&&m.editable===1&&!m.deleted;
       if(editable&&draft){
-        const input=node("textarea","chat-edit-input");input.rows=3;input.maxLength=2000;input.value=draft.text;input.setAttribute("aria-label",mw().edit);input.oninput=()=>{draft.text=input.value;};
+        const input=node("textarea","chat-edit-input");input.rows=3;input.maxLength=textLimit("chat");input.value=draft.text;input.setAttribute("aria-label",mw().edit);input.oninput=()=>{draft.text=input.value;};
         const buttons=node("div","chat-text-actions");
-        buttons.append(btn(mw().save,async b=>{const text=input.value.trim();if(!text||text.length>2000)return input.focus();b.disabled=true;await mutate("chat/edit",{message:m.id,revision:draft.revision,text},result=>{editDrafts.delete(key);older=older.map(x=>x.id===m.id?{...x,body:text,revision_id:result.revision,edited_at:Date.now()}:x);});b.disabled=false;}),btn(mw().cancel,()=>{editDrafts.delete(key);renderThread();}));
-        bubble.append(input,buttons);
+        buttons.append(btn(mw().save,async b=>{const text=input.value.trim();if(!text||text.length>textLimit("chat"))return input.focus();b.disabled=true;await mutate("chat/edit",{message:m.id,revision:draft.revision,text},result=>{editDrafts.delete(key);older=older.map(x=>x.id===m.id?{...x,body:text,revision_id:result.revision,edited_at:Date.now()}:x);});b.disabled=false;}),btn(mw().cancel,()=>{editDrafts.delete(key);renderThread();}));
+        bubble.append(input,buttons);characterCounter(input,"chat",lang());
       }else{
         bubble.append(m.deleted?node("p","",mw().deleted):translationText(node("p",""),m.body,lang()));
         if(editable){const edit=btn(mw().edit,()=>{bubble.querySelector("details").open=false;editDrafts.set(key,{text:m.body,revision:m.revision_id??null});renderThread();host.querySelector(".chat-edit-input")?.focus();}),remove=btn(mw().remove,async b=>{bubble.querySelector("details").open=false;if(!confirm(mw().confirm))return;b.disabled=true;await mutate("chat/delete",{message:m.id,revision:m.revision_id??null},()=>{editDrafts.delete(key);older=older.map(x=>x.id===m.id?{...x,body:"",deleted:1}:x);});b.disabled=false;});remove.classList.add("message-danger");messageMenu(bubble,[edit,remove],{ru:"Действия с сообщением",fi:"Viestin toiminnot",en:"Message actions"}[lang()]);}
@@ -299,11 +325,11 @@ export function createOrderChat({api,getLocale,getUser,getCategories,resolveHels
     if(atBottom)messages.scrollTop=messages.scrollHeight;
     const composer=shell.querySelector(".chat-compose");
     if(thread.can_write&&!composer.querySelector("textarea:not([readonly])")){
-      composer.replaceChildren();const input=node("textarea","");input.maxLength=2000;input.rows=1;input.placeholder=t("placeholder");input.setAttribute("aria-label",mw().to+": "+party(o)+" "+o.alias);
+      composer.replaceChildren();const input=node("textarea","");input.maxLength=textLimit("chat");input.rows=1;input.placeholder=t("placeholder");input.setAttribute("aria-label",mw().to+": "+party(o)+" "+o.alias);
       const draftKey=active;input.value=composerDrafts.get(draftKey)||"";input.addEventListener("input",()=>{if(input.value.trim())composerDrafts.set(draftKey,input.value);else composerDrafts.delete(draftKey);});
       let sending=false;const send=messengerSend(btn(t("send"),async b=>{const text=input.value.trim(),sent=input.value;if(!text||sending)return;sending=true;b.disabled=true;try{const ok=await mutate("chat/send",{text},()=>{if(input.value===sent){input.value="";composerDrafts.delete(draftKey);}});if(ok&&composerDrafts.get(draftKey)===sent)composerDrafts.delete(draftKey);if(ok){const messages=shell.querySelector(".chat-messages");messages.scrollTop=messages.scrollHeight;}}finally{sending=false;size();}}),t("send"));
       const size=()=>{input.style.height="auto";input.style.height=Math.min(128,Math.max(44,input.scrollHeight+2))+"px";send.disabled=sending||!input.value.trim();};
-      input.addEventListener("input",size);composer.append(input,send);size();
+      input.addEventListener("input",size);composer.append(input,send);const counter=characterCounter(input,"chat",lang());if(counter)composer.after(counter);size();
     }else if(!thread.can_write){composer.replaceChildren(node("p","chat-muted",t(thread.preliminary?"preClosed":"readOnly")));const saved=composerDrafts.get(active);if(saved){const key=active,notice={ru:"Неотправленный черновик (чат закрыт)",fi:"Lähettämätön luonnos (keskustelu suljettu)",en:"Unsent draft (conversation closed)"}[lang()];const text=node("textarea","");text.value=saved;text.readOnly=true;text.setAttribute("aria-label",notice);composer.append(node("p","chat-muted",notice),text,btn({ru:"Удалить черновик",fi:"Poista luonnos",en:"Discard draft"}[lang()],()=>{composerDrafts.delete(key);renderThread();},"secondary-action"));}}
   }
   async function mutate(path,body,after){
@@ -338,7 +364,7 @@ export function createOrderChat({api,getLocale,getUser,getCategories,resolveHels
     form.append(node("strong","",d("round")+" "+(last.round+1)+"/3"));
     const mode=node("select","");for(const [value,label] of [["none",d("noMoney")],...(limit>0?[["amount",d("requestedAmount")]]:[])]){const o=node("option","",label);o.value=value;mode.append(o);}form.append(mode);
     const amount=node("input","");amount.type="text";amount.inputMode="decimal";amount.placeholder="0,00";amount.setAttribute("aria-label",d("requestedAmount"));amount.hidden=true;form.append(amount);mode.onchange=()=>amount.hidden=mode.value!=="amount";
-    const note=node("textarea","");note.rows=3;note.maxLength=1200;note.placeholder=d("note");form.append(note);
+    const note=node("textarea","");note.rows=3;note.maxLength=textLimit("dispute");note.placeholder=d("note");form.append(note);characterCounter(note,"dispute",lang());
     form.append(btn(d("sendCounter"),async b=>{const cents=mode.value==="none"?null:centsInput(amount.value);if(mode.value==="amount"&&(cents===null||cents<0||cents>limit)){onNotice?.(d("invalidAmount"),true);return;}if(note.value.trim().length<3){note.focus();return;}b.disabled=true;await mutate("chat/dispute/offer",{offerId:last.id,refundCents:cents,note:note.value.trim()},()=>root.replaceChildren());b.disabled=false;}),btn(t("close"),()=>root.replaceChildren(),"secondary-action"));root.append(form);
   }
   function showDisputeForm(){
@@ -355,7 +381,7 @@ export function createOrderChat({api,getLocale,getUser,getCategories,resolveHels
     const toggle=()=>{amountLabel.hidden=request.value!=="partial_refund";};request.addEventListener("change",toggle);
     if(thread.order&&getUser()?.pilot_role==="helper"){reason.value="payment";request.value="payment";}
     toggle();form.append(node("p","chat-muted",d("negotiationHint")));
-    const description=node("textarea","");description.rows=4;description.maxLength=1200;description.placeholder=d("description");description.setAttribute("aria-label",d("description"));form.append(description);
+    const description=node("textarea","");description.rows=4;description.maxLength=textLimit("dispute");description.placeholder=d("description");description.setAttribute("aria-label",d("description"));form.append(description);characterCounter(description,"dispute",lang());
     const actions=node("div","decision-actions");
     actions.append(btn(d("submit"),async b=>{if(description.value.trim().length<3){description.focus();return;}const cents=request.value==="partial_refund"?centsInput(amount.value):null;if(request.value==="partial_refund"&&(cents===null||cents<=0||cents>=limit)){onNotice?.(d("invalidAmount"),true);amount.focus();return;}b.disabled=true;const ok=await mutate("chat/dispute/open",{reason:reason.value,requested:request.value,description:description.value.trim(),requestedRefundCents:cents},()=>root.replaceChildren());if(ok)onNotice?.(d("sent"));b.disabled=false;}),btn(t("close"),()=>root.replaceChildren(),"secondary-action"));form.append(actions);root.append(form);
   }
@@ -377,7 +403,7 @@ export function createOrderChat({api,getLocale,getUser,getCategories,resolveHels
       field("foldStart","checkbox",resolveHelsinki(helsinkiDate(o.start),clock.format(o.start))!==o.start,t("startTime")+" · "+t("fold"));
       field("foldEnd","checkbox",resolveHelsinki(helsinkiDate(o.end),clock.format(o.end))!==o.end,t("endTime")+" · "+t("fold"));
     }
-    const reason=node("textarea","");reason.placeholder=t("reason");reason.setAttribute("aria-label",t("reason"));reason.maxLength=1000;reason.rows=2;form.append(reason);
+    const reason=node("textarea","");reason.placeholder=t("reason");reason.setAttribute("aria-label",t("reason"));reason.maxLength=textLimit("proposal");reason.rows=2;form.append(reason);characterCounter(reason,"proposal",lang());
     const actions=node("div","decision-actions");
     actions.append(btn(t("submit"),async b=>{
       const body={kind,reason:reason.value,revision:thread.order.revision};

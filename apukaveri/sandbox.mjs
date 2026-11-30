@@ -1,7 +1,7 @@
 import {reviewReasonText} from "./business-review-reasons.mjs";
 import {mountCalendar,calendarTitle} from "./availability-calendar.mjs";
 import {specialtyAxes,validSpecialty,specialtyLabel,volunteerIcon} from "./service-categories.mjs";
-import { createOrderChat, disputeStage, paidDisputeDetails, messengerBubble, messengerSend, translationText, translationPreference, configureTranslation } from "./order-chat-ui.mjs";
+import { createOrderChat, disputeStage, paidDisputeDetails, messengerBubble, messengerSend, translationText, translationPreference, configureTranslation, setTextPolicy, textLimit, characterCounter } from "./order-chat-ui.mjs";
 import { initTheme } from "./theme.mjs";
 import { termsVersion, privacyVersion, registrationCopy } from "./registration-terms.mjs";
 import { showLanguageChoices, readLanguageChoices } from "./profile-languages.mjs";
@@ -335,7 +335,7 @@ function orderTimeEditor(row) {
   field("endDate","date",adjustedEndDate);field("endTime","time",clock.format(row.end));
   panel.append(fields);
   const descriptionLabel=document.createElement("label"),description=document.createElement("textarea");
-  descriptionLabel.textContent=taskCopy[locale].title;description.dataset.editField="description";description.required=true;description.minLength=10;description.maxLength=2000;description.rows=4;description.value=row.task_description||"";description.placeholder=taskCopy[locale].placeholder;descriptionLabel.append(description);panel.append(descriptionLabel);
+  descriptionLabel.textContent=taskCopy[locale].title;description.dataset.editField="description";description.required=true;description.minLength=10;description.maxLength=textLimit("order");description.rows=4;description.value=row.task_description||"";description.placeholder=taskCopy[locale].placeholder;descriptionLabel.append(description);characterCounter(description,"order",locale);panel.append(descriptionLabel);
   const advanced=document.createElement("details"),summary=document.createElement("summary");summary.textContent=workflow[locale][5];
   advanced.append(summary);
   field("foldStart","checkbox",resolveHelsinki(originalDate,clock.format(row.start),false)!==row.start,advanced);
@@ -905,7 +905,7 @@ function publicCv(data,prefix="helper_"){
  const w=cvCopy[locale],details=document.createElement("details");details.className="helper-cv public-cv";
  const summary=document.createElement("summary");summary.textContent=w.view;details.append(summary);
  let count=0;
- for(const k of cvFields){const value=data[prefix+k];if(!value)continue;count++;const heading=document.createElement("strong"),p=document.createElement("p");heading.textContent=w[k].replace(" *","");translationText(p,value,locale);details.append(heading,p);}
+ for(const k of cvFields){const value=data[prefix+k];if(!value)continue;count++;const heading=document.createElement("strong"),p=document.createElement("p");heading.textContent=w[k].replace(" *","");translationText(p,value,locale,k);details.append(heading,p);}
  const note=document.createElement("small");note.textContent=count?w.self:w.empty;details.append(note);return details;
 }
 const roleMenuCopy={
@@ -935,11 +935,11 @@ function feedbackLink(){const b=document.createElement("button");b.type="button"
 function makeFeedbackPage(){
  const w=feedbackWords[locale],n=(tag,text)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;return e;};
  const root=n("article");root.id="siteFeedback";const type=n("select"),message=n("textarea"),send=n("button",w.send),list=n("div"),refresh=n("button",w.refresh);
- list.id="siteFeedbackList";type.setAttribute("aria-label",w.type);for(const k of ["bug","idea","question","other"])type.add(new Option(w[k],k));message.id="siteFeedbackMessage";message.rows=4;message.maxLength=2000;message.placeholder=w.message;message.setAttribute("aria-label",w.message);message.style.width="100%";send.type=refresh.type="button";send.disabled=true;
+ list.id="siteFeedbackList";type.setAttribute("aria-label",w.type);for(const k of ["bug","idea","question","other"])type.add(new Option(w[k],k));message.id="siteFeedbackMessage";message.rows=4;message.maxLength=textLimit("support");message.placeholder=w.message;message.setAttribute("aria-label",w.message);message.style.width="100%";send.type=refresh.type="button";send.disabled=true;
  message.oninput=()=>send.disabled=message.value.trim().length<3;
  send.onclick=async()=>{send.disabled=true;try{await api("site-feedback",{action:"create",type:type.value,text:message.value.trim()});message.value="";noticeToast(w.sent);await refreshSiteFeedback(true);}catch{noticeToast(w.error,{error:true});}finally{send.disabled=message.value.trim().length<3;}};
  refresh.onclick=()=>refreshSiteFeedback(true).catch(()=>noticeToast(w.error,{error:true}));
- root.append(n("p",w.hint),type,message,send,n("h2",w.history),refresh,list);return root;
+ root.append(n("p",w.hint),type,message,send,n("h2",w.history),refresh,list);characterCounter(message,"support",locale);return root;
 }
 async function refreshSiteFeedback(force=false){
  const list=el("siteFeedbackList");if(!list||!me?.pilot_role||offlineMode||feedbackBusy)return;
@@ -956,7 +956,7 @@ async function refreshSiteFeedback(force=false){
   for(const t of items){
    const card=n("article"),title=n("strong","#"+t.id+" · "+w[t.type]+" · "+w[t.status]);card.className="support-card";const history=n("div");history.className="messenger-history";history.append(messengerBubble({text:t.text,own:true,stamp:t.stamp*1000,locale}));card.append(title,history);
    for(const m of t.messages)if(m.kind!=="site_feedback_closed")history.append(messengerBubble({text:m.text,own:m.kind!=="site_feedback_admin",stamp:m.stamp*1000,locale,sender:m.kind==="site_feedback_admin"?w.admin:undefined}));
-   if(t.status!=="closed"){const reply=n("textarea"),send=n("button",w.reply);reply.rows=2;reply.maxLength=2000;reply.placeholder=w.message;reply.style.width="100%";send.type="button";send.disabled=true;reply.oninput=()=>send.disabled=reply.value.trim().length<3;send.onclick=async()=>{send.disabled=true;try{await api("site-feedback",{action:"reply",id:t.id,text:reply.value.trim()});reply.value="";await refreshSiteFeedback(true);}catch{noticeToast(w.error,{error:true});}finally{send.disabled=reply.value.trim().length<3;}};const composer=n("div");composer.className="messenger-compose";composer.append(reply,messengerSend(send,w.reply));card.append(composer);}
+   if(t.status!=="closed"){const reply=n("textarea"),send=n("button",w.reply);reply.rows=2;reply.maxLength=textLimit("support");reply.placeholder=w.message;reply.style.width="100%";send.type="button";send.disabled=true;reply.oninput=()=>send.disabled=reply.value.trim().length<3;send.onclick=async()=>{send.disabled=true;try{await api("site-feedback",{action:"reply",id:t.id,text:reply.value.trim()});reply.value="";await refreshSiteFeedback(true);}catch{noticeToast(w.error,{error:true});}finally{send.disabled=reply.value.trim().length<3;}};const composer=n("div");composer.className="messenger-compose";composer.append(reply,messengerSend(send,w.reply));card.append(composer);const count=characterCounter(reply,"support",locale);if(count)card.append(count);}
    card.style.overflowWrap="anywhere";list.append(card);
   }
  }finally{feedbackBusy=false;}
@@ -1159,6 +1159,7 @@ function render() {
   document.body.classList.toggle("has-bottom-nav",!!me);
   el("app").innerHTML = html;
   if(me){el("profileAlias").value=me.alias||("Demo "+me.id);for(const k of cvFields){const field=el("cv-"+k);if(field)field.value=me["helper_"+k]||"";}if(el("businessId")){el("businessId").value=me.business?.business_id==="0000000-0"?"":me.business?.business_id||"";el("businessName").value=me.business?.business_id==="0000000-0"?"":me.business?.business_name||"";for(const field of [el("businessId"),el("businessName")])field.addEventListener("input",()=>validateBusinessForm());validateBusinessForm();const decision=el("businessDecisionReason");if(decision){decision.textContent=reviewReasonText(me.business?.review_reason,locale);decision.hidden=!decision.textContent;} }}
+  if(me){characterCounter(el("orderDescription"),"order",locale);for(const k of cvFields)characterCounter(el("cv-"+k),k,locale);}
   chatUI.mount(el("chatCenter"));
   if (me) {
     el("orderDate").value = helsinkiDate(Date.now() + 86400000);
@@ -1397,7 +1398,7 @@ async function orders(onlyIfChanged=false) {
     const state=document.createElement("span"); state.className="order-state"; state.textContent=openOffer&&!expired?displayCopy[locale].new:status;
     if(openOffer&&!expired)state.classList.add("new-state");
     head.append(title,state); li.append(head);
-    const task=document.createElement("div");task.className="task-description-card";const taskTitle=document.createElement("strong"),taskText=document.createElement("p");taskTitle.textContent=taskCopy[locale].label;if(row.task_description)translationText(taskText,row.task_description,locale);else taskText.textContent=taskCopy[locale].legacy;task.append(taskTitle,taskText);li.append(task);
+    const task=document.createElement("div");task.className="task-description-card";const taskTitle=document.createElement("strong"),taskText=document.createElement("p");taskTitle.textContent=taskCopy[locale].label;if(row.task_description)translationText(taskText,row.task_description,locale,"order");else taskText.textContent=taskCopy[locale].legacy;task.append(taskTitle,taskText);li.append(task);
     if(disputed){const banner=document.createElement("div");banner.className="dispute-banner";const h=document.createElement("strong");h.textContent="⚖ "+words.dispute+(row.dispute_round?" · "+words.round+" "+row.dispute_round+"/3":"");const p=document.createElement("p");p.textContent=status;banner.append(h,p);if(row.dispute_offer_cents!=null){const sum=document.createElement("strong");sum.textContent=words.refund+": "+new Intl.NumberFormat(locale,{style:"currency",currency:"EUR"}).format(row.dispute_offer_cents/100);banner.append(sum);}const lock=document.createElement("p");lock.textContent=stage.hint;banner.append(lock);li.append(banner);}
     if(row.specialty){const p=document.createElement("p");p.className="order-hint";p.textContent=specialtyLabel(row.specialty,locale);li.append(p);}
     const meta=document.createElement("div"); meta.className="order-meta";
@@ -1623,6 +1624,7 @@ async function refresh() {
   );
   draft.overrides ??= {};
   [cats, locations] = await Promise.all([api("categories"), api("locations")]);
+  if(me.pilot_role){const config=await api("translation").catch(()=>null);if(config?.policy)setTextPolicy(config.policy);}
   offlineBoot=offlineMode;
   }catch(error){me=previous;throw error;}
   render();
@@ -1908,7 +1910,7 @@ el("app").onclick = async (e) => {
       const specialty=readOrderSpecialty();
       if(cats.find(c=>c.id===Number(val("orderCategory")))?.specialty_kind&&!specialty){noticeToast(specialtyCopy[locale].choose,{error:true});return;}
       const description=el("orderDescription").value.trim();
-      if(description.length<10||description.length>2000){const input=el("orderDescription");input.focus();input.setCustomValidity(taskCopy[locale].invalid);input.reportValidity();input.setCustomValidity("");return;}
+      if(description.length<10||description.length>textLimit("order")){const input=el("orderDescription");input.focus();input.setCustomValidity(taskCopy[locale].invalid);input.reportValidity();input.setCustomValidity("");return;}
       const slot = {
         description,specialty,city: val("orderCity"),
         category: Number(val("orderCategory")),

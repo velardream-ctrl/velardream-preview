@@ -421,7 +421,7 @@ export default {
       const staff=adminMode&&user.owner!==1&&["admin","moderator"].includes(user.staff_role);
       if(staff&&!["/api/admin","/api/admin/access","/api/admin/users","/api/admin/users/manage"].includes(path))return json({},403);
       // Both source-text limits and translation budgets are owner-configurable, bounded in free mode.
-      const policyRow=env.invitationPilot?await sql("SELECT enabled,policy FROM translation_settings WHERE id=1").first():null;
+      const policyRow=env.invitationPilot?await sql("SELECT enabled,policy FROM translation_settings WHERE id=1").first().catch(()=>null):null;
       const textPolicy=readPolicy(policyRow?.policy);
       if(post&&env.invitationPilot){
         const fields=path==="/api/orders"||path==="/api/orders/reschedule"?[["description","order"]]:
@@ -436,6 +436,7 @@ export default {
       }
       if(["/api/translation","/api/admin/translation","/api/admin/translation/text"].includes(path)){
         if(!env.invitationPilot||(adminMode?!user.owner:!user.pilot_role||user.owner))return json({},403);
+        if(!policyRow)return json({error:"translation_migration_required"},503);
         const ready=!!env.AI&&env.TRANSLATION_FREE_CONFIRMED==="true";
         const day=new Date(now).toISOString().slice(0,10),month=day.slice(0,7);
         const enabled=async()=>!!(await sql("SELECT enabled FROM translation_settings WHERE id=1").first())?.enabled;
