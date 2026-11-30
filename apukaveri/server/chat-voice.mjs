@@ -53,3 +53,17 @@ export async function readVoice({sql,json,now,id,row,secret}){
  const key=await voiceKey(secret);if(!key)return json({error:"voice_encryption_unavailable"},503);
  try{return json({...v,audio:await unseal(key,v.audio,aad(tokenOf(row.body),id,row.sender,v.mime,v.duration))});}catch{return json({error:"voice_encryption_unavailable"},503);}
 }
+
+ // Metadata only; keep encrypted audio out of the thread polling response.
+export async function voiceMetadata(sql,now,id,messages){
+ const rows=messages.filter(m=>!m.deleted&&voiceToken(m.body));
+ if(!rows.length)return messages;
+ if(!await exists(sql)){for(const m of rows)m.voice_available=false;return messages;}
+ for(let i=0;i<rows.length;i+=40){
+  const group=rows.slice(i,i+40),tokens=group.map(m=>tokenOf(m.body));
+  const result=await sql("SELECT token,sender,duration,expires FROM chat_voice WHERE order_id=? AND token IN ("+tokens.map(()=>"?").join(",")+")",id,...tokens).all();
+  const map=new Map(result.results.map(v=>[v.token,v]));
+  for(const m of group){const v=map.get(tokenOf(m.body));m.voice_available=!!v&&v.sender===m.sender&&v.expires>now;if(m.voice_available)m.voice_duration=v.duration;}
+ }
+ return messages;
+}
