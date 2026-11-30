@@ -60,6 +60,16 @@ try{
    await page.locator('.role-choice.customer').click();
    await page.locator('.role-choice.customer[aria-pressed="true"]').waitFor();
    assert.equal(await page.locator(".volunteer-card").count(),0);
+   assert.equal(await page.locator(".role-menu-label").count(),0);
+   assert.equal(await page.locator(".role-links.customer button").count(),7);
+   assert.equal(await page.locator(".role-links.customer button").first().getAttribute("data-screen-link"),"helpers");
+   assert.equal(await page.locator(".role-directory-link svg").count(),1);
+   for(const width of [375,390,414]){
+     await page.setViewportSize({width,height:844});
+     await page.waitForTimeout(300);
+     const layout=await page.evaluate(()=>{const profile=document.querySelector('.role-links.customer [data-screen-link="profile"]').getBoundingClientRect(),nav=document.querySelector("#bottomNav").getBoundingClientRect(),role=document.querySelector(".role-choice").getBoundingClientRect(),search=document.querySelector(".role-directory-link").getBoundingClientRect();return {profile:profile.bottom,nav:nav.top,role:role.height,search:search.height,scroll:document.documentElement.scrollWidth,viewport:innerWidth};});
+     assert.ok(layout.profile<=layout.nav+1&&layout.role<=90&&layout.search<=80&&layout.scroll<=layout.viewport+1,JSON.stringify(layout));
+   }
    await page.locator('[data-catalogue-open="paid"]').click();
    const categories=(await (await context.request.get(base+"/api/categories")).json());
    assert.equal(await page.locator(".catalogue-choice").count(),categories.filter(c=>c.id!==13&&!c.restricted).length);
