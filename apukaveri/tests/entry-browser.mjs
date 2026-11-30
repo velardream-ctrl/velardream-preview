@@ -135,7 +135,7 @@ try{
    const ownerContext=await browser.newContext({ignoreHTTPSErrors:true,serviceWorkers:"block"});
    const ownerAuth=await ownerContext.request.post(base+"/api/admin/login",{headers:{Origin:base},data:{password:secret}});assert.equal(ownerAuth.status(),200);
    const generated=await ownerContext.request.post(base+"/api/admin/invitations",{headers:{Origin:base},data:{action:"create"}});assert.equal(generated.status(),201);
-   const {token}=await generated.json();await ownerContext.close();
+   const {token}=await generated.json();
    const newcomer=await browser.newContext({...devices["iPhone 13"],viewport:{width:390,height:844},ignoreHTTPSErrors:true,serviceWorkers:"block"});
    await newcomer.addInitScript(()=>localStorage.setItem("apukaveri-demo-language","ru"));
    const signup=await newcomer.newPage();await signup.goto(base+"/#invite="+token);
@@ -148,6 +148,17 @@ try{
    await signup.locator('.role-choice.customer[aria-pressed="true"]').waitFor();
    assert.equal((await (await newcomer.request.get(base+"/api/me")).json()).pilot_role,"customer");
    assert.ok(!signup.url().includes("invite="));
+   await signup.locator('[data-app-screen="home"] [data-screen-link="support"]').click();
+   await signup.locator("#siteFeedbackMessage").fill("Please improve the mobile layout "+kind);
+   const [feedback]=await Promise.all([signup.waitForResponse(r=>r.url().endsWith("/api/site-feedback")&&r.request().method()==="POST"),signup.locator("#siteFeedback").getByRole("button",{name:"Отправить",exact:true}).click()]);
+   assert.equal(feedback.status(),201);
+   await signup.locator("#siteFeedbackList").getByText("Please improve the mobile layout "+kind,{exact:true}).waitFor();
+   const threads=await (await newcomer.request.get(base+"/api/site-feedback")).json();
+   const reply=await ownerContext.request.post(base+"/api/admin/site-feedback",{headers:{Origin:base},data:{action:"reply",id:threads[0].id,text:"QA support reply "+kind}});
+   assert.equal(reply.status(),201);
+   await signup.locator("#siteFeedback").getByRole("button",{name:"Обновить",exact:true}).click();
+   await signup.locator("#siteFeedbackList").getByText("Поддержка: QA support reply "+kind,{exact:true}).waitFor();
+   await ownerContext.close();
    await newcomer.request.post(base+"/api/logout",{headers:{Origin:base},data:{}});await signup.goto(base+"/");
    await signup.locator('[data-entry-role="customer"]').click();await signup.locator("#email").fill(username);await signup.locator("#pwd").fill(pass);await signup.locator('[data-action="7"]').click();
    await signup.locator('.role-choice.customer[aria-pressed="true"]').waitFor();await newcomer.close();
