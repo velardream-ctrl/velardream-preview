@@ -84,14 +84,15 @@ export function translationText(el,text,locale){
  el.dataset.machineText="1";translationNodes.set(el,{text,locale});watchTranslation(el);return el;
 }
 async function applyTranslation(el){
- const info=translationNodes.get(el);if(!info||!translationOn||!el.isConnected||Date.now()<translationBlocked)return;
+ const info=translationNodes.get(el);if(!info||!translationOn||!el.isConnected)return;
  const generation=translationGeneration,key=translationScope+"\0"+info.locale+"\0"+info.text;
  try{
   let translated=translationMemory.get(key);
   if(translated===undefined){
+   if(Date.now()<translationBlocked)return;
    let task=translationPending.get(key);
    if(!task){
-    task=(async()=>{const r=await fetch(translationAdmin?"/api/admin/translation/text":"/api/translation",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:info.text,target:info.locale,consent:true})});if(!r.ok)throw Error("translation");const data=await r.json();if(data.status!=="ok"){translationBlocked=Date.now()+(data.status==="limit"?300000:30000);return null;}return data.text;})();
+    task=(async()=>{const r=await fetch(translationAdmin?"/api/admin/translation/text":"/api/translation",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:info.text,target:info.locale,consent:true})});if(!r.ok)throw Error("translation");const data=await r.json();if(data.status!=="ok"){if(data.status==="disabled"||data.status==="unavailable")translationBlocked=Date.now()+30000;return null;}return data.text;})();
     translationPending.set(key,task);
    }
    try{translated=await task;}finally{if(translationPending.get(key)===task)translationPending.delete(key);}
@@ -111,10 +112,10 @@ export function messengerSend(button,label){
  return button;
 }
 export function messengerTime(stamp,locale){return new Intl.DateTimeFormat(locale,{timeZone:"Europe/Helsinki",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(stamp);}
-export function messengerBubble({text,own=false,stamp,locale,sender}){
+export function messengerBubble({text,own=false,stamp,locale,sender,translate=true}){
  const b=document.createElement("div");b.className="messenger-bubble"+(own?" own":"");
  if(sender){const label=document.createElement("strong");label.className="messenger-sender";label.textContent=sender;b.append(label);}
- const p=document.createElement("p");translationText(p,text,locale);b.append(p);
+ const p=document.createElement("p");if(translate)translationText(p,text,locale);else p.textContent=text;b.append(p);
  if(Number.isFinite(stamp)){const time=document.createElement("small");time.textContent=messengerTime(stamp,locale);time.title=new Date(stamp).toLocaleString(locale,{timeZone:"Europe/Helsinki"});b.append(time);}
  return b;
 }
@@ -258,7 +259,7 @@ export function createOrderChat({api,getLocale,getUser,getCategories,resolveHels
       if(q.requested_refund_cents!=null)info.append(node("p","",d("requestedAmount")+": "+money(q.requested_refund_cents)));
       if(q.status==="open"&&!q.escalated)info.append(node("p","chat-muted",d("frozen")));
       if(thread.negotiation?.length)renderNegotiation(info,q);
-      if(q.resolution)info.append(node("p","",q.resolution));
+      if(q.resolution)info.append(translationText(node("p",""),q.resolution,lang()));
       const paid=paidDisputeDetails(q,lang());if(paid)for(const line of paid.lines)info.append(node("p","",line));
       if(q.settlement_total!=null){const money=x=>new Intl.NumberFormat(lang(),{style:"currency",currency:"EUR"}).format(x/100);info.append(node("p","chat-muted",d("test")),node("p","",d("refund")+": "+money(q.settlement_refund)),node("p","",d("earning")+": "+money(q.settlement_helper)),node("p","",d("fee")+": "+money(q.settlement_fee)));}
       command.append(info);

@@ -5,8 +5,9 @@ import assert from "node:assert/strict";
 import { database } from "../server/local.mjs";
 import worker,{password} from "../server/worker.mjs";
 import {adminIconResponse} from "../server/admin-icons.mjs";
-const db=database(),secret="qa-owner-secret-not-a-real-password-1234",pass="qa-staff-password-1234",env={MODE:"synthetic",DB:db,invitationPilot:true,PILOT_ADMIN_PASSWORD:secret};
+const db=database(),secret="qa-owner-secret-not-a-real-password-1234",pass="qa-staff-password-1234",env={MODE:"synthetic",DB:db,invitationPilot:true,PILOT_ADMIN_PASSWORD:secret,TRANSLATION_FREE_CONFIRMED:"true",AI:{run:async(model,input)=>({response:input.messages[1].content==="Corrected test message"?"Исправленное тестовое сообщение":input.messages[1].content})}};
 const run=(q,...a)=>db.prepare(q).bind(...a).run();
+run("UPDATE translation_settings SET enabled=1 WHERE id=1");
 run("INSERT INTO accounts(id,email,password,verified,pilot_role) VALUES(101,'demo-browserqa@example.invalid',?,1,'customer')",await password(pass,"qa-browser"));
 run("INSERT INTO profiles(user,alias,available,city,helper_bio,helper_experience) VALUES(101,'Browser QA',1,'Joensuu','Synthetic helper introduction for browser and API tests','Synthetic test experience')");
 const schedule=JSON.stringify({weekly:Object.fromEntries(Array.from({length:7},(_,i)=>[i,[{start:"00:00",end:"24:00"}]]))});
@@ -78,6 +79,13 @@ try{
    await b.locator(".chat-edit-input").fill("Corrected test message");
    await b.locator(".chat-bubble.own").getByRole("button",{name:"Сохранить",exact:true}).click();
    const revised=b.locator(".chat-bubble.own").filter({hasText:"Corrected test message"});await revised.waitFor();
+   // Explicitly enable machine translation and test original toggle using a fake provider.
+   await b.evaluate(()=>localStorage.setItem("apukaveri-translation-optin-user-102","1"));
+   await b.evaluate(async()=>{const url=[...document.scripts].find(s=>s.src.includes("sandbox.mjs")).src;const version=new URL(url).search;const {configureTranslation}=await import("/order-chat-ui.mjs"+version);configureTranslation({scope:"user-102",enabled:true});});
+   const translated=b.locator(".chat-bubble.own").filter({hasText:"Исправленное тестовое сообщение"});await translated.waitFor();
+   await translated.getByRole("button",{name:"Оригинал",exact:true}).click();await revised.waitFor();
+   await b.evaluate(async()=>{const version=new URL([...document.scripts].find(s=>s.src.includes("sandbox.mjs")).src).search;const {configureTranslation}=await import("/order-chat-ui.mjs"+version);configureTranslation({scope:"user-102",enabled:false});});
+   await revised.waitFor();
    b.once("dialog",d=>d.accept());
    await revised.locator("summary").click();
    await revised.getByRole("button",{name:"Удалить",exact:true}).click();
