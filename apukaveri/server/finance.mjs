@@ -1,5 +1,5 @@
 // Owner-only reporting, synthetic adjustments and independent party attestations.
-export async function finance(path, post, b, user, sql, db, json, url, requireTestPayment) {
+export async function finance(path, post, b, user, sql, db, json, url, requireTestPayment, requireRating=false) {
   if (path === "/api/confirm" && post) {
     if (
       !["completion", "cash"].includes(b.topic) ||
@@ -14,6 +14,8 @@ export async function finance(path, post, b, user, sql, db, json, url, requireTe
     ).first();
     if (!order) return json({}, 403);
     if (b.topic === "completion" && b.answer === "yes" && user.id !== order.customer) return json({},403);
+    const ratingFlow=b.topic==="completion"&&b.answer==="yes"&&(requireRating||b.stars!==undefined);
+    if(ratingFlow&&(!Number.isInteger(b.stars)||b.stars<1||b.stars>5))return json({error:"rating_required"},400);
     const card = await sql("SELECT status FROM test_card_payments WHERE order_id=?", order.id).first();
     if (b.topic === "completion" && b.answer === "yes" &&
         order.model === "online" && order.labour + order.reimbursement > 0 &&
@@ -23,14 +25,22 @@ export async function finance(path, post, b, user, sql, db, json, url, requireTe
     }
     if (b.topic === "cash" && !["cash", "split"].includes(order.model))
       return json({}, 400);
-    await sql(
+    const confirmation=sql(
       `INSERT OR IGNORE INTO confirmations SELECT id,?,?,? FROM orders o WHERE id=? AND cancelled=0
        AND NOT EXISTS(SELECT 1 FROM events WHERE order_id=o.id AND kind='completion_confirmed' AND ?='completion')
        AND NOT EXISTS(SELECT 1 FROM confirmations WHERE order_id=o.id AND answer='dispute' AND ?='yes')
+       AND NOT EXISTS(SELECT 1 FROM order_disputes d WHERE d.order_id=o.id AND d.status='open' AND ?='yes')
        AND NOT EXISTS(SELECT 1 FROM test_card_payments p WHERE p.order_id=o.id AND
          (p.status<>'reserved' OR (?='yes' AND p.expires<=unixepoch())))`,
-      user.id, b.topic, b.answer, order.id, b.topic, b.answer, b.answer,
-    ).run();
+      user.id, b.topic, b.answer, order.id, b.topic, b.answer, b.answer, b.answer,
+    );
+    if(ratingFlow){
+      // A single atomic batch: the chosen rating and existing completion/payment triggers commit together.
+      // No new rating is published if the completion confirmation is rejected.
+      await db.batch([confirmation,sql("INSERT INTO ratings(order_id,stars) SELECT o.id,? FROM orders o WHERE o.id=? AND o.customer=? AND o.cancelled=0 AND EXISTS(SELECT 1 FROM confirmations c WHERE c.order_id=o.id AND c.actor=o.customer AND c.topic='completion' AND c.answer='yes') AND NOT EXISTS(SELECT 1 FROM confirmations c WHERE c.order_id=o.id AND c.answer='dispute') AND NOT EXISTS(SELECT 1 FROM order_disputes d WHERE d.order_id=o.id AND d.status='open') ON CONFLICT(order_id) DO NOTHING",b.stars,order.id,user.id)]);
+      const rating=await sql("SELECT stars FROM ratings WHERE order_id=?",order.id).first();
+      if(rating?.stars!==b.stars)return json({error:"rating_not_saved"},409);
+    }else await confirmation.run();
     const row = await sql(
       "SELECT answer FROM confirmations WHERE order_id=? AND actor=? AND topic=?",
       order.id,
