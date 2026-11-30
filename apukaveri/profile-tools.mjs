@@ -41,3 +41,23 @@ export function displayThumbnail(canvas, pixels) {
       0,
     );
 }
+
+const avatarWords={ru:{view:"Посмотреть фотографию",close:"Закрыть"},fi:{view:"Näytä profiilikuva",close:"Sulje"},en:{view:"View profile photo",close:"Close"}};
+export function hasAvatar(pixels){return typeof pixels==="string"&&/^[A-Za-z0-9+/]{12288}$/.test(pixels);}
+export function openAvatarViewer(pixels,name,locale,trigger){
+ if(!hasAvatar(pixels))return;
+ const existing=document.querySelector(".avatar-viewer");if(existing)return;
+ const w=avatarWords[locale]||avatarWords.fi,dialog=document.createElement("dialog"),panel=document.createElement("div"),title=document.createElement("h2"),close=document.createElement("button"),canvas=document.createElement("canvas");
+ dialog.className="avatar-viewer";dialog.setAttribute("aria-label",w.view+(name?" · "+name:""));panel.className="avatar-viewer-panel";title.textContent=name||w.view;close.type="button";close.className="avatar-viewer-close";close.textContent="×";close.setAttribute("aria-label",w.close);canvas.width=canvas.height=48;canvas.setAttribute("role","img");canvas.setAttribute("aria-label",name||w.view);displayThumbnail(canvas,pixels);
+ const remove=()=>{dialog.remove();if(trigger?.isConnected)trigger.focus({preventScroll:true});};
+ const dismiss=()=>{if(typeof dialog.close==="function"&&dialog.open)dialog.close();else remove();};
+ close.addEventListener("click",dismiss);dialog.addEventListener("close",remove,{once:true});dialog.addEventListener("click",e=>{if(e.target===dialog)dismiss();});dialog.addEventListener("keydown",e=>{if(e.key==="Escape"){e.preventDefault();dismiss();}});
+ panel.append(title,close,canvas);dialog.append(panel);document.body.append(dialog);
+ if(typeof dialog.showModal==="function")dialog.showModal();else{dialog.setAttribute("open","");dialog.setAttribute("role","dialog");dialog.setAttribute("aria-modal","true");}
+ close.focus({preventScroll:true});
+}
+export function avatarPreviewButton(button,getPixels,getName,getLocale){
+ button.type="button";button.classList.add("avatar-preview-trigger");
+ const sync=()=>{const w=avatarWords[getLocale()]||avatarWords.fi;button.setAttribute("aria-label",w.view+(getName()?" · "+getName():""));button.disabled=!hasAvatar(getPixels());};
+ button.addEventListener("click",e=>{e.stopPropagation();openAvatarViewer(getPixels(),getName(),getLocale(),button);});sync();return sync;
+}
