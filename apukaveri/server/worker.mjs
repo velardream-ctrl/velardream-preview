@@ -1,3 +1,4 @@
+import {jessicaApi,readJessica,JESSICA_DEFAULT,supportAlert} from "./jessica-support.mjs";
 import {FIELD_CAPS,readPolicy,validPolicy,detectTextLanguage} from "../translation-policy.mjs";
 import {reviewReason,encodeReviewReason} from "../business-review-reasons.mjs";
 import {validSpecialty,profileMatches} from "../service-categories.mjs";
@@ -424,6 +425,8 @@ export default {
       let policyRow=null;
       if(env.invitationPilot)try{policyRow=await sql("SELECT enabled,policy FROM translation_settings WHERE id=1").first();}catch{/* Legacy deployments keep ordinary text limits until migration. */}
       const textPolicy=readPolicy(policyRow?.policy);
+      const assistant=await jessicaApi({path,post,b,user,adminMode,env,sql,json,now,policyRow,textPolicy,digest});
+      if(assistant)return assistant;
       if(post&&env.invitationPilot){
         const fields=path==="/api/orders"||path==="/api/orders/reschedule"?[["description","order"]]:
           ["/api/chat/send","/api/chat/edit","/api/chat/pre/send","/api/chat/pre/edit","/api/admin/disputes/reply"].includes(path)?[["text","chat"]]:
@@ -445,7 +448,7 @@ export default {
           if(post){
             if(b.enabled!==undefined&&typeof b.enabled!=="boolean"||b.policy!==undefined&&!validPolicy(b.policy)||b.enabled===undefined&&b.policy===undefined)return json({},400);
             if(b.enabled&&!ready)return json({error:"free_plan_not_confirmed"},409);
-            if(b.policy!==undefined)await sql("UPDATE translation_settings SET policy=? WHERE id=1",JSON.stringify(b.policy)).run();
+            if(b.policy!==undefined)await sql("UPDATE translation_settings SET policy=json_set(?, '$.jessica',json(COALESCE(json_extract(policy,'$.jessica'),?))) WHERE id=1",JSON.stringify(b.policy),JSON.stringify(JESSICA_DEFAULT)).run();
             if(b.enabled!==undefined)await sql("UPDATE translation_settings SET enabled=? WHERE id=1",Number(b.enabled)).run();
           }
           const policy=readPolicy((await sql("SELECT policy FROM translation_settings WHERE id=1").first())?.policy);
@@ -537,7 +540,8 @@ export default {
           if(!["bug","idea","question","other"].includes(b.type)||text.length<3||text.length>2000)return json({},400);
           const r=await sql("INSERT INTO events(actor,kind,detail) SELECT ?,'site_feedback_created',? WHERE (SELECT count(*) FROM events WHERE actor=? AND kind='site_feedback_created' AND stamp>=unixepoch()-3600)<10",user.id,JSON.stringify({type:b.type,text}),user.id).run();
           if(!r.meta.changes)return json({},429);
-          if(env.queuePush)env.queuePush(notifyBusinessAdmins(sql,url.origin));
+          const alert=supportAlert({env,sql,user,ticket:r.meta.last_row_id,origin:url.origin,settings:readJessica(policyRow?.policy)});
+          if(env.queuePush){env.queuePush(notifyBusinessAdmins(sql,url.origin));env.queuePush(alert);}else await alert;
           return json({},201);
         }
         if(!Number.isSafeInteger(b.id)||b.id<1||!(b.action==="reply"||admin&&b.action==="close"))return json({},400);
@@ -548,6 +552,7 @@ export default {
         const r=await sql("INSERT INTO events(actor,kind,detail) SELECT ?,?,? WHERE NOT EXISTS(SELECT 1 FROM events WHERE kind='site_feedback_closed' AND json_valid(detail) AND json_extract(detail,'$.ticket')=?)",user.id,kind,JSON.stringify({ticket:b.id,text:b.action==="close"?"":text}),b.id).run();
         if(!r.meta.changes)return json({},409);
         if(env.queuePush)env.queuePush(admin?notifyUser(sql,t.actor,url.origin):notifyBusinessAdmins(sql,url.origin));
+        if(!admin){const alert=supportAlert({env,sql,user,ticket:b.id,origin:url.origin,settings:readJessica(policyRow?.policy)});if(env.queuePush)env.queuePush(alert);else await alert;}
         return json({},201);
       }
       if(path==="/api/workspace/switch"&&post){
