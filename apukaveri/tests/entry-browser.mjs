@@ -62,7 +62,7 @@ try{
    assert.equal(await page.locator(".volunteer-card").count(),0);
    await page.locator('[data-catalogue-open="paid"]').click();
    const categories=(await (await context.request.get(base+"/api/categories")).json());
-   assert.equal(await page.locator(".catalogue-choice").count(),categories.filter(c=>c.id!==13).length);
+   assert.equal(await page.locator(".catalogue-choice").count(),categories.filter(c=>c.id!==13&&!c.restricted).length);
    assert.equal(await page.locator('[data-catalogue-category="21"]').isDisabled(),true);
    assert.match(await page.locator('[data-catalogue-category="21"]').innerText(),/Юридическая помощь/);
    assert.equal(await page.locator("select#orderCategory").count(),0);
