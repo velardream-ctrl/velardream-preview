@@ -52,12 +52,19 @@ try{
    const a=await buyer.newPage(),b=await helper.newPage(),errors=[];
    a.on("pageerror",e=>errors.push(String(e)));b.on("pageerror",e=>errors.push(String(e)));
    await a.goto(base+"/");
+   const compressed=await a.evaluate(async()=>{const {uploadAvatarPhoto}=await import("/profile-tools.mjs");const c=document.createElement("canvas");c.width=1600;c.height=1000;const ctx=c.getContext("2d");ctx.fillStyle="#28784f";ctx.fillRect(0,0,c.width,c.height);ctx.fillStyle="#eac15d";ctx.fillRect(120,100,900,450);const blob=await new Promise(r=>c.toBlob(r,"image/png"));return uploadAvatarPhoto(new File([blob],"large.png",{type:"image/png"}));});
+   assert.equal(compressed.pixels.length,12288);assert.ok(Buffer.from(compressed.jpeg,"base64").length<=204800);
+   for(const context of [buyer,helper]){const r=await context.request.post(base+"/api/avatar",{headers:{Origin:base},data:compressed});assert.equal(r.status(),200,await r.text());}
+   const fullPhoto=await helper.request.get(base+"/api/avatar?photo=1");assert.equal((await fullPhoto.json()).jpeg,compressed.jpeg);
+   const previewData=await buyer.request.get(base+"/api/helpers/directory?id=102&photo=1");assert.equal((await previewData.json()).jpeg,compressed.jpeg);
+   assert.equal((await helper.request.get(base+"/api/chat/list?photo=103")).status(),404);
    await a.locator('[data-screen-link="helpers"]:visible').first().click();
    const directory=a.locator('.directory-card[data-helper-id="102"]');await directory.waitFor();
    const person=directory.locator(".directory-person");assert.equal(await person.getAttribute("aria-expanded"),"false");
    assert.equal(await directory.locator(".directory-person-details").isVisible(),false);
    await person.locator(".avatar-preview-trigger").click();
    await a.locator(".avatar-viewer[open]").waitFor();
+   const enlarged=a.locator(".avatar-viewer img");await enlarged.waitFor();assert.deepEqual(await enlarged.evaluate(img=>[img.naturalWidth,img.naturalHeight]),[768,480]);
    assert.equal(await directory.locator(".directory-person-details").isVisible(),false);
    await a.locator(".avatar-viewer-close").click();
    await a.locator(".avatar-viewer").waitFor({state:"detached"});
@@ -111,7 +118,7 @@ try{
    const card=b.locator(".order-card").filter({hasText:description}).filter({has:b.locator('[data-chat-order="'+id+'"]')});await card.waitFor();
    await card.locator('[data-chat-order="'+id+'"]').click();
    await b.locator(".chat-person").filter({hasText:"Заказчик"}).waitFor();
-   await b.locator(".chat-thread-avatar").click();await b.locator(".avatar-viewer[open]").waitFor();await b.locator(".avatar-viewer-close").click();
+   await b.locator(".chat-thread-avatar").click();await b.locator(".avatar-viewer[open] img").waitFor();await b.locator(".avatar-viewer-close").click();
    assert.match(await b.locator(".chat-person").innerText(),/#101/);
    assert.match(await b.locator(".chat-recipient").innerText(),/#102.*#101/);
    assert.equal(await b.locator(".task-description-card:visible").last().innerText().then(x=>x.includes(description)),true);
