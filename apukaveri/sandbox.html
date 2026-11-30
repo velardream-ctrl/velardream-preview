@@ -757,5 +757,61 @@ html[data-theme=dark] button.directory-person:hover{background:#293a30}
 html[data-theme=dark] .directory-star{color:#64736a}
 html[data-theme=dark] .directory-star>span{color:#eac15d}
 @media(max-width:360px){.directory-person{grid-template-columns:48px minmax(0,1fr) 14px;gap:8px;padding:10px}.directory-avatar{width:48px;height:48px}.directory-person-details{padding:10px}}
+
+/* Messenger cards: compact, responsive and based on real chat metadata. */
+#chatCenter{min-width:0;max-width:100%;padding:0;background:transparent;border:0;box-shadow:none}
+.chat-content,.chat-list-toolbar,.chat-list-rows{min-width:0;max-width:100%}
+.chat-list-toolbar{display:grid;gap:10px;margin-bottom:12px}
+#chatCenter .chat-list-search{width:100%;min-width:0;max-width:100%;box-sizing:border-box}
+.chat-list-tabs{display:flex;flex-wrap:wrap;gap:6px}
+#chatCenter button.chat-filter{width:auto;min-height:36px;padding:6px 10px;border-radius:999px;font-size:.75rem;background:transparent;color:inherit;border:1px solid #aebfb2}
+#chatCenter button.chat-filter[aria-pressed=true]{background:#205942;border-color:#205942;color:white}
+.chat-list-rows{display:grid;gap:8px}
+#chatCenter button.chat-list-item{display:grid;grid-template-columns:48px minmax(0,1fr) minmax(52px,27%);gap:10px;align-items:center;width:100%;min-width:0;max-width:100%;box-sizing:border-box;border:1px solid #cbd9cf;border-radius:14px;padding:12px;background:#fff;color:inherit;text-align:left;white-space:normal}
+#chatCenter button.chat-unread-item{border-color:#399963}
+.chat-list-avatar{display:grid;place-items:center;width:48px;height:48px;overflow:hidden;border-radius:50%;background:#dfede2;color:#205942;font-weight:700;font-size:1.35rem}
+.chat-list-avatar canvas{display:block;width:100%;height:100%}
+.chat-list-text{display:grid;gap:4px;min-width:0;max-width:100%}
+.chat-list-top,.chat-list-subject{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:0}
+.chat-list-name{font-size:1rem;overflow-wrap:anywhere;line-height:1.25}
+.chat-list-rating{font-size:.73rem;color:#986900;white-space:nowrap}
+.chat-list-subject{font-size:.76rem;color:#527060}
+.chat-list-service-name{min-width:0;overflow-wrap:anywhere}
+.chat-list-service-icon{display:inline-flex;align-items:center;flex-shrink:0}
+.chat-list-service-icon svg{width:19px;height:19px}
+.chat-list-order-number{border-radius:8px;padding:2px 5px;background:#e6eee8;white-space:nowrap}
+.chat-list-text .chat-preview{font-size:.8rem;min-width:0;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chat-preview-deleted{font-style:italic;opacity:.7}
+.chat-list-meta{display:grid;justify-items:end;gap:5px;min-width:0;text-align:right}
+.chat-list-time{font-size:.69rem;color:#527060;overflow-wrap:anywhere}
+.chat-list-state{font-size:.68rem;line-height:1.2;padding:4px 6px;border-radius:10px;max-width:100%;overflow-wrap:anywhere;background:#dfe9e1;color:#345a40}
+.chat-list-state.state-clarify,.chat-list-state.state-pending{background:#f2e7c7;color:#72520a}
+.chat-list-state.state-dispute{background:#f5dddd;color:#902f39}
+.chat-list-state.state-complete,.chat-list-state.state-cancelled{background:#e5e9e6;color:#4b5c51}
+.chat-list-counts{display:flex;align-items:center;gap:5px;flex-wrap:wrap;justify-content:flex-end}
+.chat-list-total{font-size:.7rem;opacity:.78}
+.chat-list-total::before{content:"▤ ";font-size:.8rem}
+.chat-list-counts .chat-badge{margin:0;min-width:21px;padding:3px 5px}
+html[data-theme=dark] #chatCenter button.chat-list-item{background:#1d2821;border-color:#3c4a40}
+html[data-theme=dark] #chatCenter button.chat-unread-item{border-color:#83d9a3}
+html[data-theme=dark] .chat-list-avatar{background:#294638;color:#a1d8b3}
+html[data-theme=dark] .chat-list-rating{color:#eac15d}
+html[data-theme=dark] .chat-list-subject,html[data-theme=dark] .chat-list-time{color:#b4c9ba}
+html[data-theme=dark] .chat-list-order-number{background:#314238}
+html[data-theme=dark] .chat-list-state{background:#254b35;color:#a6e2b9}
+html[data-theme=dark] .chat-list-state.state-clarify,html[data-theme=dark] .chat-list-state.state-pending{background:#4b4124;color:#f5d686}
+html[data-theme=dark] .chat-list-state.state-dispute{background:#503137;color:#ffb8bd}
+html[data-theme=dark] .chat-list-state.state-complete,html[data-theme=dark] .chat-list-state.state-cancelled{background:#36413a;color:#c3d0c7}
+html[data-theme=dark] #chatCenter button.chat-filter{border-color:#4b6052}
+html[data-theme=dark] #chatCenter button.chat-filter[aria-pressed=true]{background:#8ce2a6;color:#153a25;border-color:#8ce2a6}
+@media(max-width:360px){#chatCenter button.chat-list-item{grid-template-columns:40px minmax(0,1fr) minmax(48px,25%);gap:6px;padding:8px}.chat-list-avatar{width:40px;height:40px}}
+/* Touch-friendly rating controls. */
+.order-rating-box{display:grid;gap:9px;padding:12px;border:1px solid #91b29a;border-radius:12px;min-width:0}
+.order-star-picker{display:flex;gap:3px;touch-action:pan-y;justify-content:center;max-width:100%}
+.order-star-picker button{width:44px;min-width:0;max-width:20%;height:48px;min-height:44px;padding:0;border:0;background:transparent;color:#9aa99f;font-size:2rem;line-height:1}
+.order-star-picker button.selected{color:#d4a435}
+html[data-theme=dark] .order-star-picker button.selected{color:#eac15d}
+.order-star-picker button:focus-visible{outline:2px solid #58bd8a}
+.order-rating-value{text-align:center;font-size:.85rem}
 </style>
 <header><div class="brand-menu-wrap"><button type="button" id="brandMenuButton" class="brand-link" aria-expanded="false" aria-controls="brandMenu" disabled><img src="logo.svg" alt="" width="54" height="54"><span class="brand-title-stack"><span>Apukaveri</span><span class="role-line"><span id="currentRole" class="current-role" hidden></span><span id="offlineIndicator" class="offline-indicator" role="status" hidden></span></span></span><svg class="brand-chevron" aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m4 6 4 4 4-4"/></svg></button><nav id="brandMenu" class="brand-menu" hidden></nav></div><div class="header-settings"><div class="compact-setting"><button type="button" id="themeButton" class="header-icon-button" aria-controls="themeMenu" aria-expanded="false" aria-label="Ulkoasu"><svg class="theme-icon theme-auto" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v2M3 12h2M5.6 5.6 7 7M5.6 18.4 7 17M12 19v2M12 7a5 5 0 0 0 0 10"/><path d="M15 3a9 9 0 1 0 6 14A8 8 0 0 1 15 3Z"/></svg><svg class="theme-icon theme-light" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M19 5l-1.5 1.5m-11 11L5 19"/></svg><svg class="theme-icon theme-dark" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 14.2A9 9 0 0 1 9.8 3.2a9 9 0 1 0 11 11Z"/></svg></button><div id="themeMenu" class="compact-menu" hidden></div></div><div class="compact-setting"><button type="button" id="languageButton" class="header-icon-button language-code" aria-controls="languageMenu" aria-expanded="false" aria-label="Kieli">FI</button><div id="languageMenu" class="compact-menu" hidden></div></div><select id="themeMode" hidden aria-hidden="true" tabindex="-1"><option value="auto">Automaattinen</option><option value="light">Vaalea</option><option value="dark">Tumma</option></select><select id="lang" hidden aria-hidden="true" tabindex="-1"><option value="fi">Suomi</option><option value="en">English</option><option value="ru">Русский</option></select></div></header><main id="app"></main><output id="status" hidden></output><div id="toastArea"></div><script type="module" src="sandbox.mjs"></script></html>
