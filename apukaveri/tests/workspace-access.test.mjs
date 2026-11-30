@@ -143,3 +143,25 @@ test("owner invitations are expiring, single-use and create only ordinary pilot 
  const expired=await create();await db.prepare("UPDATE tokens SET expires=0 WHERE purpose='pilot_invite'").bind().run();assert.equal((await call("pilot/register",{...form,invite:expired,login:"expiredtester"})).status,403);
  const race=await create();const responses=await Promise.all([call("pilot/register",{...form,invite:race,login:"racetester1"}),call("pilot/register",{...form,invite:race,login:"racetester2"})]);assert.deepEqual(responses.map(r=>r.status).sort(),[201,403]);
 });
+
+test("site feedback is private, independent of orders, and supports replies and closing",async()=>{
+ const db=database(),env={MODE:"synthetic",DB:db,invitationPilot:true,PILOT_ADMIN_PASSWORD:"qa-feedback-owner-not-real-password-1234"},origin="https://pilot.example.invalid",pass="qa-feedback-password-1234";
+ const call=(path,body,cookie)=>worker.fetch(new Request(origin+"/api/"+path,{method:body===undefined?"GET":"POST",headers:{...(body===undefined?{}:{"Content-Type":"application/json",Origin:origin}),...(cookie?{Cookie:cookie}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})}),env);
+ const cookie=r=>r.headers.get("Set-Cookie").split(";")[0];
+ for(const [id,role] of [[101,"customer"],[102,"helper"]]){await db.prepare("INSERT INTO accounts(id,email,password,verified,pilot_role) VALUES(?,?,?,1,?)").bind(id,"demo-feedback"+id+"@example.invalid",await password(pass,"qa-"+id),role).run();await db.prepare("INSERT INTO profiles(user,alias) VALUES(?,?)").bind(id,"QA "+id).run();}
+ const owner=cookie(await call("admin/login",{password:env.PILOT_ADMIN_PASSWORD}));
+ const one=cookie(await call("login",{email:"demo-feedback101@example.invalid",password:pass})),two=cookie(await call("login",{email:"demo-feedback102@example.invalid",password:pass}));
+ assert.equal((await call("site-feedback",undefined)).status,401);
+ assert.equal((await call("site-feedback",{action:"create",type:"idea",text:"Improve the mobile navigation"},one)).status,201);
+ const tickets=await (await call("site-feedback",undefined,one)).json(),id=tickets[0].id;assert.equal(tickets[0].status,"new");
+ assert.deepEqual(await (await call("site-feedback",undefined,two)).json(),[]);
+ assert.equal((await call("site-feedback",{action:"reply",id,text:"Other user"},two)).status,404);
+ assert.equal((await call("admin/site-feedback",undefined,two)).status,401);
+ assert.equal((await call("admin/site-feedback",{action:"reply",id,text:"Thank you for the suggestion"},owner)).status,201);
+ const answered=await (await call("site-feedback",undefined,one)).json();assert.equal(answered[0].status,"answered");assert.equal(answered[0].messages[0].text,"Thank you for the suggestion");
+ assert.equal((await call("site-feedback",{action:"reply",id,text:"More details"},one)).status,201);
+ assert.equal((await (await call("admin/site-feedback",undefined,owner)).json())[0].status,"new");
+ assert.equal((await call("admin/site-feedback",{action:"close",id},owner)).status,201);
+ assert.equal((await call("site-feedback",{action:"reply",id,text:"More details"},one)).status,409);
+ assert.equal((await (await call("site-feedback",undefined,one)).json())[0].status,"closed");
+});

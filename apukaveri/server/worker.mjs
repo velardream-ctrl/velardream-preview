@@ -387,6 +387,40 @@ export default {
       // Explicit route allowlist: delegated roles cannot reach finance, policy, dispute decisions or owner secrets.
       const staff=adminMode&&user.owner!==1&&["admin","moderator"].includes(user.staff_role);
       if(staff&&!["/api/admin","/api/admin/access","/api/admin/users","/api/admin/users/manage"].includes(path))return json({},403);
+      // Site feedback is independent of orders and finance; only the author and owner can read it.
+      if(path==="/api/site-feedback"||path==="/api/admin/site-feedback"){
+        const admin=path.startsWith("/api/admin/");
+        if(!env.invitationPilot||(admin?!user.owner:!user.pilot_role||user.owner))return json({},403);
+        const own="(e.actor=? OR EXISTS(SELECT 1 FROM same_person_accounts l WHERE l.account_id=? AND l.related_id=e.actor))";
+        const args=admin?[]:[user.id,user.id];
+        const accessible="e.kind='site_feedback_created'"+(admin?"":" AND "+own);
+        if(!post){
+          const tickets=(await sql("SELECT e.seq id,e.actor,e.stamp,e.detail,COALESCE(p.alias,'#'||e.actor) alias FROM events e LEFT JOIN profiles p ON p.user=e.actor WHERE "+accessible+" ORDER BY e.seq DESC LIMIT 100",...args).all()).results;
+          const threads=await Promise.all(tickets.map(async t=>{
+            const messages=(await sql("SELECT seq id,stamp,kind,detail FROM events WHERE kind IN ('site_feedback_user','site_feedback_admin','site_feedback_closed') AND json_valid(detail) AND json_extract(detail,'$.ticket')=? ORDER BY seq",t.id).all()).results.map(m=>({id:m.id,stamp:m.stamp,kind:m.kind,text:JSON.parse(m.detail).text||""}));
+            const data=JSON.parse(t.detail),last=messages.at(-1);
+            return {id:t.id,stamp:t.stamp,alias:t.alias,type:data.type,text:data.text,messages,status:last?.kind==="site_feedback_closed"?"closed":last?.kind==="site_feedback_admin"?"answered":"new"};
+          }));
+          return json(threads);
+        }
+        const text=typeof b.text==="string"?b.text.trim():"";
+        if(!admin&&b.action==="create"){
+          if(!["bug","idea","question","other"].includes(b.type)||text.length<3||text.length>2000)return json({},400);
+          const r=await sql("INSERT INTO events(actor,kind,detail) SELECT ?,'site_feedback_created',? WHERE (SELECT count(*) FROM events WHERE actor=? AND kind='site_feedback_created' AND stamp>=unixepoch()-3600)<10",user.id,JSON.stringify({type:b.type,text}),user.id).run();
+          if(!r.meta.changes)return json({},429);
+          if(env.queuePush)env.queuePush(notifyBusinessAdmins(sql,url.origin));
+          return json({},201);
+        }
+        if(!Number.isSafeInteger(b.id)||b.id<1||!(b.action==="reply"||admin&&b.action==="close"))return json({},400);
+        const t=await sql("SELECT e.seq,e.actor FROM events e WHERE e.seq=? AND "+accessible,b.id,...args).first();
+        if(!t)return json({},404);
+        if(b.action==="reply"&&(text.length<3||text.length>2000))return json({},400);
+        const kind=b.action==="close"?"site_feedback_closed":admin?"site_feedback_admin":"site_feedback_user";
+        const r=await sql("INSERT INTO events(actor,kind,detail) SELECT ?,?,? WHERE NOT EXISTS(SELECT 1 FROM events WHERE kind='site_feedback_closed' AND json_valid(detail) AND json_extract(detail,'$.ticket')=?)",user.id,kind,JSON.stringify({ticket:b.id,text:b.action==="close"?"":text}),b.id).run();
+        if(!r.meta.changes)return json({},409);
+        if(env.queuePush)env.queuePush(admin?notifyUser(sql,t.actor,url.origin):notifyBusinessAdmins(sql,url.origin));
+        return json({},201);
+      }
       if(path==="/api/workspace/switch"&&post){
         if(!env.invitationPilot||adminMode||!user.pilot_role||!["customer","helper"].includes(b.role))return json({},403);
         const old=await sql("SELECT expires FROM tokens WHERE hash=? AND user=? AND purpose='session' AND expires>?",session,user.id,now).first();

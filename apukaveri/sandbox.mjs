@@ -757,7 +757,12 @@ const screenCopy={
   en:{welcome:"How can we help?",helperWelcome:"Ready to help?",create:"Create a request",createHint:"Choose a service and time",ordersHint:"Offers, active orders and history",chatHint:"Messages and agreements",profileHint:"Details, services and schedule",balanceHint:"Top up, withdraw and transactions",active:"Active orders",pending:"Awaiting decision",incoming:"New offers",unread:"Unread messages",back:"Back to orders"}
 };
 let calendarController=null;
-const screenKeys=["home","orders","chat","balance","profile","create","calendar"];
+const feedbackWords={
+ru:{title:"Написать в поддержку",adminTitle:"Отзывы о сайте",hint:"Сообщите об ошибке, предложите улучшение или задайте вопрос. Не указывайте личные, банковские и медицинские данные.",type:"Тип обращения",bug:"Ошибка",idea:"Предложение",question:"Вопрос",other:"Другое",message:"Ваше сообщение",send:"Отправить",history:"Мои обращения",empty:"Пока нет обращений",new:"Ожидает ответа",answered:"Есть ответ",closed:"Закрыто",reply:"Ответить",close:"Закрыть обращение",confirm:"Закрыть обращение?",admin:"Поддержка",you:"Вы",sent:"Сообщение отправлено",error:"Не удалось выполнить действие. Попробуйте снова.",refresh:"Обновить",notice:"Новый ответ поддержки"},
+fi:{title:"Ota yhteyttä tukeen",adminTitle:"Sivustopalaute",hint:"Ilmoita virheestä, ehdota parannusta tai kysy. Älä anna henkilötietoja, pankki- tai terveystietoja.",type:"Aihe",bug:"Virhe",idea:"Kehitysehdotus",question:"Kysymys",other:"Muu",message:"Viestisi",send:"Lähetä",history:"Omat tukipyynnöt",empty:"Ei tukipyyntöjä",new:"Odottaa vastausta",answered:"Vastattu",closed:"Suljettu",reply:"Vastaa",close:"Sulje pyyntö",confirm:"Suljetaanko tukipyyntö?",admin:"Tuki",you:"Sinä",sent:"Viesti lähetetty",error:"Toiminto epäonnistui. Yritä uudelleen.",refresh:"Päivitä",notice:"Uusi vastaus tuelta"},
+en:{title:"Contact support",adminTitle:"Website feedback",hint:"Report a bug, suggest an improvement or ask a question. Do not include personal, banking or medical information.",type:"Request type",bug:"Bug",idea:"Suggestion",question:"Question",other:"Other",message:"Your message",send:"Send",history:"My requests",empty:"No requests yet",new:"Awaiting response",answered:"Answered",closed:"Closed",reply:"Reply",close:"Close request",confirm:"Close this request?",admin:"Support",you:"You",sent:"Message sent",error:"Action failed. Try again.",refresh:"Refresh",notice:"New support reply"}
+};
+const screenKeys=["home","orders","chat","balance","profile","create","calendar","support"];
 let activeNav="home",activeScreen="home",chatUnread=0,homeCounts={active:0,pending:0,incoming:0};
 function allowedScreen(key,role){
   return screenKeys.includes(key)&&!(key==="create"&&role==="helper")&&!(key==="calendar"&&role!=="helper")?key:"home";
@@ -770,7 +775,7 @@ function updateHomeCounts(){
   }
 }
 function selectNav(key){
-  activeNav=key==="create"?"orders":key==="calendar"?"profile":key;
+  activeNav=key==="create"?"orders":key==="calendar"||key==="support"?"profile":key;
   for(const b of document.querySelectorAll("#bottomNav button,#brandMenu button")) {
     if(b.dataset.nav===activeNav)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current");
   }
@@ -852,6 +857,7 @@ function navigateScreen(key,{historyMode="push",resetScroll=true}={}){
   if(historyMode==="replace"&&location.hash!==hash)history.replaceState(null,"",hash);
   if(resetScroll&&changed)window.scrollTo(0,0);
   if(key==="calendar")calendarController?.refresh();
+  if(key==="support")refreshSiteFeedback().catch(()=>{});
   if(key==="chat")chatUI.showScreen();
   else chatUI.hideScreen();
 }
@@ -924,14 +930,46 @@ function homeMarkup(){
     tile("orders",w.active,w.ordersHint,"active")+tile("chat",n[2],w.chatHint,"unread")+
     tile("balance",n[3],w.balanceHint)+'</div>';
 }
+let feedbackSnapshot="",feedbackAccount=null,feedbackSeen=null,feedbackBusy=false;
+function feedbackLink(){const b=document.createElement("button");b.type="button";b.dataset.screenLink="support";b.className="screen-back";b.textContent="✉ "+feedbackWords[locale].title;return b;}
+function makeFeedbackPage(){
+ const w=feedbackWords[locale],n=(tag,text)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;return e;};
+ const root=n("article");root.id="siteFeedback";const type=n("select"),message=n("textarea"),send=n("button",w.send),list=n("div"),refresh=n("button",w.refresh);
+ list.id="siteFeedbackList";type.setAttribute("aria-label",w.type);for(const k of ["bug","idea","question","other"])type.add(new Option(w[k],k));message.id="siteFeedbackMessage";message.rows=4;message.maxLength=2000;message.placeholder=w.message;message.setAttribute("aria-label",w.message);message.style.width="100%";send.type=refresh.type="button";send.disabled=true;
+ message.oninput=()=>send.disabled=message.value.trim().length<3;
+ send.onclick=async()=>{send.disabled=true;try{await api("site-feedback",{action:"create",type:type.value,text:message.value.trim()});message.value="";noticeToast(w.sent);await refreshSiteFeedback(true);}catch{noticeToast(w.error,{error:true});}finally{send.disabled=message.value.trim().length<3;}};
+ refresh.onclick=()=>refreshSiteFeedback(true).catch(()=>noticeToast(w.error,{error:true}));
+ root.append(n("p",w.hint),type,message,send,n("h2",w.history),refresh,list);return root;
+}
+async function refreshSiteFeedback(force=false){
+ const list=el("siteFeedbackList");if(!list||!me?.pilot_role||offlineMode||feedbackBusy)return;
+ const account=me.id;if(feedbackAccount!==account){feedbackAccount=account;feedbackSeen=null;feedbackSnapshot="";}
+ feedbackBusy=true;
+ try{
+  const items=await api("site-feedback");if(me?.id!==account||list!==el("siteFeedbackList"))return;
+  const w=feedbackWords[locale],latest=Math.max(0,...items.flatMap(t=>t.messages.filter(m=>m.kind==="site_feedback_admin").map(m=>m.id)));
+  if(feedbackSeen!==null&&latest>feedbackSeen)noticeToast(w.notice,{dest:"support"});feedbackSeen=latest;
+  const snapshot=JSON.stringify([locale,items]);if(!force&&(snapshot===feedbackSnapshot&&list.childElementCount||[...list.querySelectorAll("textarea")].some(x=>x.value.trim())))return;
+  feedbackSnapshot=snapshot;list.replaceChildren();
+  const n=(tag,text)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;return e;};
+  if(!items.length){list.append(n("p",w.empty));return;}
+  for(const t of items){
+   const card=n("article"),title=n("strong","#"+t.id+" · "+w[t.type]+" · "+w[t.status]);card.className="support-card";card.append(title,n("p",t.text));
+   for(const m of t.messages)if(m.kind!=="site_feedback_closed"){const p=n("p",(m.kind==="site_feedback_admin"?w.admin:w.you)+": "+m.text);p.style.whiteSpace="pre-wrap";p.style.overflowWrap="anywhere";card.append(p);}
+   if(t.status!=="closed"){const reply=n("textarea"),send=n("button",w.reply);reply.rows=2;reply.maxLength=2000;reply.placeholder=w.message;reply.style.width="100%";send.type="button";send.disabled=true;reply.oninput=()=>send.disabled=reply.value.trim().length<3;send.onclick=async()=>{send.disabled=true;try{await api("site-feedback",{action:"reply",id:t.id,text:reply.value.trim()});reply.value="";await refreshSiteFeedback(true);}catch{noticeToast(w.error,{error:true});}finally{send.disabled=reply.value.trim().length<3;}};card.append(reply,send);}
+   card.style.overflowWrap="anywhere";list.append(card);
+  }
+ }finally{feedbackBusy=false;}
+}
 function organizeScreens(){
   const app=el("app"), nav=el("bottomNav"), wallet=el("walletPanel"), chat=el("chatCenter"), orders=el("customerOrders"), profile=el("providerProfile"), customerProfile=el("customerProfile");
   const historyPanel=el("orderHistory"), creation=el("createOrderFields"), push=el("enablePush"), offer=el("offerNotice");
   const walletDetails=wallet.querySelector(".wallet-details");
   const wrap=(key,title)=>{const section=document.createElement("section");section.dataset.appScreen=key;section.className="app-screen";section.hidden=true;const heading=document.createElement("h1");heading.className="screen-title";heading.textContent=title;section.append(heading);return section;};
   const n=navCopy[locale],w=screenCopy[locale];
-  const pages=Object.fromEntries(screenKeys.map((key,i)=>[key,wrap(key,key==="create"?w.create:key==="calendar"?calendarTitle(locale):n[i])]));
+  const pages=Object.fromEntries(screenKeys.map((key,i)=>[key,wrap(key,key==="create"?w.create:key==="calendar"?calendarTitle(locale):key==="support"?feedbackWords[locale].title:n[i])]));
   pages.home.innerHTML=homeMarkup();
+  if(me.pilot_role){pages.home.append(feedbackLink());pages.profile.append(feedbackLink());pages.support.append(makeFeedbackPage());}
   if(offer)pages.home.append(offer);
   const orderArticle=document.createElement("article");orderArticle.id="orderListPanel";
   const tabs=document.createElement("div");tabs.id="orderTabs";tabs.setAttribute("role","tablist");orderArticle.append(tabs);
@@ -2072,7 +2110,7 @@ function requestLiveSync(){
     syncRunning=true;
     try{
       const edit=document.querySelector(".order-time-editor:not([hidden])");
-      await Promise.allSettled([chatUI.refresh(),edit?Promise.allSettled([refreshWallet(),refreshUnread()]):orders(true)]);
+      await Promise.allSettled([refreshSiteFeedback(),chatUI.refresh(),edit?Promise.allSettled([refreshWallet(),refreshUnread()]):orders(true)]);
     }finally{
       syncRunning=false;
       if(syncAgain){syncAgain=false;requestLiveSync();}

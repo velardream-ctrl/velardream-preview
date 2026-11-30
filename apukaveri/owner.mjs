@@ -248,7 +248,7 @@ const adminReviewWords={
  fi:{stage:"Ylläpidon päätös",history:"Neuvotteluhistoria",attempt:"Kierros",pending:"Odottaa vastausta",accepted:"Hyväksytty",rejected:"Hylätty",legacy:"Riita siirrettiin aiempien sääntöjen mukaan; ehdotuksia ei tallennettu.",payment:"Alkuperäinen testimaksu",available:"Jaettavissa",unavailable:"Automaattinen palautus ei ole mahdollinen. Varat on jaettu, niitä ei ole tai tilaus on suljettu. Selvitä tilanne ennen riidan sulkemista.",choose:"Valitse päätös",noMoney:"Riita suljetaan ilman palautusta tai maksua.",update:"Päivitä sovellus",version:"Sovellusversio",updated:"Tarkistetaan versio",latest:"Uusin versio on käytössä",install:"Asennetaanko uusi versio?",draft:"Tallenna keskeneräiset lomakkeet ja päätökset ensin.",offline:"Version tarkistus epäonnistui. Tarkista yhteys.",read:"Osapuolten keskustelu",review:"Virallinen päätös",open:"Odottaa ylläpidon päätöstä",resolved:"Riita ratkaistu",confirmNoMoney:"Suljetaanko riita ilman maksutoimia? Maksua ei palauteta.",refresh:"Päivitä tiedot"},
  en:{stage:"Administration decision",history:"Negotiation history",attempt:"Attempt",pending:"Waiting for reply",accepted:"Accepted",rejected:"Declined",legacy:"Dispute escalated under earlier rules; no offers were recorded.",payment:"Original test payment",available:"Available for settlement",unavailable:"Automatic refund is unavailable: funds were distributed, are absent, or the order is closed. Review the circumstances before closing.",choose:"Select a decision",noMoney:"The dispute closes without refund or payout.",update:"Update application",version:"Application version",updated:"Checking version",latest:"Latest version is installed",install:"Install the new version?",draft:"Save unfinished forms and dispute decisions first.",offline:"Could not check version. Check your connection.",read:"Participants’ conversation",review:"Official decision",open:"Waiting for administration decision",resolved:"Dispute resolved",confirmNoMoney:"Close without financial action? No money will be refunded.",refresh:"Refresh data"}
 };
-function hasAdminDraft(){return categoryRuleDrafts.size>0||businessReviewDraft()|| [...document.querySelectorAll(".user-card details textarea")].some(x=>x.value.trim())||!!userReason.trim()||dirtyAdminFields.size>0||[...supportDrafts.values()].some(d=>d.reply.trim()||d.reason.trim()||d.amount.trim()||(d.choice&&d.choice!=="")); }
+function hasAdminDraft(){return [...document.querySelectorAll("#feedbackAdmin textarea")].some(x=>x.value.trim())||categoryRuleDrafts.size>0||businessReviewDraft()|| [...document.querySelectorAll(".user-card details textarea")].some(x=>x.value.trim())||!!userReason.trim()||dirtyAdminFields.size>0||[...supportDrafts.values()].some(d=>d.reply.trim()||d.reason.trim()||d.amount.trim()||(d.choice&&d.choice!=="")); }
 function adminInstalledVersion(){return document.querySelector('meta[name="apukaveri-release"]')?.content||"dev";}
 async function checkAdminRelease(button){
  const w=adminReviewWords[lang];if(hasAdminDraft()){supportNotice(w.draft);return;}
@@ -386,7 +386,7 @@ async function refreshSupport(force=false){
  }finally{supportBusy=false;if(supportRefreshQueued){supportRefreshQueued=false;queueMicrotask(()=>refreshSupport(true).catch(()=>{}));}}
 }
 window.addEventListener("focus",()=>{if(isOwner()){refreshSupport().catch(()=>{});refreshBusinessReviews().catch(()=>{});syncAdminPush().catch(()=>{});}});
-setInterval(()=>{if(!document.hidden&&isOwner()){refreshSupport().catch(()=>{});refreshBusinessReviews().catch(()=>{});}},5000);
+setInterval(()=>{if(!document.hidden&&isOwner()){refreshSupport().catch(()=>{});refreshBusinessReviews().catch(()=>{});refreshAdminFeedback().catch(()=>{});}},5000);
 if("serviceWorker" in navigator)navigator.serviceWorker.addEventListener("message",event=>{if(isOwner()&&event.data?.type==="apukaveri-changed")refreshSupport().catch(()=>{});if(event.data?.type==="apukaveri-admin-open")goAdmin("disputes")});
 const adminNavWords={"ru":["Обзор","Пользователи","Заказы","Споры и поддержка","Финансы","Услуги и категории","Статистика","Журнал событий","Настройки","Ещё","Администратор","Требуют внимания","Активные заказы","Срок истёк","Ожидает исполнителя","Согласован","Выполнен","Отменён","Спор решён","Просмотр аккаунтов. Проверка личности и блокировки — следующий этап.","Обновить данные","Сначала сохраните изменения.","Имя","Роль","Заказчик","Исполнитель","Обе роли"],"fi":["Yleiskatsaus","Käyttäjät","Tilaukset","Riidat ja tuki","Talous","Palvelut ja luokat","Tilastot","Tapahtumaloki","Asetukset","Lisää","Ylläpito","Vaatii huomiota","Aktiiviset tilaukset","Aika päättyi","Odottaa auttajaa","Sovittu","Valmis","Peruttu","Riita ratkaistu","Tilien katselu. Henkilöllisyyden tarkistus ja estot myöhemmin.","Päivitä tiedot","Tallenna muutokset ensin.","Nimi","Rooli","Tilaaja","Auttaja","Molemmat"],"en":["Overview","Users","Orders","Disputes and support","Finance","Services and categories","Analytics","Event log","Settings","More","Administrator","Needs attention","Active orders","Expired","Waiting for helper","Agreed","Completed","Cancelled","Dispute resolved","View accounts. Identity checks and blocking will follow.","Refresh data","Save changes first.","Name","Role","Customer","Helper","Both roles"]};
 const adminPages=["overview","users","orders","disputes","finance","services","analytics","logs","settings","business"],adminGlyph=["⌂","♙","▣","⚖","€","▤","▥","≡","⚙","☰"];
@@ -530,7 +530,7 @@ function goAdmin(key,changeHash=true){
 }
 function adminSupportCount(items){
  lastSupportCount=items.filter(x=>x.status!=="resolved").length;
- for(const b of document.querySelectorAll(".admin-nav-badge:not(.business-badge),[data-open-disputes]")){b.textContent=String(lastSupportCount);if(b.classList.contains("admin-nav-badge"))b.hidden=!lastSupportCount;}
+ for(const b of document.querySelectorAll(".admin-nav-badge:not(.business-badge),[data-open-disputes]")){b.textContent=String(lastSupportCount+feedbackAdminCount);if(b.classList.contains("admin-nav-badge"))b.hidden=!(lastSupportCount+feedbackAdminCount);}
 }
 function drawAdminNavigation(){
  const w=adminNavWords[lang];
@@ -679,6 +679,40 @@ function inviteTesterPanel(){
  revoke.onclick=async()=>{if(!confirm(w.confirm))return;create.disabled=revoke.disabled=true;try{await api("admin/invitations",{action:"revoke"});link.value="";result.hidden=true;supportNotice(w.revoked);}catch{supportNotice(w.error);}finally{create.disabled=revoke.disabled=false;}};
  return section;
 }
+const feedbackWords={
+ru:{title:"Написать в поддержку",adminTitle:"Отзывы о сайте",hint:"Сообщите об ошибке, предложите улучшение или задайте вопрос. Не указывайте личные, банковские и медицинские данные.",type:"Тип обращения",bug:"Ошибка",idea:"Предложение",question:"Вопрос",other:"Другое",message:"Ваше сообщение",send:"Отправить",history:"Мои обращения",empty:"Пока нет обращений",new:"Ожидает ответа",answered:"Есть ответ",closed:"Закрыто",reply:"Ответить",close:"Закрыть обращение",confirm:"Закрыть обращение?",admin:"Поддержка",you:"Вы",sent:"Сообщение отправлено",error:"Не удалось выполнить действие. Попробуйте снова.",refresh:"Обновить",notice:"Новый ответ поддержки"},
+fi:{title:"Ota yhteyttä tukeen",adminTitle:"Sivustopalaute",hint:"Ilmoita virheestä, ehdota parannusta tai kysy. Älä anna henkilötietoja, pankki- tai terveystietoja.",type:"Aihe",bug:"Virhe",idea:"Kehitysehdotus",question:"Kysymys",other:"Muu",message:"Viestisi",send:"Lähetä",history:"Omat tukipyynnöt",empty:"Ei tukipyyntöjä",new:"Odottaa vastausta",answered:"Vastattu",closed:"Suljettu",reply:"Vastaa",close:"Sulje pyyntö",confirm:"Suljetaanko tukipyyntö?",admin:"Tuki",you:"Sinä",sent:"Viesti lähetetty",error:"Toiminto epäonnistui. Yritä uudelleen.",refresh:"Päivitä",notice:"Uusi vastaus tuelta"},
+en:{title:"Contact support",adminTitle:"Website feedback",hint:"Report a bug, suggest an improvement or ask a question. Do not include personal, banking or medical information.",type:"Request type",bug:"Bug",idea:"Suggestion",question:"Question",other:"Other",message:"Your message",send:"Send",history:"My requests",empty:"No requests yet",new:"Awaiting response",answered:"Answered",closed:"Closed",reply:"Reply",close:"Close request",confirm:"Close this request?",admin:"Support",you:"You",sent:"Message sent",error:"Action failed. Try again.",refresh:"Refresh",notice:"New support reply"}
+};
+let feedbackAdminSnapshot="",feedbackAdminBusy=false,feedbackAdminSeen=null,feedbackAdminCount=0;
+function feedbackAdminPanel(){const p=document.createElement("section");p.id="feedbackAdmin";queueMicrotask(()=>refreshAdminFeedback(true).catch(()=>{}));return p;}
+function paintFeedbackCount(){for(const b of document.querySelectorAll(".admin-nav-badge:not(.business-badge),[data-open-disputes]")){const count=lastSupportCount+feedbackAdminCount;b.textContent=String(count);if(b.classList.contains("admin-nav-badge"))b.hidden=!count;}}
+async function refreshAdminFeedback(force=false){
+ const root=el("feedbackAdmin");if(!root||!isOwner()||feedbackAdminBusy)return;feedbackAdminBusy=true;
+ try{
+  const items=await api("admin/site-feedback");if(root!==el("feedbackAdmin"))return;
+  const w=feedbackWords[lang],snapshot=JSON.stringify([lang,items]);feedbackAdminCount=items.filter(t=>t.status==="new").length;paintFeedbackCount();
+  const latest=Math.max(0,...items.flatMap(t=>[t.id,...t.messages.filter(m=>m.kind==="site_feedback_user").map(m=>m.id)]));
+  if(feedbackAdminSeen!==null&&latest>feedbackAdminSeen)supportNotice(w.adminTitle);feedbackAdminSeen=latest;
+  if(!force&&(snapshot===feedbackAdminSnapshot&&root.childElementCount||[...root.querySelectorAll("textarea")].some(x=>x.value.trim())))return;
+  feedbackAdminSnapshot=snapshot;
+  const n=(tag,text)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;return e;};
+  const refresh=n("button",w.refresh);refresh.type="button";refresh.onclick=()=>refreshAdminFeedback(true).catch(()=>supportNotice(w.error));
+  root.replaceChildren(n("h2",w.adminTitle+" · "+feedbackAdminCount),refresh);
+  if(!items.length)root.append(n("p",w.empty));
+  for(const t of items){
+   const card=n("article");card.className="support-card";card.style.overflowWrap="anywhere";
+   card.append(n("strong","#"+t.id+" · "+t.alias+" · "+w[t.type]+" · "+w[t.status]),n("p",t.text));
+   for(const m of t.messages)if(m.kind!=="site_feedback_closed"){const p=n("p",(m.kind==="site_feedback_admin"?w.admin:t.alias)+": "+m.text);p.style.whiteSpace="pre-wrap";card.append(p);}
+   if(t.status!=="closed"){
+    const reply=n("textarea"),send=n("button",w.reply),close=n("button",w.close);reply.rows=3;reply.maxLength=2000;reply.placeholder=w.message;reply.style.width="100%";send.type=close.type="button";send.disabled=true;reply.oninput=()=>send.disabled=reply.value.trim().length<3;
+    send.onclick=async()=>{send.disabled=close.disabled=true;try{await api("admin/site-feedback",{action:"reply",id:t.id,text:reply.value.trim()});reply.value="";await refreshAdminFeedback(true);supportNotice(w.sent);}catch{supportNotice(w.error);}finally{send.disabled=reply.value.trim().length<3;close.disabled=false;}};
+    close.onclick=async()=>{if(!confirm(w.confirm))return;close.disabled=true;try{await api("admin/site-feedback",{action:"close",id:t.id});await refreshAdminFeedback(true);}catch{supportNotice(w.error);close.disabled=false;}};
+    card.append(reply,send,close);
+   }root.append(card);
+  }
+ }finally{feedbackAdminBusy=false;}
+}
 function organizeAdmin(r,review){
  const panel=el("panel"),w=adminNavWords[lang],sections=Object.fromEntries(adminPages.map((key,i)=>{const page=document.createElement("div");page.dataset.adminScreen=key;page.hidden=true;const h=document.createElement("h1");h.textContent=key==="business"?businessReviewCopy[lang].title:w[i];page.append(h);return [key,page];}));
  const keep=(id,key)=>{const target=el(id);if(target){const section=target.closest("section");if(section)sections[key].append(section);}};
@@ -690,7 +724,7 @@ function organizeAdmin(r,review){
  keep("filter","orders");
  const status=x=>x.disputed?w[3]:x.dispute_status==="resolved"?w[18]:x.cancelled?w[17]:x.completed?w[16]:x.provider?w[15]:x.start<=Date.now()?w[13]:w[14];
  sections.orders.append(adminTable(r.orders.filter(x=>!x.deleted_at).map(x=>["#"+x.id,cats.find(c=>c.id===x.category)?.[lang],x.city,new Date(x.start).toLocaleString(lang,{timeZone:"Europe/Helsinki"}),status(x)]),[t(32),t(20),t(19),t(38),w[2]]));
- keep("supportCenter","disputes");if(review.children.length>1)sections.finance.append(review);
+ sections.disputes.append(feedbackAdminPanel());keep("supportCenter","disputes");if(review.children.length>1)sections.finance.append(review);
  for(const id of ["rate","customer-fee-result","who","order","ledger","invoices"])keep(id,"finance");
  keep("cat","services");sections.services.append(helperAccessPanel());sections.business.append(businessReviewPanel());keep("helpers","analytics");keep("events","logs");
  const all=panel.querySelector(".cards");if(all)sections.analytics.append(all);
