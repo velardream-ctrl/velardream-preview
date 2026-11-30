@@ -132,6 +132,29 @@ try{
    await revised.getByRole("button",{name:"Удалить",exact:true}).click();
    await b.locator(".chat-bubble.message-deleted").filter({hasText:"Сообщение удалено"}).waitFor();
    assert.equal(await b.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+   // Exercise real chat navigation plus a synthetic long service title in the list only.
+   await b.route("**/api/chat/list",async route=>{
+    const response=await route.fetch();const data=await response.json();const original=data.find(x=>x.id===id);
+    if(original)data.push({...original,id:9000000+id,category:14});
+    await route.fulfill({response,json:data});
+   });
+   await b.locator(".chat-back").first().click();
+   const shortChat=b.locator('.chat-list-item[data-chat-order-id="'+id+'"]');
+   const longChat=b.locator('.chat-list-item[data-chat-order-id="'+(9000000+id)+'"]');
+   await shortChat.waitFor();await longChat.waitFor();
+   assert.match(await longChat.locator(".chat-list-service-name").innerText(),/Сборка мебели\s+и мелкий ремонт/);
+   assert.equal(await b.locator(".chat-list-order-number").count(),0);
+   for(const width of [320,375,390,430]){
+    await b.setViewportSize({width,height:844});
+    const layout=await longChat.evaluate(card=>{
+     const r=sel=>card.querySelector(sel).getBoundingClientRect(),box=card.getBoundingClientRect(),name=r(".chat-list-name"),avatar=r(".chat-list-avatar"),icon=r(".chat-list-service-icon"),service=r(".chat-list-service-name");
+     return {nameAbove:name.bottom<=avatar.top+1,iconBeside:icon.right<=service.left+1&&Math.abs(icon.top-service.top)<4,inside:service.right<=box.right+1&&box.right<=innerWidth+1,scroll:document.documentElement.scrollWidth<=innerWidth+1};
+    });assert.ok(Object.values(layout).every(Boolean),JSON.stringify({width,...layout}));
+   }
+   await b.setViewportSize({width:390,height:844});
+   await shortChat.click();await b.locator(".chat-person").waitFor();
+   assert.match(await b.locator(".chat-person").innerText(),/#101/);
+   await b.unroute("**/api/chat/list");
    assert.deepEqual(errors,[]);
    await buyer.close();await helper.close();
    console.log("PASS "+kind+": task field, mandatory validation, recipient identity, message edit and deletion");
