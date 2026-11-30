@@ -1434,7 +1434,7 @@ function makeOrderStars(id,submit,initial=0){
  box.className="order-rating-box";title.textContent=w.title;select.id="stars-"+id;select.hidden=true;select.setAttribute("aria-hidden","true");select.tabIndex=-1;select.add(new Option("—",""));picker.className="order-star-picker";picker.setAttribute("role","group");picker.setAttribute("aria-label",w.title);status.className="order-rating-value";status.setAttribute("aria-live","polite");hint.className="order-rating-value";hint.textContent=ratingStepCopy[locale].low;hint.hidden=true;submit.disabled=true;
  const buttons=[];const paint=value=>{select.value=value?String(value):"";for(const [i,b] of buttons.entries()){b.classList.toggle("selected",i<value);b.setAttribute("aria-pressed",String(i+1===value));}status.textContent=value?w.stars+": "+value+" / 5":w.select;hint.hidden=!(value&&value<=3);submit.disabled=!value;};
  for(let i=1;i<=5;i++){select.add(new Option(i+"/5",i));const b=document.createElement("button");b.type="button";b.textContent="★";b.setAttribute("aria-label",w.stars+" "+i+" / 5");b.setAttribute("aria-pressed","false");b.addEventListener("click",()=>paint(i));b.addEventListener("keydown",e=>{if(!["ArrowLeft","ArrowRight","Home","End"].includes(e.key))return;e.preventDefault();const next=e.key==="Home"?1:e.key==="End"?5:Math.max(1,Math.min(5,i+(e.key==="ArrowRight"?1:-1)));paint(next);buttons[next-1].focus();});buttons.push(b);picker.append(b);}
- select.onchange=()=>paint(Number(select.value));paint(initial);box.append(title,picker,status,hint,select);return box;
+ let drag=false;const pickAt=e=>{const b=document.elementFromPoint(e.clientX,e.clientY)?.closest(".order-star-picker button");const i=buttons.indexOf(b);if(i>=0)paint(i+1);};picker.addEventListener("pointerdown",e=>{drag=true;pickAt(e);});picker.addEventListener("pointermove",e=>{if(drag&&(e.buttons||e.pointerType!=="mouse"))pickAt(e);});for(const type of ["pointerup","pointercancel","pointerleave"])picker.addEventListener(type,()=>{drag=false;});select.onchange=()=>paint(Number(select.value));paint(initial);box.append(title,picker,status,hint,select);return box;
 }
 const ratingCopy = {
   fi: ["Arvioi tekijä", "Lähetä arvio", "Arvio", "Ei arvioita vielä"],
@@ -1710,7 +1710,7 @@ async function orders(onlyIfChanged=false) {
         wait.textContent = card[5];
         li.append(wait);
       }
-      if (!row.card_status && !row.confirmations.length) {
+      if (!row.card_status && !row.confirmations.length && row.rating_prepared) {
         const pay = document.createElement("button");
         pay.dataset.walletPay = row.id;
         pay.textContent = walletCopy[locale][4] + " · " + amount(gross);
@@ -1773,7 +1773,7 @@ async function orders(onlyIfChanged=false) {
         btn.dataset.confirm = row.id;
         btn.dataset.key = k;if(k===44)btn.classList.add("dispute-open");
         if(k===42){
-          const w=completionRatingCopy[locale],step=ratingStepCopy[locale],save=document.createElement("button");save.type="button";save.dataset.prepareRating=row.id;save.textContent=row.rating_prepared?step.change:step.save;
+          const w=completionRatingCopy[locale],step=ratingStepCopy[locale],save=document.createElement("button");save.type="button";save.dataset.prepareRating=row.id;save.textContent=step.save;
           if(row.rating_prepared){const saved=document.createElement("p");saved.className="order-rating-value";saved.textContent=step.saved+" · "+ "★".repeat(row.rating_prepared)+" ("+row.rating_prepared+"/5)";li.append(saved);if(row.rating_prepared<=3){const hint=document.createElement("p");hint.textContent=step.low;li.append(hint);}}
           const ratingBox=makeOrderStars(row.id,save);if(row.rating_prepared){const edit=document.createElement("details"),summary=document.createElement("summary");summary.textContent=step.change;edit.append(summary,ratingBox,save);li.append(edit);}else li.append(ratingBox,save);
           const note=document.createElement("p");note.className="order-rating-value";note.textContent=needsPayment?w.held:w.cash;li.append(note);
