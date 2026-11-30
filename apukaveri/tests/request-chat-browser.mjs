@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { database } from "../server/local.mjs";
 import worker,{password} from "../server/worker.mjs";
 import {adminIconResponse} from "../server/admin-icons.mjs";
-const db=database(),secret="qa-owner-secret-not-a-real-password-1234",pass="qa-staff-password-1234",env={MODE:"synthetic",DB:db,invitationPilot:true,PILOT_ADMIN_PASSWORD:secret,TRANSLATION_FREE_CONFIRMED:"true",AI:{run:async(model,input)=>({response:input.messages[1].content==="Corrected test message"?"Исправленное тестовое сообщение":input.messages[1].content})}};
+const db=database(),secret="qa-owner-secret-not-a-real-password-1234",pass="qa-staff-password-1234",env={MODE:"synthetic",DB:db,invitationPilot:true,CHAT_VOICE_KEY:Buffer.alloc(32,19).toString("base64"),PILOT_ADMIN_PASSWORD:secret,TRANSLATION_FREE_CONFIRMED:"true",AI:{run:async(model,input)=>({response:input.messages[1].content==="Corrected test message"?"Исправленное тестовое сообщение":input.messages[1].content})}};
 const run=(q,...a)=>db.prepare(q).bind(...a).run();
 run("UPDATE translation_settings SET enabled=1 WHERE id=1");
 run("INSERT INTO accounts(id,email,password,verified,pilot_role) VALUES(101,'demo-browserqa@example.invalid',?,1,'customer')",await password(pass,"qa-browser"));
@@ -153,7 +153,9 @@ try{
     await b.evaluate(()=>{Object.defineProperty(navigator.mediaDevices,"getUserMedia",{configurable:true,value:async()=>{const ctx=new AudioContext(),osc=ctx.createOscillator(),gain=ctx.createGain(),dest=ctx.createMediaStreamDestination();gain.gain.value=.05;osc.connect(gain);gain.connect(dest);osc.start();await ctx.resume();const track=dest.stream.getAudioTracks()[0],stop=track.stop.bind(track);track.stop=()=>{stop();osc.stop();ctx.close();};return dest.stream;}});});
     const mic=b.locator(".chat-voice-mic");await mic.click();await b.getByRole("button",{name:"Остановить",exact:true}).waitFor();await b.waitForTimeout(1100);await mic.click();
     await b.locator(".chat-voice-record audio").waitFor();
+    const sentVoice=b.waitForResponse(r=>r.request().method()==="POST"&&new URL(r.url()).pathname==="/api/chat/pre/send");
     await b.getByRole("button",{name:"Отправить голосовое",exact:true}).click();
+    const sentVoiceResponse=await sentVoice;assert.equal(sentVoiceResponse.status(),201,await sentVoiceResponse.text());
     const voice=b.locator(".chat-bubble.own .chat-voice-play");await voice.waitFor();
     await voice.click();await b.locator(".chat-bubble.own audio").waitFor();await b.locator(".chat-bubble.own audio").evaluate(x=>x.pause());
    }
