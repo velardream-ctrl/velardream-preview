@@ -699,5 +699,28 @@ button.jessica-entry-link{display:grid;grid-template-columns:44px minmax(0,1fr) 
 html[data-theme=dark] button.jessica-entry-link{background:#202722;color:#9ddbb2;border-color:#3d4841}
 html[data-theme=dark] .jessica-entry-subtitle{color:#b4c9ba}
 button.jessica-entry-link:focus-visible{outline:2px solid #58bd8a;outline-offset:2px}
+
+/* Directory: keep native controls inside their grid on narrow iOS screens. */
+#helperDirectory,#directoryList,#helperDirectory .directory-filters,#helperDirectory .directory-card,#helperDirectory .directory-order-choices{box-sizing:border-box;min-width:0;max-width:100%;width:100%}
+#helperDirectory .directory-filters,#directoryList,#helperDirectory .directory-order-choices{grid-template-columns:minmax(0,1fr)}
+#helperDirectory .directory-filters>*,#helperDirectory .directory-filters label{min-width:0;max-width:100%}
+#helperDirectory .directory-filters>input,#helperDirectory .directory-filters>select,#helperDirectory .directory-filters>button{display:block;box-sizing:border-box;width:100%;min-width:0;max-width:100%}
+#helperDirectory .directory-filters label input[type=checkbox]{flex:0 0 18px;width:18px;min-width:18px;max-width:18px}
+#helperDirectory .directory-card-head>*{min-width:0;max-width:100%}
+.directory-services{min-width:0;max-width:100%;margin:12px 0}
+.directory-service-icons{display:flex;flex-wrap:wrap;gap:7px;min-width:0;align-items:center}
+.directory-service-icons button{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:44px;min-width:44px;height:44px;min-height:44px;padding:4px;margin:0;border:1px solid #c5d6c9;border-radius:12px;background:#edf5ee;color:#205942;line-height:1;font-size:1.4rem}
+.directory-service-icon span{display:flex;align-items:center;justify-content:center;width:100%;height:100%}
+.directory-service-icon svg{width:29px;height:29px;max-width:100%;max-height:100%}
+.directory-service-icons button[hidden],.directory-service-tip[hidden]{display:none!important}
+.directory-service-icons button[aria-expanded=true]{border-color:#278b56;box-shadow:inset 0 0 0 1px #278b56;background:#d6ebda}
+.directory-service-icons button:focus-visible{outline:2px solid #278b56;outline-offset:2px}
+.directory-service-icons button.directory-service-more{font-size:.95rem;font-weight:650}
+.directory-service-tip{box-sizing:border-box;position:relative;width:fit-content;max-width:100%;min-width:0;margin:9px 0 0;padding:8px 12px;border:1px solid #91b29a;border-radius:10px;background:#edf5ee;color:#205942;overflow-wrap:anywhere}
+.directory-service-tip strong,.directory-service-tip small{display:block;line-height:1.4}
+.directory-service-tip small{font-size:.8rem;margin-top:3px}
+html[data-theme=dark] .directory-service-icons button,html[data-theme=dark] .directory-service-tip{background:#293a30;border-color:#516b59;color:#e5f3e8}
+html[data-theme=dark] .directory-service-icons button[aria-expanded=true]{background:#205942;border-color:#8ce2a6;box-shadow:inset 0 0 0 1px #8ce2a6}
+@media(max-width:360px){#helperDirectory{padding:12px}.directory-card{padding:10px}.directory-service-icons{gap:5px}}
 </style>
 <header><div class="brand-menu-wrap"><button type="button" id="brandMenuButton" class="brand-link" aria-expanded="false" aria-controls="brandMenu" disabled><img src="logo.svg" alt="" width="54" height="54"><span class="brand-title-stack"><span>Apukaveri</span><span class="role-line"><span id="currentRole" class="current-role" hidden></span><span id="offlineIndicator" class="offline-indicator" role="status" hidden></span></span></span><svg class="brand-chevron" aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m4 6 4 4 4-4"/></svg></button><nav id="brandMenu" class="brand-menu" hidden></nav></div><div class="header-settings"><div class="compact-setting"><button type="button" id="themeButton" class="header-icon-button" aria-controls="themeMenu" aria-expanded="false" aria-label="Ulkoasu"><svg class="theme-icon theme-auto" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v2M3 12h2M5.6 5.6 7 7M5.6 18.4 7 17M12 19v2M12 7a5 5 0 0 0 0 10"/><path d="M15 3a9 9 0 1 0 6 14A8 8 0 0 1 15 3Z"/></svg><svg class="theme-icon theme-light" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M19 5l-1.5 1.5m-11 11L5 19"/></svg><svg class="theme-icon theme-dark" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 14.2A9 9 0 0 1 9.8 3.2a9 9 0 1 0 11 11Z"/></svg></button><div id="themeMenu" class="compact-menu" hidden></div></div><div class="compact-setting"><button type="button" id="languageButton" class="header-icon-button language-code" aria-controls="languageMenu" aria-expanded="false" aria-label="Kieli">FI</button><div id="languageMenu" class="compact-menu" hidden></div></div><select id="themeMode" hidden aria-hidden="true" tabindex="-1"><option value="auto">Automaattinen</option><option value="light">Vaalea</option><option value="dark">Tumma</option></select><select id="lang" hidden aria-hidden="true" tabindex="-1"><option value="fi">Suomi</option><option value="en">English</option><option value="ru">Русский</option></select></div></header><main id="app"></main><output id="status" hidden></output><div id="toastArea"></div><script type="module" src="sandbox.mjs"></script></html>
