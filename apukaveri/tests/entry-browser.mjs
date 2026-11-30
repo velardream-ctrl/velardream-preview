@@ -137,6 +137,8 @@ try{
    await ownerContext.addInitScript(()=>localStorage.setItem("apukaveri-demo-language","ru"));
    const ownerPage=await ownerContext.newPage();await ownerPage.goto(base+"/admin#users");
    const create=ownerPage.locator("#createPilotInvitation");await create.waitFor({state:"visible"});
+   await create.click();await ownerPage.locator("#pilotInviteStatus").getByText("Укажите имя приглашённого",{exact:true}).waitFor();
+   await ownerPage.locator("#pilotInviteName").fill("Виктория");
    const [generated]=await Promise.all([ownerPage.waitForResponse(r=>r.url().endsWith("/api/admin/invitations")&&r.request().method()==="POST"),create.click()]);
    assert.equal(generated.status(),201,await generated.text());const {token}=await generated.json();
    const inviteLink=ownerPage.locator("#pilotInviteList .pilot-invite-link");await inviteLink.waitFor({state:"visible"});assert.equal(await inviteLink.inputValue(),base+"/#invite="+token);
@@ -146,6 +148,7 @@ try{
    await ownerPage.locator("#pilotInviteStatus").getByText("Ссылка скопирована",{exact:true}).waitFor();
    assert.ok(await create.isEnabled());
    await ownerPage.reload();await inviteLink.waitFor({state:"visible"});assert.equal(await inviteLink.inputValue(),base+"/#invite="+token);
+   assert.match(await ownerPage.locator("#pilotInviteList strong").innerText(),/^Виктория · #/);
    assert.equal(await ownerPage.locator("#pilotInviteCount").innerText(),"Неиспользованные приглашения: 1");
    assert.equal(await ownerPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
    const newcomer=await browser.newContext({...devices["iPhone 13"],viewport:{width:390,height:844},ignoreHTTPSErrors:true,serviceWorkers:"block"});

@@ -1,7 +1,7 @@
 name: Apukaveri role menu and helper eligibility QA
 on:
   push:
-    branches: [apukaveri-role-menu-20261129, apukaveri-catalog-20261129, apukaveri-business-validation-20261129, apukaveri-business-review-20261129, apukaveri-calendar-20261129, apukaveri-ytj-copy-20261130, apukaveri-review-reasons-20261130, apukaveri-compact-service-controls-20261130, apukaveri-invite-registration-20261130, apukaveri-site-feedback-20261130, apukaveri-feedback-form-20261130, apukaveri-invite-ui-fix-20261130, apukaveri-invite-stable-ui-20261130, apukaveri-persistent-invites-20261130]
+    branches: [apukaveri-role-menu-20261129, apukaveri-catalog-20261129, apukaveri-business-validation-20261129, apukaveri-business-review-20261129, apukaveri-calendar-20261129, apukaveri-ytj-copy-20261130, apukaveri-review-reasons-20261130, apukaveri-compact-service-controls-20261130, apukaveri-invite-registration-20261130, apukaveri-site-feedback-20261130, apukaveri-feedback-form-20261130, apukaveri-invite-ui-fix-20261130, apukaveri-invite-stable-ui-20261130, apukaveri-persistent-invites-20261130, apukaveri-named-invites-20261130]
 permissions:
   contents: read
 jobs:
