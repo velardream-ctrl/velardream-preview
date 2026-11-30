@@ -1,6 +1,7 @@
+import {FIELD_CAPS,DEFAULT_POLICY,validPolicy} from "./translation-policy.mjs";
 import {reviewReasons,reviewReason,reviewReasonText} from "./business-review-reasons.mjs";
 import {initTheme} from "./theme.mjs";
-import {messengerBubble,messengerSend,translationPreference} from "./order-chat-ui.mjs";
+import {messengerBubble,messengerSend,translationPreference,setTextPolicy,characterCounter} from "./order-chat-ui.mjs";
 const words = [
   ["Omistajan näkymä", "Панель владельца", "Owner dashboard"],
   ["Rekisteröityneet", "Зарегистрированы", "Registered"],
@@ -749,18 +750,39 @@ async function refreshAdminFeedback(force=false){
     const reply=n("textarea"),send=n("button",w.reply),close=n("button",w.close);reply.rows=3;reply.maxLength=2000;reply.placeholder=w.message;reply.style.width="100%";send.type=close.type="button";send.disabled=true;reply.oninput=()=>send.disabled=reply.value.trim().length<3;
     send.onclick=async()=>{send.disabled=close.disabled=true;try{await api("admin/site-feedback",{action:"reply",id:t.id,text:reply.value.trim()});reply.value="";await refreshAdminFeedback(true);supportNotice(w.sent);}catch{supportNotice(w.error);}finally{send.disabled=reply.value.trim().length<3;close.disabled=false;}};
     close.onclick=async()=>{if(!confirm(w.confirm))return;close.disabled=true;try{await api("admin/site-feedback",{action:"close",id:t.id});await refreshAdminFeedback(true);}catch{supportNotice(w.error);close.disabled=false;}};
-    const composer=n("div");composer.className="messenger-compose";composer.append(reply,messengerSend(send,w.reply));card.append(composer,close);
+    const composer=n("div");composer.className="messenger-compose";composer.append(reply,messengerSend(send,w.reply));card.append(composer,close);const counter=characterCounter(reply,"support",lang);if(counter)composer.after(counter);
    }root.append(card);
   }
  }finally{feedbackAdminBusy=false;}
 }
 function translationAdminPanel(){
- const w={ru:{title:"Автоматический перевод",enable:"Разрешить перевод в закрытом пилоте",ready:"Бесплатный режим подтверждён",notReady:"Требуется подключение AI и подтверждение бесплатного тарифа Cloudflare",used:"Запросы сегодня (UTC)",hint:"Оригиналы сохраняются. Лимит включает неудачные запросы; комиссии пока не начисляются.",error:"Не удалось получить настройки перевода"},fi:{title:"Automaattinen käännös",enable:"Salli käännös suljetussa pilotissa",ready:"Maksuton tila vahvistettu",notReady:"AI-sidos ja maksuttoman Cloudflare-tilan vahvistus tarvitaan",used:"Pyynnöt tänään (UTC)",hint:"Alkuperäiset säilyvät. Myös epäonnistuneet pyynnöt lasketaan; ei palvelumaksuja.",error:"Käännösasetuksia ei voitu hakea"},en:{title:"Automatic translation",enable:"Allow translation in the closed pilot",ready:"Free mode confirmed",notReady:"AI binding and Cloudflare Free plan confirmation required",used:"Requests today (UTC)",hint:"Originals are retained. Failed requests count toward the cap; no fees yet.",error:"Could not load translation settings"}}[lang];
- const root=document.createElement("section"),h=document.createElement("h2"),state=document.createElement("p"),count=document.createElement("p"),label=document.createElement("label"),input=document.createElement("input"),span=document.createElement("span"),hint=document.createElement("p");
- h.textContent=w.title;input.type="checkbox";input.disabled=true;label.className="admin-check";span.textContent=w.enable;label.append(input,span);hint.textContent=w.hint;root.append(h,state,count,label,hint,translationPreference(lang,"owner",true));
- const paint=data=>{state.textContent=data.ready?w.ready:w.notReady;count.textContent=w.used+": "+data.used+" / "+data.limit;input.checked=data.enabled;input.disabled=!data.ready;};
- input.onchange=async()=>{input.disabled=true;try{paint(await api("admin/translation",{enabled:input.checked}));}catch{state.textContent=w.error;input.checked=!input.checked;input.disabled=false;}};
- api("admin/translation").then(paint).catch(()=>state.textContent=w.error);return root;
+ const w={
+ ru:{title:"Перевод и лимиты текста",enable:"Разрешить перевод в закрытом пилоте",ready:"Бесплатный режим подтверждён",notReady:"Нужно подключить AI и подтвердить бесплатный тариф Cloudflare",used:"Сегодня (UTC)",month:"В этом месяце",requests:"Запросы",chars:"Символы на входе",output:"Символы перевода",perAccount:"На аккаунт",site:"На весь сайт",write:"Ввод",translate:"Перевод",fields:"Ограничения по полям",save:"Сохранить лимиты",refresh:"Обновить статистику",saved:"Лимиты сохранены",error:"Проверьте значения или подключение",hint:"Переписка и заказы переводятся по запросу. Ноль в столбце перевода отключает новые переводы поля. Символы считаются при обращении к AI, включая неудачные запросы. Кэш не расходует квоту.",users:"Расход по аккаунтам",names:["Чат","Описание заказа","О себе","Опыт","Квалификация","Рекомендации","Поддержка","Предложение по заказу","Спор"]},
+ fi:{title:"Käännös ja tekstirajat",enable:"Salli käännös suljetussa pilotissa",ready:"Maksuton tila vahvistettu",notReady:"AI-sidos ja maksuttoman Cloudflare-tilan vahvistus tarvitaan",used:"Tänään (UTC)",month:"Tässä kuussa",requests:"Pyynnöt",chars:"Syötemerkit",output:"Käännösmerkit",perAccount:"Tiliä kohti",site:"Koko sivusto",write:"Syöte",translate:"Käännös",fields:"Kenttäkohtaiset rajat",save:"Tallenna rajat",refresh:"Päivitä tilastot",saved:"Rajat tallennettu",error:"Tarkista arvot tai yhteys",hint:"Viestit ja tilaukset käännetään pyynnöstä. Nolla estää kentän uudet käännökset. Myös epäonnistuneet AI-pyynnöt lasketaan. Välimuisti ei kuluta kiintiötä.",users:"Tilikohtainen käyttö",names:["Keskustelu","Tilauksen kuvaus","Esittely","Kokemus","Pätevyys","Suositukset","Tuki","Tilausehdotus","Riita"]},
+ en:{title:"Translation and text limits",enable:"Allow translation in the closed pilot",ready:"Free mode confirmed",notReady:"AI binding and Cloudflare Free plan confirmation required",used:"Today (UTC)",month:"This month",requests:"Requests",chars:"Input characters",output:"Translated characters",perAccount:"Per account",site:"Whole site",write:"Input",translate:"Translation",fields:"Limits by field",save:"Save limits",refresh:"Refresh statistics",saved:"Limits saved",error:"Check values or connection",hint:"Chats and orders translate on demand. Zero disables new translations of a field. AI attempts, including failures, count; cache hits do not.",users:"Usage by account",names:["Chat","Order description","Bio","Experience","Qualifications","References","Support","Order proposal","Dispute"]}
+ }[lang];
+ const n=(tag,text)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;return e;};
+ const root=n("section"),state=n("p"),status=n("p"),stats=n("div"),form=n("div"),save=n("button",w.save),refresh=n("button",w.refresh),input=n("input"),label=n("label");
+ root.id="translationAdmin";root.classList.add("translation-admin");form.className="translation-settings-grid";stats.className="translation-stats";status.setAttribute("role","status");input.type="checkbox";input.disabled=true;label.className="admin-check";label.append(input,n("span",w.enable));save.type=refresh.type="button";save.disabled=true;
+ const fields=Object.keys(FIELD_CAPS),controls=new Map();let dirty=false,busy=false;
+ const numeric=(key,min,max)=>{const e=n("input");e.type="number";e.min=min;e.max=max;e.step=1;e.required=true;e.setAttribute("aria-label",key);controls.set(key,e);e.oninput=()=>{dirty=true;save.disabled=busy;};return e;};
+ const grid=n("div");grid.className="translation-limit-table";grid.append(n("strong",""),n("strong",w.site),n("strong",w.perAccount),n("span",w.requests),numeric("requests",1,30),numeric("accountRequests",1,30),n("span",w.chars),numeric("chars",100,60000),numeric("accountChars",100,60000));
+ const table=n("div");table.className="translation-limit-table";table.append(n("strong",w.fields),n("strong",w.write),n("strong",w.translate));
+ fields.forEach((k,i)=>table.append(n("span",w.names[i]),numeric("write."+k,k==="bio"?30:k==="order"||k==="experience"?10:3,FIELD_CAPS[k]),numeric("translate."+k,0,FIELD_CAPS[k])));
+ form.append(grid,table,save);root.append(n("h2",w.title),state,label,n("p",w.hint),form,status,stats,refresh,translationPreference(lang,"owner",true));
+ const format=v=>Number(v||0).toLocaleString(lang);
+ const paint=data=>{
+  state.textContent=data.ready?w.ready:w.notReady;input.checked=data.enabled;input.disabled=!data.ready||busy;
+  if(!dirty){for(const [k,e] of controls){const [a,b]=k.split(".");e.value=b?data.policy[a][b]:data.policy[a];}setTextPolicy(data.policy);}
+  const t=data.totals;stats.replaceChildren();
+  for(const [key,title] of [["today",w.used],["month",w.month]]){const card=n("div");card.className="translation-stat-card";card.append(n("strong",title),n("p",w.requests+": "+format(t[key+"_requests"])+(key==="today"?" / "+format(data.policy.requests):"")),n("p",w.chars+": "+format(t[key+"_chars"])+(key==="today"?" / "+format(data.policy.chars):"")),n("p",w.output+": "+format(t[key+"_output"])));stats.append(card);}
+  const users=n("div");users.className="translation-accounts";users.append(n("h3",w.users));
+  for(const a of data.accounts){const card=n("div");card.className="translation-stat-card";card.append(n("strong",a.alias+" · #"+a.account),n("p",w.used+": "+format(a.today_chars)+" / "+format(data.policy.accountChars)+" · "+format(a.today_requests)+" / "+format(data.policy.accountRequests)),n("p",w.month+": "+format(a.month_chars)+" · "+format(a.month_requests)+" "+w.requests.toLowerCase()));users.append(card);}stats.append(users);
+ };
+ const load=async()=>{try{paint(await api("admin/translation"));}catch{state.textContent=w.error;}};
+ save.onclick=async()=>{const p=structuredClone(DEFAULT_POLICY);for(const [k,e] of controls){const [a,b]=k.split(".");if(b)p[a][b]=Number(e.value);else p[a]=Number(e.value);}if(!validPolicy(p)){status.textContent=w.error;return;}busy=true;save.disabled=true;try{const data=await api("admin/translation",{policy:p});dirty=false;paint(data);status.textContent=w.saved;}catch{status.textContent=w.error;}finally{busy=false;save.disabled=!dirty;await load();}};
+ input.onchange=async()=>{busy=true;input.disabled=true;try{paint(await api("admin/translation",{enabled:input.checked}));}catch{status.textContent=w.error;}finally{busy=false;await load();}};
+ refresh.onclick=load;load();return root;
 }
 function organizeAdmin(r,review){
  const panel=el("panel"),w=adminNavWords[lang],sections=Object.fromEntries(adminPages.map((key,i)=>{const page=document.createElement("div");page.dataset.adminScreen=key;page.hidden=true;const h=document.createElement("h1");h.textContent=key==="business"?businessReviewCopy[lang].title:w[i];page.append(h);return [key,page];}));

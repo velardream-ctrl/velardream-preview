@@ -1,7 +1,7 @@
 name: Apukaveri role menu and helper eligibility QA
 on:
   push:
-    branches: [apukaveri-role-menu-20261129, apukaveri-catalog-20261129, apukaveri-business-validation-20261129, apukaveri-business-review-20261129, apukaveri-calendar-20261129, apukaveri-ytj-copy-20261130, apukaveri-review-reasons-20261130, apukaveri-compact-service-controls-20261130, apukaveri-invite-registration-20261130, apukaveri-site-feedback-20261130, apukaveri-feedback-form-20261130, apukaveri-invite-ui-fix-20261130, apukaveri-invite-stable-ui-20261130, apukaveri-persistent-invites-20261130, apukaveri-named-invites-20261130, apukaveri-compact-admin-design-20261130, apukaveri-messenger-ui-20261130, apukaveri-translation-pilot-20261130]
+    branches: [apukaveri-role-menu-20261129, apukaveri-catalog-20261129, apukaveri-business-validation-20261129, apukaveri-business-review-20261129, apukaveri-calendar-20261129, apukaveri-ytj-copy-20261130, apukaveri-review-reasons-20261130, apukaveri-compact-service-controls-20261130, apukaveri-invite-registration-20261130, apukaveri-site-feedback-20261130, apukaveri-feedback-form-20261130, apukaveri-invite-ui-fix-20261130, apukaveri-invite-stable-ui-20261130, apukaveri-persistent-invites-20261130, apukaveri-named-invites-20261130, apukaveri-compact-admin-design-20261130, apukaveri-messenger-ui-20261130, apukaveri-translation-pilot-20261130, apukaveri-translation-limits-20261130]
 permissions:
   contents: read
 jobs:
@@ -24,7 +24,7 @@ jobs:
           import {readdirSync,readFileSync} from 'node:fs';
           const db=new DatabaseSync(':memory:');db.exec('PRAGMA foreign_keys=ON');
           const names=readdirSync('server/migrations').filter(n=>n.endsWith('.sql')).sort();
-          if(names.length!==38)throw Error('Migration count');
+          if(names.length!==39)throw Error('Migration count');
           for(const n of names){db.exec('BEGIN');db.exec(readFileSync('server/migrations/'+n,'utf8'));db.exec('COMMIT');console.log('PASS '+n);}
           if(db.prepare('PRAGMA integrity_check').get().integrity_check!=='ok'||db.prepare('PRAGMA foreign_key_check').all().length)throw Error('Integrity failure');
           JS

@@ -204,6 +204,8 @@ test("translation pilot is owner-controlled, free-confirmed, account-scoped and 
  env.TRANSLATION_FREE_CONFIRMED="true";
  assert.equal((await call("admin/translation",{enabled:true},owner)).status,200);
  assert.equal((await call("translation",{...body,consent:false},one)).status,400);
+ assert.equal((await (await call("translation",{...body,target:"fi",automatic:true},one)).json()).status,"same");
+ assert.equal(calls.length,0);
  assert.equal((await (await call("translation",body,one)).json()).cached,false);
  assert.equal((await (await call("translation",body,one)).json()).cached,true);
  assert.equal(calls.length,1);
@@ -216,7 +218,12 @@ test("translation pilot is owner-controlled, free-confirmed, account-scoped and 
  const adminPath="admin/translation/text";
  for(let i=0;i<6;i++)assert.equal((await (await call(adminPath,{...body,text:"Admin "+i},owner)).json()).status,"ok");
  assert.equal((await (await call(adminPath,{...body,text:"Global limit"},owner)).json()).status,"limit");
- assert.equal((await (await call("admin/translation",undefined,owner)).json()).used,30);
+ const report=await (await call("admin/translation",undefined,owner)).json();assert.equal(report.used,30);assert.ok(report.totals.today_chars>0);assert.equal(report.accounts.length,3);
+ const policy=structuredClone(report.policy);policy.translate.chat=5;policy.write.support=10;
+ assert.equal((await call("admin/translation",{policy},owner)).status,200);
+ assert.equal((await (await call("translation",{...body,text:"Longer text"},one)).json()).status,"field_limit");
+ assert.equal((await call("site-feedback",{action:"create",type:"idea",text:"Too long for this limit"},one)).status,400);
+ assert.equal((await call("site-feedback",{action:"create",type:"idea",text:"Short idea"},one)).status,201);
  assert.equal((await call("admin/translation",{enabled:false},owner)).status,200);
  assert.equal((await (await call("translation",body,one)).json()).status,"disabled");
 });

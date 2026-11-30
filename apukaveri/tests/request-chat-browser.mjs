@@ -82,8 +82,9 @@ try{
    // Explicitly enable machine translation and test original toggle using a fake provider.
    await b.evaluate(()=>localStorage.setItem("apukaveri-translation-optin-user-102","1"));
    await b.evaluate(async()=>{const url=[...document.scripts].find(s=>s.src.includes("sandbox.mjs")).src;const version=new URL(url).search;const {configureTranslation}=await import("/order-chat-ui.mjs"+version);configureTranslation({scope:"user-102",enabled:true});});
+   await revised.getByRole("button",{name:"Показать перевод",exact:true}).click();
    const translated=b.locator(".chat-bubble.own").filter({hasText:"Исправленное тестовое сообщение"});await translated.waitFor();
-   await translated.getByRole("button",{name:"Оригинал",exact:true}).click();await revised.waitFor();
+   await translated.getByRole("button",{name:"Показать оригинал",exact:true}).click();await revised.waitFor();
    await b.evaluate(async()=>{const version=new URL([...document.scripts].find(s=>s.src.includes("sandbox.mjs")).src).search;const {configureTranslation}=await import("/order-chat-ui.mjs"+version);configureTranslation({scope:"user-102",enabled:false});});
    await revised.waitFor();
    b.once("dialog",d=>d.accept());

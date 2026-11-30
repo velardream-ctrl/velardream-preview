@@ -53,7 +53,7 @@ const translationLabels={
 };
 let translationScope="",translationOn=false,translationAdmin=false,translationGeneration=0;
 let policy=structuredClone(DEFAULT_POLICY);
-const translationNodes=new WeakMap(),translationMemory=new Map(),translationPending=new Map(),shown=new Set();
+const translationNodes=new WeakMap(),translationMemory=new Map(),translationPending=new Map(),shown=new Set(),originalRequested=new Set();
 let translationObserver=null;
 const words=locale=>translationLabels[locale]||translationLabels.fi;
 export function setTextPolicy(value){policy=readPolicy(JSON.stringify(value));}
@@ -67,7 +67,7 @@ export function characterCounter(input,field,locale){
 }
 export function configureTranslation({scope="",enabled=false,admin=false}={}){
  const changed=scope!==translationScope||enabled!==translationOn||admin!==translationAdmin;
- if(scope!==translationScope||admin!==translationAdmin){translationMemory.clear();translationPending.clear();shown.clear();}
+ if(scope!==translationScope||admin!==translationAdmin){translationMemory.clear();translationPending.clear();shown.clear();originalRequested.clear();}
  if(changed)translationGeneration++;
  translationScope=scope;translationOn=!!scope&&enabled;translationAdmin=admin;
  if(!changed)return;
@@ -99,12 +99,12 @@ function renderTranslation(el,info){
  const meta=document.createElement("span"),button=document.createElement("button");
  meta.className="translation-meta";button.type="button";button.className="translation-toggle";button.textContent=w.back;meta.append(button);el.append(meta);
  button.onclick=e=>{e.stopPropagation();applyTranslation(el,false,button);};
- if(["bio","experience","qualifications","references"].includes(info.field)&&info.source&&translationOn)watchTranslation(el);
+ if(["bio","experience","qualifications","references"].includes(info.field)&&info.source&&translationOn&&!originalRequested.has(key))watchTranslation(el);
 }
 function paintTranslation(el,info,translated){
  const w=words(info.locale),content=document.createElement("span"),meta=document.createElement("span"),toggle=document.createElement("button");
  content.textContent=translated;meta.className="translation-meta";toggle.type="button";toggle.className="translation-toggle";toggle.textContent=w.original;meta.append(document.createTextNode(w.translated+" · "),toggle);
- toggle.onclick=e=>{e.stopPropagation();shown.delete(keyFor(info));renderTranslation(el,info);};
+ toggle.onclick=e=>{e.stopPropagation();shown.delete(keyFor(info));originalRequested.add(keyFor(info));renderTranslation(el,info);};
  el.replaceChildren(content,meta);
 }
 async function applyTranslation(el,automatic=false,button){
@@ -125,7 +125,7 @@ async function applyTranslation(el,automatic=false,button){
   if(generation!==translationGeneration)return;
   if(data.status==="ok"&&typeof data.text==="string"){
    if(translationMemory.size>=500){translationMemory.clear();shown.clear();}
-   translationMemory.set(key,data.text);shown.add(key);
+   translationMemory.set(key,data.text);shown.add(key);originalRequested.delete(key);
    if(el.isConnected&&translationNodes.get(el)===info&&data.text.trim()!==info.text.trim())paintTranslation(el,info,data.text);
    else if(button)button.textContent=w.same;
   }else if(button){button.textContent=data.status==="limit"?w.limit:data.status==="field_limit"?w.field:data.status==="same"?w.same:w.unavailable;}
