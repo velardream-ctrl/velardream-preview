@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {database} from "../server/local.mjs";
 import worker,{password,covers} from "../server/worker.mjs";
+import {termsVersion,privacyVersion} from "../registration-terms.mjs";
 
 import {intervalsForDate,scheduleUnconfigured} from "../availability.mjs";
 import {calendarIntervalsValid} from "../availability-calendar.mjs";
@@ -122,4 +123,23 @@ test("one credential switches roles; résumé and free/business admission",async
  assert.equal((await call("admin/helper-access",{...openCategory,category:13,paid:true},owner)).status,400);
  await success(await call("admin/helper-access",{action:"rule",category:3,free:false,paid:false},owner));
  assert.ok(!(await (await call("search",{...next,start:start+21600000,end:start+25200000},buyer)).json()).some(x=>x.user===me.id));
+});
+
+test("owner invitations are expiring, single-use and create only ordinary pilot accounts",async()=>{
+ const db=database(),env={MODE:"synthetic",DB:db,invitationPilot:true,PILOT_ADMIN_PASSWORD:"qa-owner-invite-not-real-password-1234"},origin="https://pilot.example.invalid";
+ const call=(path,body,cookie)=>worker.fetch(new Request(origin+"/api/"+path,{method:"POST",headers:{"Content-Type":"application/json",Origin:origin,...(cookie?{Cookie:cookie}:{})},body:JSON.stringify(body)}),env);
+ const auth=await call("admin/login",{password:env.PILOT_ADMIN_PASSWORD});assert.equal(auth.status,200);const owner=auth.headers.get("Set-Cookie").split(";")[0];
+ const create=async()=>{const r=await call("admin/invitations",{action:"create"},owner);assert.equal(r.status,201);return (await r.json()).token;};
+ assert.equal((await call("admin/invitations",{action:"create"})).status,403);
+ const invite=await create(),form={invite,login:"newtester",password:"qa-tester-password-1234",role:"helper",termsVersion,privacyVersion,locale:"ru",acceptTerms:true,ackPrivacy:true};
+ assert.equal((await call("pilot/register",{...form,acceptTerms:false})).status,400);
+ const registered=await call("pilot/register",form);assert.equal(registered.status,201);assert.match(registered.headers.get("Set-Cookie"),/^ak_session=/);
+ const tester=registered.headers.get("Set-Cookie").split(";")[0];
+ assert.equal((await call("admin/invitations",{action:"create"},tester)).status,403);
+ const a=await db.prepare("SELECT owner,verified,pilot_role,staff_role,password FROM accounts WHERE email='demo-newtester@example.invalid'").bind().first();assert.equal(a.owner,0);assert.equal(a.pilot_role,"helper");assert.equal(a.staff_role,"none");assert.notEqual(a.password,form.password);
+ assert.equal((await call("pilot/register",{...form,login:"replaytester"})).status,403);
+ assert.equal((await call("login",{email:"demo-newtester@example.invalid",password:form.password,role:"helper"})).status,200);
+ const revoked=await create();assert.equal((await call("admin/invitations",{action:"revoke"},owner)).status,200);assert.equal((await call("pilot/register",{...form,invite:revoked,login:"revokedtester"})).status,403);
+ const expired=await create();await db.prepare("UPDATE tokens SET expires=0 WHERE purpose='pilot_invite'").bind().run();assert.equal((await call("pilot/register",{...form,invite:expired,login:"expiredtester"})).status,403);
+ const race=await create();const responses=await Promise.all([call("pilot/register",{...form,invite:race,login:"racetester1"}),call("pilot/register",{...form,invite:race,login:"racetester2"})]);assert.deepEqual(responses.map(r=>r.status).sort(),[201,403]);
 });
