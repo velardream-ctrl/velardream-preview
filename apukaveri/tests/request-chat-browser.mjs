@@ -72,11 +72,14 @@ try{
    await b.locator(".chat-compose textarea").fill("Mistaken test message");
    await b.locator(".chat-compose button").click();
    const bubble=b.locator(".chat-bubble.own").filter({hasText:"Mistaken test message"});await bubble.waitFor();
+   assert.equal(await bubble.getByRole("button",{name:"Редактировать",exact:true}).isVisible(),false);
+   await bubble.locator("summary").click();
    await bubble.getByRole("button",{name:"Редактировать",exact:true}).click();
    await b.locator(".chat-edit-input").fill("Corrected test message");
    await b.locator(".chat-bubble.own").getByRole("button",{name:"Сохранить",exact:true}).click();
    const revised=b.locator(".chat-bubble.own").filter({hasText:"Corrected test message"});await revised.waitFor();
    b.once("dialog",d=>d.accept());
+   await revised.locator("summary").click();
    await revised.getByRole("button",{name:"Удалить",exact:true}).click();
    await b.locator(".chat-bubble.message-deleted").filter({hasText:"Сообщение удалено"}).waitFor();
    assert.equal(await b.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);

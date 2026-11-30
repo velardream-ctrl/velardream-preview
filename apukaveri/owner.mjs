@@ -1,5 +1,6 @@
 import {reviewReasons,reviewReason,reviewReasonText} from "./business-review-reasons.mjs";
 import {initTheme} from "./theme.mjs";
+import {messengerBubble,messengerSend} from "./order-chat-ui.mjs";
 const words = [
   ["Omistajan näkymä", "Панель владельца", "Owner dashboard"],
   ["Rekisteröityneet", "Зарегистрированы", "Registered"],
@@ -373,7 +374,8 @@ async function refreshSupport(force=false){
    const rows=await api("chat/support-read",{id:item.id,...(before?{before}:{})});
    const page=document.createElement("div");
    if(rows.length===100){const more=document.createElement("button");more.textContent=w.more;more.onclick=async e=>{e.stopPropagation();try{await load(rows[0].id);more.remove();}catch{supportNotice(w.error);}};page.append(more);}
-   for(const m of rows){const line=document.createElement("p");line.textContent=new Date(m.created).toLocaleString(lang,{timeZone:"Europe/Helsinki"})+" · "+(m.dispute_admin?disputeAdminCopy[lang].admin:"#"+m.sender)+" · "+(m.kind==="text"?m.body:m.kind==="proposal"?[m.proposal_kind,m.reason,m.new_start?new Date(m.new_start).toLocaleString(lang):"",m.new_end?new Date(m.new_end).toLocaleString(lang):"",m.status].filter(Boolean).join(" · "):m.body);if(m.revision_id!=null){const labels={ru:["Изменено","Удалено","Исходный текст"],fi:["Muokattu","Poistettu","Alkuperäinen teksti"],en:["Edited","Deleted","Original text"]}[lang];line.textContent+=" · "+labels[m.deleted?1:0]+" · "+labels[2]+": "+m.original_body;}page.append(line);}
+    page.classList.add("messenger-history");
+    for(const m of rows){let text=m.kind==="text"?m.body:m.kind==="proposal"?[m.proposal_kind,m.reason,m.new_start?new Date(m.new_start).toLocaleString(lang):"",m.new_end?new Date(m.new_end).toLocaleString(lang):"",m.status].filter(Boolean).join(" · "):m.body;if(m.revision_id!=null){const labels={ru:["Изменено","Удалено","Исходный текст"],fi:["Muokattu","Poistettu","Alkuperäinen teksti"],en:["Edited","Deleted","Original text"]}[lang];text+=" · "+labels[m.deleted?1:0]+" · "+labels[2]+": "+m.original_body;}page.append(messengerBubble({text,own:!!m.dispute_admin,stamp:m.created,locale:lang,sender:m.dispute_admin?disputeAdminCopy[lang].admin:"#"+m.sender}));}
    if(before)messages.prepend(page);else messages.replaceChildren(page);
    row.dataset.supportOpen="true";if(item.status==="new"){if(!item.dispute_id)status.textContent=w.viewed;status.className="support-state viewed";}
   };
@@ -741,13 +743,13 @@ async function refreshAdminFeedback(force=false){
   if(!items.length)root.append(n("p",w.empty));
   for(const t of items){
    const card=n("article");card.className="support-card";card.style.overflowWrap="anywhere";
-   card.append(n("strong","#"+t.id+" · "+t.alias+" · "+w[t.type]+" · "+w[t.status]),n("p",t.text));
-   for(const m of t.messages)if(m.kind!=="site_feedback_closed"){const p=n("p",(m.kind==="site_feedback_admin"?w.admin:t.alias)+": "+m.text);p.style.whiteSpace="pre-wrap";card.append(p);}
+   const history=n("div");history.className="messenger-history";history.append(messengerBubble({text:t.text,stamp:t.stamp*1000,locale:lang,sender:t.alias}));card.append(n("strong","#"+t.id+" · "+t.alias+" · "+w[t.type]+" · "+w[t.status]),history);
+   for(const m of t.messages)if(m.kind!=="site_feedback_closed")history.append(messengerBubble({text:m.text,own:m.kind==="site_feedback_admin",stamp:m.stamp*1000,locale:lang,sender:m.kind==="site_feedback_admin"?undefined:t.alias}));
    if(t.status!=="closed"){
     const reply=n("textarea"),send=n("button",w.reply),close=n("button",w.close);reply.rows=3;reply.maxLength=2000;reply.placeholder=w.message;reply.style.width="100%";send.type=close.type="button";send.disabled=true;reply.oninput=()=>send.disabled=reply.value.trim().length<3;
     send.onclick=async()=>{send.disabled=close.disabled=true;try{await api("admin/site-feedback",{action:"reply",id:t.id,text:reply.value.trim()});reply.value="";await refreshAdminFeedback(true);supportNotice(w.sent);}catch{supportNotice(w.error);}finally{send.disabled=reply.value.trim().length<3;close.disabled=false;}};
     close.onclick=async()=>{if(!confirm(w.confirm))return;close.disabled=true;try{await api("admin/site-feedback",{action:"close",id:t.id});await refreshAdminFeedback(true);}catch{supportNotice(w.error);close.disabled=false;}};
-    card.append(reply,send,close);
+    const composer=n("div");composer.className="messenger-compose";composer.append(reply,messengerSend(send,w.reply));card.append(composer,close);
    }root.append(card);
   }
  }finally{feedbackAdminBusy=false;}

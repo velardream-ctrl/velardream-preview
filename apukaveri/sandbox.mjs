@@ -1,7 +1,7 @@
 import {reviewReasonText} from "./business-review-reasons.mjs";
 import {mountCalendar,calendarTitle} from "./availability-calendar.mjs";
 import {specialtyAxes,validSpecialty,specialtyLabel,volunteerIcon} from "./service-categories.mjs";
-import { createOrderChat, disputeStage, paidDisputeDetails } from "./order-chat-ui.mjs";
+import { createOrderChat, disputeStage, paidDisputeDetails, messengerBubble, messengerSend } from "./order-chat-ui.mjs";
 import { initTheme } from "./theme.mjs";
 import { termsVersion, privacyVersion, registrationCopy } from "./registration-terms.mjs";
 import { showLanguageChoices, readLanguageChoices } from "./profile-languages.mjs";
@@ -954,9 +954,9 @@ async function refreshSiteFeedback(force=false){
   const n=(tag,text)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;return e;};
   if(!items.length){list.append(n("p",w.empty));return;}
   for(const t of items){
-   const card=n("article"),title=n("strong","#"+t.id+" · "+w[t.type]+" · "+w[t.status]);card.className="support-card";card.append(title,n("p",t.text));
-   for(const m of t.messages)if(m.kind!=="site_feedback_closed"){const p=n("p",(m.kind==="site_feedback_admin"?w.admin:w.you)+": "+m.text);p.style.whiteSpace="pre-wrap";p.style.overflowWrap="anywhere";card.append(p);}
-   if(t.status!=="closed"){const reply=n("textarea"),send=n("button",w.reply);reply.rows=2;reply.maxLength=2000;reply.placeholder=w.message;reply.style.width="100%";send.type="button";send.disabled=true;reply.oninput=()=>send.disabled=reply.value.trim().length<3;send.onclick=async()=>{send.disabled=true;try{await api("site-feedback",{action:"reply",id:t.id,text:reply.value.trim()});reply.value="";await refreshSiteFeedback(true);}catch{noticeToast(w.error,{error:true});}finally{send.disabled=reply.value.trim().length<3;}};card.append(reply,send);}
+   const card=n("article"),title=n("strong","#"+t.id+" · "+w[t.type]+" · "+w[t.status]);card.className="support-card";const history=n("div");history.className="messenger-history";history.append(messengerBubble({text:t.text,own:true,stamp:t.stamp*1000,locale}));card.append(title,history);
+   for(const m of t.messages)if(m.kind!=="site_feedback_closed")history.append(messengerBubble({text:m.text,own:m.kind!=="site_feedback_admin",stamp:m.stamp*1000,locale,sender:m.kind==="site_feedback_admin"?w.admin:undefined}));
+   if(t.status!=="closed"){const reply=n("textarea"),send=n("button",w.reply);reply.rows=2;reply.maxLength=2000;reply.placeholder=w.message;reply.style.width="100%";send.type="button";send.disabled=true;reply.oninput=()=>send.disabled=reply.value.trim().length<3;send.onclick=async()=>{send.disabled=true;try{await api("site-feedback",{action:"reply",id:t.id,text:reply.value.trim()});reply.value="";await refreshSiteFeedback(true);}catch{noticeToast(w.error,{error:true});}finally{send.disabled=reply.value.trim().length<3;}};const composer=n("div");composer.className="messenger-compose";composer.append(reply,messengerSend(send,w.reply));card.append(composer);}
    card.style.overflowWrap="anywhere";list.append(card);
   }
  }finally{feedbackBusy=false;}

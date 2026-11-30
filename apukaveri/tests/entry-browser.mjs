@@ -179,9 +179,9 @@ try{
    const reply=await ownerContext.request.post(base+"/api/admin/site-feedback",{headers:{Origin:base},data:{action:"reply",id:threads[0].id,text:"QA support reply "+kind}});
    assert.equal(reply.status(),201);
    await signup.locator("#siteFeedback").getByRole("button",{name:"Обновить",exact:true}).click();
-   await signup.locator("#siteFeedbackList").getByText("Поддержка: QA support reply "+kind,{exact:true}).waitFor();
+   await signup.locator("#siteFeedbackList").getByText("QA support reply "+kind,{exact:true}).waitFor();
    const replyMetrics=await signup.locator("#siteFeedbackList textarea").first().evaluate(e=>({font:getComputedStyle(e).fontSize,parent:getComputedStyle(e.parentElement).fontSize,height:e.getBoundingClientRect().height}));
-   assert.equal(replyMetrics.font,replyMetrics.parent);assert.ok(replyMetrics.height>=119.5);
+   assert.equal(replyMetrics.font,replyMetrics.parent);assert.ok(replyMetrics.height>=43.5);
    const makeInvite=async note=>{await ownerPage.locator("#pilotInvitations label input").fill(note);const [r]=await Promise.all([ownerPage.waitForResponse(r=>r.url().endsWith("/api/admin/invitations")&&r.request().method()==="POST"),ownerPage.locator("#createPilotInvitation").click()]);assert.equal(r.status(),201);return r.json();};
    const second=await makeInvite("Tester A"),third=await makeInvite("Tester B");
    await ownerPage.locator("#pilotInviteCount").getByText("Неиспользованные приглашения: 2",{exact:true}).waitFor();
