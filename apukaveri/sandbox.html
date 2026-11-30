@@ -863,5 +863,31 @@ html[data-theme=dark] #helperSettings .helper-steps{background:#1c211e;border-co
 html[data-theme=dark] .chat-voice-field{background:#242b26;border-color:#53685a;color:#94d9ad}
 html[data-theme=dark] .chat-voice-cancel,html[data-theme=dark] .chat-voice-record[data-voice-phase=recording] .chat-voice-clock{color:#ff938c}
 @media(max-width:360px){.chat-voice-record{gap:3px}.chat-voice-field{padding:0 6px;gap:4px}.chat-voice-wave{gap:1px}.chat-voice-icon{flex-basis:36px;width:36px}}
+
+/* Received and sent voice notes share the same inline player. */
+.chat-bubble.voice-bubble{width:292px;max-width:92%;box-sizing:border-box;padding:9px 10px 6px}
+.chat-bubble.voice-bubble:has(.message-menu){padding-right:10px}
+.chat-voice-message{display:flex;align-items:center;gap:8px;min-width:0}
+.chat-voice-message .chat-voice-play{display:grid;place-items:center;flex:0 0 42px;width:42px;height:44px;min-height:44px!important;padding:0!important;background:transparent!important;color:inherit;border:0!important;border-radius:50%}
+.chat-voice-play svg{width:24px;height:24px}
+.chat-voice-track{flex:1;min-width:0;display:grid;gap:2px}
+.chat-voice-lane{height:34px;position:relative;display:flex;align-items:center;min-width:0}
+.chat-voice-play-wave{height:32px;display:flex;align-items:center;justify-content:space-between;gap:2px;width:100%;overflow:hidden}
+.chat-voice-play-wave i{display:block;flex:1 1 2px;min-width:1px;max-width:3px;height:3px;background:currentColor;border-radius:3px;opacity:.38}
+.chat-voice-play-wave i.played{opacity:1;color:#31875a}
+.chat-voice-message .chat-voice-seek{position:absolute;inset:0;width:100%;height:34px;margin:0;opacity:0;cursor:pointer;min-width:0}
+.chat-voice-lane:focus-within{outline:2px solid currentColor;border-radius:6px}
+.chat-voice-lane:after{content:"";position:absolute;left:var(--voice-progress,0%);top:50%;width:9px;height:9px;transform:translate(-50%,-50%);border-radius:50%;background:#359b65;pointer-events:none}
+.chat-voice-duration{font-size:.72rem;font-variant-numeric:tabular-nums;opacity:.82;line-height:1.2;overflow-wrap:anywhere}
+.chat-voice-sender{position:relative;display:grid;place-items:center;flex:0 0 46px;width:46px;height:46px;border-radius:50%;background:#bad4c1;color:#183e30;font-size:1.1rem;font-weight:650}
+.chat-voice-sender canvas{width:100%;height:100%;border-radius:50%}
+.chat-voice-sender-mic{position:absolute;bottom:-2px;left:-4px;display:grid;place-items:center;width:18px;height:18px;border-radius:50%;background:#205942;color:#9be2ae}
+.chat-voice-sender-mic svg{width:15px;height:15px}
+.voice-bubble .message-menu summary{top:auto;bottom:2px;left:5px;right:auto;width:28px;height:22px;font-size:17px}
+.voice-bubble .message-menu-items{margin:4px 0}
+.voice-bubble .messenger-meta{min-height:18px}
+html[data-theme=dark] .chat-voice-play-wave i.played{color:#9ce5b5}
+html[data-theme=dark] .chat-voice-lane:after{background:#9ce5b5}
+@media(max-width:360px){.chat-voice-message{gap:5px}.chat-voice-message .chat-voice-play{flex-basis:36px;width:36px}.chat-voice-sender{flex-basis:40px;width:40px;height:40px}.chat-voice-play-wave{gap:1px}}
 </style>
 <header><div class="brand-menu-wrap"><button type="button" id="brandMenuButton" class="brand-link" aria-expanded="false" aria-controls="brandMenu" disabled><img src="logo.svg" alt="" width="54" height="54"><span class="brand-title-stack"><span>Apukaveri</span><span class="role-line"><span id="currentRole" class="current-role" hidden></span><span id="offlineIndicator" class="offline-indicator" role="status" hidden></span></span></span><svg class="brand-chevron" aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m4 6 4 4 4-4"/></svg></button><nav id="brandMenu" class="brand-menu" hidden></nav></div><div class="header-settings"><div class="compact-setting"><button type="button" id="themeButton" class="header-icon-button" aria-controls="themeMenu" aria-expanded="false" aria-label="Ulkoasu"><svg class="theme-icon theme-auto" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v2M3 12h2M5.6 5.6 7 7M5.6 18.4 7 17M12 19v2M12 7a5 5 0 0 0 0 10"/><path d="M15 3a9 9 0 1 0 6 14A8 8 0 0 1 15 3Z"/></svg><svg class="theme-icon theme-light" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M19 5l-1.5 1.5m-11 11L5 19"/></svg><svg class="theme-icon theme-dark" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 14.2A9 9 0 0 1 9.8 3.2a9 9 0 1 0 11 11Z"/></svg></button><div id="themeMenu" class="compact-menu" hidden></div></div><div class="compact-setting"><button type="button" id="languageButton" class="header-icon-button language-code" aria-controls="languageMenu" aria-expanded="false" aria-label="Kieli">FI</button><div id="languageMenu" class="compact-menu" hidden></div></div><select id="themeMode" hidden aria-hidden="true" tabindex="-1"><option value="auto">Automaattinen</option><option value="light">Vaalea</option><option value="dark">Tumma</option></select><select id="lang" hidden aria-hidden="true" tabindex="-1"><option value="fi">Suomi</option><option value="en">English</option><option value="ru">Русский</option></select></div></header><main id="app"></main><output id="status" hidden></output><div id="toastArea"></div><script type="module" src="sandbox.mjs"></script></html>
