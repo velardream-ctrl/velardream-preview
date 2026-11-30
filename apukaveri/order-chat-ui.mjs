@@ -341,7 +341,7 @@ export function createOrderChat({api,getLocale,getUser,getCategories,onViewHelpe
     if(!keepCounter&&((!thread.can_propose||pending)&&!formRoot.querySelector(".dispute-form")||thread.dispute))formRoot.replaceChildren();
     const messages=shell.querySelector(".chat-messages"),atBottom=messages.scrollHeight-messages.scrollTop-messages.clientHeight<60;
     const openMenu=messages.querySelector(".message-menu[open]");if(openMenu){snapshot="";return;}
-    if(messages.querySelector("audio:not([paused])")&&[...messages.querySelectorAll("audio")].some(a=>!a.paused&&!a.ended))return;
+    if(thread.can_write&&[...messages.querySelectorAll("audio")].some(a=>!a.paused&&!a.ended)){snapshot="";return;}
     messages.replaceChildren();
     const all=[...older,...thread.messages];
     if(thread.messages.length===100)messages.append(btn(t("older"),async()=>{try{const previous=await api(threadPath(active,all[0].id));older=[...previous.messages,...older];renderThread();}catch(err){showError(err);}},"chat-back"));
@@ -405,7 +405,7 @@ export function createOrderChat({api,getLocale,getUser,getCategories,onViewHelpe
     },"chat-voice-mic");mic.setAttribute("aria-label",w.record);
     const cancel=btn(w.cancel,()=>cleanup(),"secondary-action");cancel.hidden=true;
     function cleanup(){cancelled=true;clearInterval(timer);if(recorder?.state==="recording")recorder.stop();stream?.getTracks().forEach(t=>t.stop());if(objectUrl)URL.revokeObjectURL(objectUrl);recorder=null;stream=null;blob=null;objectUrl=null;parts=[];wrap.replaceChildren(mic,cancel,status);mic.textContent="🎤";mic.hidden=false;mic.disabled=false;mic.setAttribute("aria-label",w.record);cancel.hidden=true;status.textContent=w.hint;if(stopRecording===cleanup)stopRecording=null;}
-    mic.addEventListener("click",()=>{stopRecording=cleanup;});wrap.append(mic,cancel,status);return wrap;
+    mic.addEventListener("click",()=>{if(!cancelled||!mic.disabled)stopRecording=cleanup;});wrap.append(mic,cancel,status);return wrap;
   }
   async function mutate(path,body,after){
     if(busy||!active||!thread?.order||!safePeer(thread.order))return false;
