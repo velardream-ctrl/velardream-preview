@@ -663,11 +663,28 @@ function businessReviewPanel(){
  const refresh=n("button",w.refresh);refresh.type="button";refresh.onclick=()=>refreshBusinessReviews(true);panel.append(filters,search,refresh,n("p",null,"business-review-error"),n("div",null,"business-review-list"));
  drawBusinessReviews(panel);queueMicrotask(()=>refreshBusinessReviews(true));return panel;
 }
+const invitationCopy={
+ ru:{title:"Пригласить тестировщика",note:"Одноразовая ссылка действует 7 дней. Пользователь выбирает роль, логин и пароль. Реальный email не требуется; оплата только тестовая.",create:"Создать приглашение",copy:"Копировать ссылку",copied:"Ссылка скопирована",revoke:"Отозвать все неиспользованные приглашения",confirm:"Отозвать все неиспользованные приглашения?",revoked:"Приглашения отозваны",manual:"Скопируйте ссылку вручную. Она показывается только после создания.",error:"Не удалось выполнить действие."},
+ fi:{title:"Kutsu testaaja",note:"Kertakäyttöinen linkki on voimassa 7 päivää. Käyttäjä valitsee roolin, tunnuksen ja salasanan. Oikeaa sähköpostia ei tarvita; vain testimaksut.",create:"Luo kutsu",copy:"Kopioi linkki",copied:"Linkki kopioitu",revoke:"Peru kaikki käyttämättömät kutsut",confirm:"Perutaanko kaikki käyttämättömät kutsut?",revoked:"Kutsut peruttu",manual:"Kopioi linkki käsin. Linkki näkyy vain luomisen jälkeen.",error:"Toiminto epäonnistui."},
+ en:{title:"Invite a tester",note:"A single-use link lasts 7 days. The user chooses a role, username and password. No real email is required; payments are simulated.",create:"Create invitation",copy:"Copy link",copied:"Link copied",revoke:"Revoke all unused invitations",confirm:"Revoke all unused invitations?",revoked:"Invitations revoked",manual:"Copy the link manually. It is displayed only after creation.",error:"Action failed."}
+};
+function inviteTesterPanel(){
+ const w=invitationCopy[lang],n=(tag,text)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;return e;};
+ const section=n("section");section.id="pilotInvitations";const create=n("button",w.create),copy=n("button",w.copy),revoke=n("button",w.revoke),link=n("input"),hint=n("small",w.manual),actions=n("div"),result=n("div");
+ link.readOnly=true;link.type="text";link.setAttribute("aria-label",w.copy);link.style.width="100%";result.hidden=true;actions.className="row";
+ for(const b of [create,copy,revoke])b.type="button";
+ actions.append(create,revoke);result.append(link,copy,hint);section.append(n("h2",w.title),n("p",w.note),actions,result);
+ create.onclick=async()=>{create.disabled=revoke.disabled=true;try{const r=await api("admin/invitations",{action:"create"});link.value=location.origin+"/#invite="+r.token;result.hidden=false;}catch{supportNotice(w.error);}finally{create.disabled=revoke.disabled=false;}};
+ copy.onclick=async()=>{try{await navigator.clipboard.writeText(link.value);supportNotice(w.copied);}catch{link.focus();link.select();supportNotice(w.manual);}};
+ revoke.onclick=async()=>{if(!confirm(w.confirm))return;create.disabled=revoke.disabled=true;try{await api("admin/invitations",{action:"revoke"});link.value="";result.hidden=true;supportNotice(w.revoked);}catch{supportNotice(w.error);}finally{create.disabled=revoke.disabled=false;}};
+ return section;
+}
 function organizeAdmin(r,review){
  const panel=el("panel"),w=adminNavWords[lang],sections=Object.fromEntries(adminPages.map((key,i)=>{const page=document.createElement("div");page.dataset.adminScreen=key;page.hidden=true;const h=document.createElement("h1");h.textContent=key==="business"?businessReviewCopy[lang].title:w[i];page.append(h);return [key,page];}));
  const keep=(id,key)=>{const target=el(id);if(target){const section=target.closest("section");if(section)sections[key].append(section);}};
  const overview=document.createElement("div");overview.className="cards";
  for(const [key,label,value] of [["disputes",w[11],lastSupportCount],["business",businessReviewCopy[lang].title,lastBusinessCount],["users",w[1],r.users.registered],["orders",w[12],r.orders.filter(x=>x.provider&&!x.cancelled&&!x.completed&&!x.disputed).length],["finance",t(7),money(r.totals.net_accrual??r.totals.accrual??0)]]){const card=document.createElement("button");card.type="button";card.className="admin-kpi";const title=document.createElement("span");title.textContent=label;const amount=document.createElement("strong");amount.textContent=String(value);if(key==="disputes")amount.dataset.openDisputes="1";if(key==="business")amount.dataset.openBusiness="1";card.append(title,amount);card.onclick=()=>goAdmin(key);overview.append(card);}sections.overview.append(overview);
+ if(isOwner())sections.users.append(inviteTesterPanel());
  const hint=document.createElement("p");hint.textContent=w[19];sections.users.append(hint);
  if(lastAdminUsers){hint.remove();const content=document.createElement("div");userManagement(content,lastAdminUsers);sections.users.append(content);}else{const p=document.createElement("p");p.textContent=supportWords[lang].error;sections.users.append(p);}
  keep("filter","orders");
