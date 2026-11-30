@@ -157,7 +157,7 @@ try{
    await ownerPage.locator("#pilotInviteList [data-invite-copy]").click();assert.equal(await ownerPage.evaluate(()=>window.__inviteCopied),base+"/#invite="+token);
    await ownerPage.locator("#pilotInviteStatus").getByText("Ссылка скопирована",{exact:true}).waitFor();
    assert.ok(await create.isDisabled());
-   await ownerPage.reload();await inviteLink.waitFor({state:"attached"});assert.equal(await inviteLink.inputValue(),base+"/#invite="+token);
+   await ownerPage.reload();await ownerPage.locator('[data-admin-fold="invitations"] > summary').click();await inviteLink.waitFor({state:"attached"});assert.equal(await inviteLink.inputValue(),base+"/#invite="+token);
    assert.equal(await ownerPage.locator("#pilotInviteList strong").innerText(),"Виктория");
    assert.match(await ownerPage.locator("#pilotInviteList small").innerText(),/^#[A-F0-9]{6} ·/);
    assert.equal(await ownerPage.locator("#pilotInviteCount").innerText(),"Неиспользованные приглашения: 1");
@@ -207,7 +207,7 @@ try{
    await ownerPage.locator("#pilotInviteCount").getByText("Неиспользованные приглашения: 2",{exact:true}).waitFor();
    const rowA=ownerPage.locator('[data-invite-id="'+second.id+'"]'),rowB=ownerPage.locator('[data-invite-id="'+third.id+'"]');
    assert.equal(await rowA.locator("input").inputValue(),base+"/#invite="+second.token);assert.equal(await rowB.locator("input").inputValue(),base+"/#invite="+third.token);
-   await ownerPage.reload();await rowA.waitFor();await rowB.waitFor();assert.equal(await rowA.locator("input").inputValue(),base+"/#invite="+second.token);
+   await ownerPage.reload();await ownerPage.locator('[data-admin-fold="invitations"] > summary').click();await rowA.waitFor();await rowB.waitFor();assert.equal(await rowA.locator("input").inputValue(),base+"/#invite="+second.token);
    await ownerPage.evaluate(()=>{window.__invitePanel=document.querySelector("#pilotInvitations");});
    ownerPage.once("dialog",d=>d.accept());await rowA.locator("[data-invite-revoke]").click();await rowA.waitFor({state:"detached"});assert.equal(await rowB.locator("input").inputValue(),base+"/#invite="+third.token);
    ownerPage.once("dialog",d=>d.accept());
