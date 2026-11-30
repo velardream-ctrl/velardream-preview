@@ -18,6 +18,7 @@ export async function orderChat({path,post,b,user,sql,json,now,env,url,covers}) 
       if(!Number.isSafeInteger(id)||id<=0||!rows.some(r=>peerOf(r)===id))return json({},404);
       const active=await sql("SELECT 1 FROM accounts WHERE id=? AND account_state='active'",id).first();
       if(!active)return json({},404);
+      if(!await sql("SELECT 1 FROM sqlite_master WHERE type='table' AND name='avatar_photos'").first())return json({});
       return json((await sql("SELECT jpeg FROM avatar_photos WHERE user=?",id).first())||{});
     }
     const peers=[...new Set(rows.map(peerOf).filter(id=>Number.isSafeInteger(id)&&id>0&&id!==user.id))],profiles=new Map();
