@@ -190,3 +190,33 @@ test("active invite links are recoverable only by owner and individual revocatio
  assert.equal((await call("login",{email:"demo-persistentqa@example.invalid",password:form.password})).status,200);
  assert.equal((await (await call("site-feedback",undefined,tester)).json())[0].text,"Keep this feedback");
 });
+
+test("translation pilot is owner-controlled, free-confirmed, account-scoped and capped",async()=>{
+ const db=database(),calls=[],env={MODE:"synthetic",DB:db,invitationPilot:true,PILOT_ADMIN_PASSWORD:"qa-translation-owner-password-123456",AI:{run:async(model,input)=>{calls.push({model,input});return {response:"Translated example"};}}},origin="https://pilot.example.invalid",pass="qa-translation-pass-12345";
+ const call=(path,body,cookie)=>worker.fetch(new Request(origin+"/api/"+path,{method:body===undefined?"GET":"POST",headers:{...(body===undefined?{}:{"Content-Type":"application/json",Origin:origin}),...(cookie?{Cookie:cookie}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})}),env);
+ for(const [id,role] of [[111,"customer"],[112,"helper"]]){await db.prepare("INSERT INTO accounts(id,email,password,verified,pilot_role) VALUES(?,?,?,1,?)").bind(id,"demo-translation"+id+"@example.invalid",await password(pass,"qa-"+id),role).run();await db.prepare("INSERT INTO profiles(user,alias) VALUES(?,?)").bind(id,"Translation QA "+id).run();}
+ const cookie=r=>r.headers.get("Set-Cookie").split(";")[0];
+ const owner=cookie(await call("admin/login",{password:env.PILOT_ADMIN_PASSWORD})),one=cookie(await call("login",{email:"demo-translation111@example.invalid",password:pass})),two=cookie(await call("login",{email:"demo-translation112@example.invalid",password:pass}));
+ const body={text:"Hei maailma",target:"ru",consent:true};
+ assert.equal((await call("translation",body)).status,401);
+ assert.equal((await call("admin/translation",{enabled:true},owner)).status,409);
+ assert.equal((await (await call("translation",body,one)).json()).status,"disabled");
+ env.TRANSLATION_FREE_CONFIRMED="true";
+ assert.equal((await call("admin/translation",{enabled:true},owner)).status,200);
+ assert.equal((await call("translation",{...body,consent:false},one)).status,400);
+ assert.equal((await (await call("translation",body,one)).json()).cached,false);
+ assert.equal((await (await call("translation",body,one)).json()).cached,true);
+ assert.equal(calls.length,1);
+ assert.equal((await (await call("translation",body,two)).json()).cached,false);
+ assert.equal(calls.length,2);
+ for(let i=0;i<11;i++)assert.equal((await (await call("translation",{...body,text:"Test "+i},one)).json()).status,"ok");
+ assert.equal((await (await call("translation",{...body,text:"Limit reached"},one)).json()).status,"limit");
+ assert.equal(calls.length,13);
+ for(let i=0;i<11;i++)assert.equal((await (await call("translation",{...body,text:"Other "+i},two)).json()).status,"ok");
+ const adminPath="admin/translation/text";
+ for(let i=0;i<6;i++)assert.equal((await (await call(adminPath,{...body,text:"Admin "+i},owner)).json()).status,"ok");
+ assert.equal((await (await call(adminPath,{...body,text:"Global limit"},owner)).json()).status,"limit");
+ assert.equal((await (await call("admin/translation",undefined,owner)).json()).used,30);
+ assert.equal((await call("admin/translation",{enabled:false},owner)).status,200);
+ assert.equal((await (await call("translation",body,one)).json()).status,"disabled");
+});
