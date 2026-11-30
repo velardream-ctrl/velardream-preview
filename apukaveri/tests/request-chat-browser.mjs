@@ -169,7 +169,16 @@ try{
     await b.getByRole("button",{name:"Отправить голосовое",exact:true}).click();
     const sentVoiceResponse=await sentVoice;assert.equal(sentVoiceResponse.status(),201,await sentVoiceResponse.text());
     const voice=b.locator(".chat-bubble.own .chat-voice-play");await voice.waitFor();
-    await voice.click();await b.locator(".chat-bubble.own audio").waitFor();await b.locator(".chat-bubble.own audio").evaluate(x=>x.pause());
+    const player=b.locator(".chat-bubble.own .chat-voice-message");await player.waitFor();assert.equal(await player.locator(".chat-voice-sender canvas").count(),1);
+    assert.match(await player.locator(".chat-voice-duration").innerText(),/^0:0[12]$/);
+    for(const width of [320,375,430]){await b.setViewportSize({width,height:844});assert.ok(await player.evaluate(c=>{const r=c.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth+1&&c.scrollWidth<=c.clientWidth+1;}),"player width "+width);}
+    await b.setViewportSize({width:390,height:844});
+    const audioFetch=b.waitForResponse(r=>new URL(r.url()).pathname==="/api/chat/pre/voice");
+    await voice.click();const audioResponse=await audioFetch;assert.equal(audioResponse.status(),200);
+    await b.locator('.chat-bubble.own .chat-voice-play[aria-label="Пауза"]').waitFor();await voice.click();await b.locator('.chat-bubble.own .chat-voice-play[aria-label="Воспроизвести"]').waitFor();
+    assert.equal(await player.locator(".chat-voice-seek").isEnabled(),true);
+    await player.locator(".chat-voice-seek").evaluate(n=>{n.value="0.5";n.dispatchEvent(new Event("input",{bubbles:true}));});
+    let repeatLoads=0;const countLoads=r=>{if(new URL(r.url()).pathname==="/api/chat/pre/voice")repeatLoads++;};b.on("request",countLoads);await voice.click();await b.locator('.chat-bubble.own .chat-voice-play[aria-label="Пауза"]').waitFor();await voice.click();b.off("request",countLoads);assert.equal(repeatLoads,0);
    }
    // Exercise real chat navigation plus a synthetic long service title in the list only.
    await b.route("**/api/chat/list",async route=>{
