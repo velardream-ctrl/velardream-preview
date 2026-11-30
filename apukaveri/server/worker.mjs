@@ -934,7 +934,18 @@ export default {
         if(![category,id,offset].every(v=>Number.isSafeInteger(v)&&v>=0)||offset>100000)return json({},400);
         const rows=(await sql("WITH scores AS (SELECT o.provider,AVG(r.stars) rating,COUNT(*) rating_count FROM ratings r JOIN orders o ON o.id=r.order_id GROUP BY o.provider) SELECT p.user,p.alias,p.city,p.available,p.languages,p.helper_bio,p.helper_experience,p.helper_qualifications,p.helper_references,s.rating,COALESCE(s.rating_count,0) rating_count,EXISTS(SELECT 1 FROM favourites f WHERE f.customer=? AND f.helper=p.user) favourite,(SELECT json_group_array(json_object('id',c.id,'free',x.free_allowed,'paid',x.paid_allowed)) FROM json_each(COALESCE(p.service_categories,json_array(p.category))) j JOIN categories c ON c.id=j.value AND c.restricted=0 JOIN helper_category_access x ON x.category=c.id AND x.helper=p.user WHERE x.free_allowed=1 OR x.paid_allowed=1) services FROM profiles p JOIN accounts a ON a.id=p.user LEFT JOIN scores s ON s.provider=p.user WHERE a.pilot_role='helper' AND a.owner=0 AND a.verified=1 AND a.account_state='active' AND NOT EXISTS(SELECT 1 FROM same_person_accounts l JOIN accounts other ON other.id=l.related_id WHERE l.account_id=a.id AND other.account_state<>'active') AND p.user<>? AND NOT EXISTS(SELECT 1 FROM same_person_accounts l WHERE l.account_id=? AND l.related_id=p.user) AND length(trim(p.helper_bio))>=30 AND length(trim(p.helper_experience))>=10 AND (?=0 OR p.user=?) ORDER BY p.available DESC,s.rating DESC,s.rating_count DESC,p.user",user.id,user.id,user.id,id,id).all()).results;
         const filtered=rows.map(r=>({...r,services:JSON.parse(r.services||"[]")})).filter(r=>r.services.length&&(!query||r.alias.toLocaleLowerCase().includes(query))&&(!city||r.city.toLocaleLowerCase().includes(city))&&(!category||r.services.some(c=>c.id===category))&&(!fav||r.favourite));
-        return json({helpers:filtered.slice(offset,offset+40),total:filtered.length});
+        const sort=url.searchParams.get("sort")||"recommended";
+        if(!["recommended","rating","reviews","name","available"].includes(sort))return json({},400);
+        const ratingOrder=(a,b)=>(b.rating_count?Number(b.rating):-1)-(a.rating_count?Number(a.rating):-1)||b.rating_count-a.rating_count||a.user-b.user;
+        if(sort==="rating")filtered.sort(ratingOrder);
+        if(sort==="reviews")filtered.sort((a,b)=>b.rating_count-a.rating_count||ratingOrder(a,b));
+        if(sort==="name")filtered.sort((a,b)=>a.alias.localeCompare(b.alias)||a.user-b.user);
+        if(sort==="available")filtered.sort((a,b)=>b.available-a.available||ratingOrder(a,b));
+        const page=filtered.slice(offset,offset+40);
+        // Only published, eligible helpers on this result page get their existing thumbnail.
+        const photos=page.length?(await sql("SELECT user,pixels FROM avatars WHERE user IN ("+page.map(()=>"?").join(",")+")",...page.map(h=>h.user)).all()).results:[];
+        const byUser=new Map(photos.map(a=>[a.user,a.pixels]));
+        return json({helpers:page.map(h=>({...h,avatar:byUser.get(h.user)||null})),total:filtered.length});
       }
       const audience =
         "(audience='all' OR (audience='first' AND expand_at<=?) OR EXISTS(SELECT 1 FROM recipients WHERE order_id=orders.id AND helper=?))";
