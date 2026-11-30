@@ -178,4 +178,114 @@ html[data-theme=dark] .business-review-counts [data-business-filter=pending] str
 #pilotInviteStatus:empty{display:none}
 #pilotInviteStatus.invite-error{color:var(--ak-danger)}
 #pilotInviteCount{font-size:.85rem;color:inherit;opacity:.8;margin:10px 0 0}
+
+/* Compact owner workspace: neutral surfaces, quiet outlines, green only for primary actions and states. */
+html{--ak-bg:#f8f8f7;--ak-surface:#fff;--ak-soft:#f0f1f0;--ak-line:#dedfdd;--ak-text:#222624;--ak-muted:#646d67;--ak-accent:#286347;--ak-active:#e8f2eb;--ak-ink:#24633e;--ak-info:#315e88;--ak-info-bg:#e9eff5;--ak-warn:#8b5419;--ak-warn-bg:#fbf0e0;--ak-danger:#b13d36;--ak-shadow:none;--ak-control:#fff}
+html[data-theme=dark]{--ak-bg:#111211;--ak-surface:#1c1d1c;--ak-soft:#242624;--ak-line:#373a37;--ak-text:#f0f1ef;--ak-muted:#adb3ad;--ak-accent:#30674b;--ak-active:#253d2c;--ak-ink:#8ad29d;--ak-info:#a8c8eb;--ak-info-bg:#253240;--ak-warn:#efc17e;--ak-warn-bg:#403326;--ak-danger:#ff8078;--ak-shadow:none;--ak-control:#181a18}
+html[data-theme] body{background:var(--ak-bg);color:var(--ak-text)}
+body{font-size:15px;line-height:1.42;padding-bottom:calc(72px + env(safe-area-inset-bottom))}
+header{background:var(--ak-bg);border-color:var(--ak-line)}
+header>div{min-height:62px;padding:8px 16px}
+.admin-brand strong{font-size:1.05rem;letter-spacing:-.02em}
+.admin-brand small{font-size:.76rem}
+main{padding:16px 16px 20px}
+h1{font-size:clamp(1.42rem,2.5vw,1.9rem);margin:3px 0 14px;letter-spacing:-.035em}
+h2{font-size:1.08rem;line-height:1.3;letter-spacing:-.02em;margin:0 0 10px}
+h3{font-size:1rem;line-height:1.35;margin:8px 0}
+p{margin:8px 0;overflow-wrap:anywhere}
+section,.card,.admin-kpi,html[data-theme] section,html[data-theme] .card,html[data-theme] .admin-kpi{background:var(--ak-surface);border-color:var(--ak-line);color:var(--ak-text);border-radius:15px;box-shadow:none}
+section{padding:14px;margin:10px 0 14px}
+section>p{font-size:.9rem}
+.row{gap:8px;align-items:end}
+section .row>label,section.row>label{flex:1 1 120px;min-width:0;max-width:100%}
+section .row>label>input:not([type=checkbox]),section.row>label>input:not([type=checkbox]){width:100%}
+label{font-size:.86rem;color:var(--ak-muted);gap:5px;min-width:0}
+input,select,textarea,html[data-theme] input,html[data-theme] select,html[data-theme] textarea{background:var(--ak-control);color:var(--ak-text);border:1px solid var(--ak-line);border-radius:9px;padding:9px 11px;min-height:42px;max-width:100%;font-size:16px;line-height:1.35}
+textarea{resize:vertical;width:100%;min-height:88px;box-sizing:border-box}
+input[type=checkbox],input[type=radio]{appearance:auto;width:18px;height:18px;min-height:0;padding:0;accent-color:var(--ak-accent);flex:0 0 18px;margin:0}
+label.admin-check{display:flex;align-items:center;gap:9px;min-height:40px}
+#panel button:not(.admin-kpi),#panel a:not(.text-link){background:transparent;color:var(--ak-text);border:1px solid var(--ak-line);border-radius:999px;font-size:.88rem;font-weight:600;min-height:38px;padding:7px 12px;line-height:1.25;white-space:normal;overflow-wrap:anywhere;text-decoration:none;max-width:100%}
+#panel button:not(.admin-kpi):hover:not(:disabled),#panel a:not(.text-link):hover{background:var(--ak-soft);border-color:var(--ak-muted)}
+#panel button:disabled{opacity:.44;cursor:not-allowed}
+#panel button.admin-primary,#panel #createPilotInvitation,#panel #policy,#panel #savecat,#panel #savehelper,#panel #entry,#panel #filter,#panel #customer-fee-preview,#panel .service-rule-save,#panel .user-confirm:not(.danger){background:var(--ak-accent);border-color:var(--ak-accent);color:#fff}
+#panel button.admin-primary:hover:not(:disabled),#panel #createPilotInvitation:hover:not(:disabled),#panel .service-rule-save:hover:not(:disabled){background:var(--ak-accent);filter:brightness(1.1)}
+#panel .user-confirm.danger,#panel .reject-business{background:transparent;color:var(--ak-danger);border-color:var(--ak-danger)}
+#panel button.admin-danger,#panel [data-invite-revoke],#panel #revokeAllPilotInvitations{color:var(--ak-danger);background:transparent;border-color:transparent}
+#panel button.admin-danger:hover:not(:disabled),#panel [data-invite-revoke]:hover:not(:disabled),#panel #revokeAllPilotInvitations:hover:not(:disabled){background:var(--ak-soft);border-color:var(--ak-line)}
+#panel button.admin-primary:disabled,#panel #createPilotInvitation:disabled{background:var(--ak-soft);color:var(--ak-muted);border-color:var(--ak-soft);opacity:.65}
+#panel button:focus-visible,#panel a:focus-visible{outline:2px solid var(--ak-info);outline-offset:2px}
+.cards{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.card,.admin-kpi{min-width:0;padding:12px;min-height:0;font-size:.83rem;overflow-wrap:anywhere}
+.admin-kpi{min-height:84px;gap:5px}
+.card strong,.admin-kpi strong{font-size:1.45rem;letter-spacing:-.035em;line-height:1.2}
+.admin-kpi>span{font-size:.78rem;line-height:1.3}
+.scroll{max-width:100%;overflow-x:auto;border-radius:9px}
+td,th{padding:8px 7px;font-size:.83rem;border-color:var(--ak-line);overflow-wrap:anywhere}
+th{background:var(--ak-soft);font-size:.73rem}
+.user-counts{gap:7px;margin-bottom:12px}
+.user-count{padding:10px;min-height:72px;border-radius:12px;box-shadow:none}
+.user-count span{font-size:.74rem;overflow-wrap:normal;hyphens:auto}
+.user-count strong{font-size:1.38rem}
+.user-toolbar{gap:8px;margin-bottom:10px}
+.user-filters{gap:5px}
+#panel .user-filters button{padding:6px 10px;font-size:.78rem;min-height:34px}
+#panel .user-filters button[aria-pressed=true],#panel .business-review-filters button[aria-pressed=true]{color:var(--ak-ink);background:var(--ak-active);border-color:var(--ak-ink)}
+.user-list{gap:9px}
+.user-card{padding:12px;gap:8px;border-radius:13px;box-shadow:none}
+.user-card-top{grid-template-columns:34px minmax(0,1fr) auto;gap:8px}
+.user-avatar{width:34px;height:34px;border-radius:10px}
+.user-names{gap:1px}
+.user-meta{gap:5px 8px}
+#panel .user-manage{justify-self:start;width:auto;min-height:38px}
+.user-action-form{gap:8px;padding-top:10px}
+.user-action-buttons{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px}
+.support-card,.business-review-card,html[data-theme] .business-review-card{background:var(--ak-surface);border:1px solid var(--ak-line);padding:12px;margin:8px 0;border-radius:12px}
+.support-card>button,.support-card>textarea{margin-top:7px}
+.support-summary{gap:5px;margin:8px 0}
+.support-summary span{font-size:.78rem;padding:5px 8px;border-radius:999px;background:var(--ak-soft);color:var(--ak-text)}
+.support-dispute{margin-top:10px;padding-top:10px;gap:8px}
+.support-dispute textarea,.support-dispute select,.support-dispute input{background:var(--ak-control);border-color:var(--ak-line)}
+.support-state,.business-review-status{padding:3px 7px;font-size:.74rem}
+.business-review-counts{gap:6px;margin:9px 0}
+.business-review-counts .admin-kpi{min-height:72px;padding:8px}
+.business-review-counts .admin-kpi strong{font-size:1.35rem}
+.business-review-filters,.business-review-actions,.business-ytj-actions{gap:6px;margin:8px 0}
+#panel .business-review-actions button,#panel .business-ytj-actions button,#panel .business-ytj-actions a{flex:0 1 auto;min-height:38px}
+.business-review-card textarea,.business-review-card input.business-number,.business-review-card .business-reason-select{margin:7px 0}
+.business-review-card label{margin-top:8px}
+.service-rule-toolbar{margin:10px 0 8px;gap:6px}
+.service-rule-grid{gap:8px}
+.service-rule-card{padding:10px;gap:0}
+.service-rule-card .service-rule-option{min-height:32px}
+#panel .service-rule-save{min-height:36px}
+#pilotInvitations{display:grid;gap:10px}
+#pilotInvitations>h2{display:flex;align-items:center;gap:7px;margin:0}
+#pilotInvitations>h2 .admin-nav-icon{width:20px;height:20px;flex-basis:20px}
+#pilotInvitations>p{margin:0;color:var(--ak-muted);font-size:.84rem}
+#pilotInvitations label{margin:0}
+#pilotInvitations #createPilotInvitation{width:100%;min-height:43px}
+#pilotInvitations .pilot-invite-actions{gap:5px;align-items:center}
+#pilotInvitations .pilot-invite-actions button{flex:0 1 auto;min-height:38px}
+#pilotInvitations .pilot-invite-tools{display:flex;flex-wrap:wrap;justify-content:space-between;gap:5px}
+#pilotInvitations .pilot-invite-result{padding:11px;gap:7px;border-radius:12px;box-shadow:none}
+.pilot-invite-head{display:flex;align-items:center;gap:7px;min-width:0}
+.pilot-invite-head .admin-nav-icon{width:20px;height:20px;flex:0 0 20px;color:var(--ak-muted)}
+.pilot-invite-head strong{flex:1;min-width:0;overflow-wrap:anywhere;font-size:1rem}
+.pilot-invite-state{color:var(--ak-ink);font-size:.75rem;white-space:nowrap}
+#pilotInviteList{gap:8px;margin-top:0}
+#pilotInviteList .pilot-invite-actions [data-invite-revoke]{margin-left:auto}
+#pilotInviteCount{padding-top:10px;border-top:1px solid var(--ak-line);font-weight:650;color:var(--ak-text)!important;font-size:.93rem!important}
+#pilotInviteStatus{font-size:.84rem;margin:0}
+.pilot-invite-link{font-size:16px!important}
+#panel [data-admin-screen=settings] section{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+#panel [data-admin-screen=settings] section>p{flex-basis:100%;color:var(--ak-muted)}
+html[data-theme] #adminBottom,html[data-theme] #adminMore,html[data-theme] #adminSidebar{background:var(--ak-surface);border-color:var(--ak-line);color:var(--ak-text)}
+#adminBottom{padding:5px 6px calc(5px + env(safe-area-inset-bottom));gap:2px}
+#adminBottom button{min-height:48px;padding:5px 2px;font-size:.67rem;gap:3px}
+#adminBottom button .admin-nav-icon{width:22px;height:22px;flex-basis:22px}
+#adminMore{bottom:calc(67px + env(safe-area-inset-bottom))}
+#adminMore button{padding:8px 10px;min-height:40px;font-size:.85rem}
+@media(max-width:380px){main{padding:12px}section{padding:12px}.user-count{padding:8px}.pilot-invite-state{font-size:.69rem}}
+@media(min-width:1100px){body{padding:0 0 0 220px}#adminSidebar{width:220px;padding:14px 10px;gap:3px}#adminSidebar button{min-height:42px;padding:8px 10px;font-size:.87rem}main{padding:22px 24px}.cards{grid-template-columns:repeat(4,minmax(0,1fr))}.user-count{min-height:80px}.user-list{gap:12px}}
+
 </style><header><div><img class="admin-app-mark" width="44" height="44" src="/admin-icon.svg" alt=""><div class="admin-brand"><strong>Apukaveri</strong><small id="adminRole">Admin</small></div><div class="header-settings"><div class="compact-setting"><button type="button" id="themeButton" class="header-icon-button" aria-controls="themeMenu" aria-expanded="false" aria-label="Ulkoasu"><svg class="theme-icon theme-auto" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v2M3 12h2M5.6 5.6 7 7M5.6 18.4 7 17M12 19v2M12 7a5 5 0 0 0 0 10"/><path d="M15 3a9 9 0 1 0 6 14A8 8 0 0 1 15 3Z"/></svg><svg class="theme-icon theme-light" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M19 5l-1.5 1.5m-11 11L5 19"/></svg><svg class="theme-icon theme-dark" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 14.2A9 9 0 0 1 9.8 3.2a9 9 0 1 0 11 11Z"/></svg></button><div id="themeMenu" class="compact-menu" hidden></div></div><div class="compact-setting"><button type="button" id="languageButton" class="header-icon-button language-code" aria-controls="languageMenu" aria-expanded="false" aria-label="Kieli">FI</button><div id="languageMenu" class="compact-menu" hidden></div></div><select id="adminTheme" hidden aria-hidden="true" tabindex="-1"><option value="auto">Automaattinen</option><option value="light">Vaalea</option><option value="dark">Tumma</option></select><select id="lang" hidden aria-hidden="true" tabindex="-1"><option value="fi">Suomi</option><option value="en">English</option><option value="ru">Русский</option></select></div></div></header><div id="adminToast" role="status" hidden></div><nav id="adminSidebar" aria-label="Admin"></nav><main id="panel"></main><nav id="adminMore" hidden aria-label="More"></nav><nav id="adminBottom" aria-label="Admin"></nav><script type="module" src="/owner.mjs"></script></html>

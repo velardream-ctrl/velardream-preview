@@ -44,6 +44,20 @@ try{
   await page.setViewportSize({width,height:900});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,"overflow "+width);
  }
+ // Every screen uses the same compact tokens and fits narrow and desktop viewports.
+ for(const mode of ["dark","light"]){
+  await page.evaluate(m=>document.documentElement.dataset.theme=m,mode);
+  for(const width of [320,390,768,1440]){
+   await page.setViewportSize({width,height:900});
+   for(const key of ["overview","users","orders","disputes","finance","services","business","analytics","logs","settings"]){
+    await page.evaluate(k=>{location.hash=k},key);
+    const screen=page.locator('[data-admin-screen="'+key+'"]');await screen.waitFor({state:"visible"});
+    const metrics=await screen.evaluate(e=>({viewport:innerWidth,scroll:document.documentElement.scrollWidth,width:e.getBoundingClientRect().width,buttons:[...e.querySelectorAll("button:not(.admin-kpi)")].filter(b=>b.getClientRects().length).map(b=>({height:b.getBoundingClientRect().height,width:b.getBoundingClientRect().width}))}));
+    assert.ok(metrics.scroll<=metrics.viewport+1,mode+" "+key+" "+width+" overflow");
+    assert.ok(metrics.buttons.every(b=>b.width<=metrics.width+1),mode+" "+key+" "+width+" button overflow");
+   }
+  }
+ }
  await page.setViewportSize({width:390,height:844});
  await page.goto(base+"/admin#services");
  const service=page.locator('[data-service-rule="7"]');await service.waitFor();

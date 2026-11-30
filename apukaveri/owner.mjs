@@ -75,7 +75,7 @@ const t = (i) => words[i][langs.indexOf(lang)],
       c / 100,
     );
 const field = (i, id, type = "text") =>
-  "<label>" + t(i) + '<input id="' + id + '" type="' + type + '"></label>';
+  type==="checkbox"?'<label class="admin-check"><input id="'+id+'" type="checkbox"><span>'+t(i)+'</span></label>':"<label>" + t(i) + '<input id="' + id + '" type="' + type + '"></label>';
 const btn = (i, id) => '<button id="' + id + '">' + t(i) + "</button>";
 async function api(path, body) {
   const r = await fetch(
@@ -672,13 +672,13 @@ let invitationRefresh=null;
 function inviteTesterPanel(){
  const w=invitationCopy[lang],n=(tag,text)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;return e;};
  const section=n("section");section.id="pilotInvitations";const create=n("button",w.create),revokeAll=n("button",w.revokeAll),refresh=n("button",w.refresh),note=n("input"),label=n("label",w.label),actions=n("div"),status=n("p"),count=n("p"),list=n("div");
- create.id="createPilotInvitation";status.id="pilotInviteStatus";count.id="pilotInviteCount";list.id="pilotInviteList";note.id="pilotInviteName";note.type="text";note.required=true;note.maxLength=80;note.placeholder=w.placeholder;note.autocomplete="off";label.append(note);
+ create.id="createPilotInvitation";revokeAll.id="revokeAllPilotInvitations";status.id="pilotInviteStatus";count.id="pilotInviteCount";list.id="pilotInviteList";note.id="pilotInviteName";note.type="text";note.required=true;note.maxLength=80;note.placeholder=w.placeholder;note.autocomplete="off";label.append(note);
  status.setAttribute("role","status");status.setAttribute("aria-live","polite");actions.className="pilot-invite-actions";for(const b of [create,revokeAll,refresh])b.type="button";
  let busy=false,snapshot="",rows=[],loadSequence=0;
  const show=(message,error=false)=>{status.textContent=message;status.classList.toggle("invite-error",error);};
  const describe=e=>{const code=e.message;return w.failed+" — "+(["401","403"].includes(code)?w.session:code==="404"?w.reload:/^\d{3}$/.test(code)?"HTTP "+code+". "+w.reload:w.network);};
  const time=value=>new Date(value).toLocaleString(lang,{timeZone:"Europe/Helsinki"});
- const lock=()=>{create.disabled=refresh.disabled=busy;revokeAll.disabled=busy||!rows.length;for(const b of list.querySelectorAll("[data-invite-revoke]"))b.disabled=busy;};
+ const lock=()=>{create.disabled=busy||!note.value.trim();refresh.disabled=busy;revokeAll.disabled=busy||!rows.length;for(const b of list.querySelectorAll("[data-invite-revoke]"))b.disabled=busy;};
  function draw(){
   count.textContent=w.count+": "+rows.length;
   list.replaceChildren();
@@ -686,11 +686,11 @@ function inviteTesterPanel(){
   for(const row of rows){
    const card=n("div");card.className="pilot-invite-result";card.dataset.inviteId=row.id;
    const title=n("strong",(row.note||w.active)+" · #"+row.id.slice(0,6).toUpperCase()),dates=n("small",w.created+": "+time(row.created)+" · "+w.expires+": "+time(row.expires)),buttons=n("div");
-   buttons.className="pilot-invite-actions";card.append(title,dates);
+   buttons.className="pilot-invite-actions";const head=n("div");head.className="pilot-invite-head";const state=n("span",w.active);state.className="pilot-invite-state";head.append(adminIcon("user"),title,state);card.append(head,dates);
    if(row.token){
-    const link=n("input"),copy=n("button",w.copy),share=n("button",w.share);link.type="text";link.readOnly=true;link.className="pilot-invite-link";link.value=location.origin+"/#invite="+row.token;link.setAttribute("aria-label",w.copy);link.autocomplete="off";copy.type=share.type="button";copy.dataset.inviteCopy="1";share.hidden=typeof navigator.share!=="function";
-    copy.onclick=async()=>{try{await navigator.clipboard.writeText(link.value);show(w.copied);}catch{link.focus();link.select();link.setSelectionRange(0,link.value.length);show(w.select);}};
-    share.onclick=async()=>{try{await navigator.share({title:"Apukaveri",url:link.value});}catch(e){if(e.name!=="AbortError"){link.focus();link.select();show(w.select);}}};
+    const link=n("input"),copy=n("button",w.copy),share=n("button",w.share);link.type="text";link.readOnly=true;link.className="pilot-invite-link";link.value=location.origin+"/#invite="+row.token;link.setAttribute("aria-label",w.copy);link.autocomplete="off";link.hidden=true;copy.type=share.type="button";copy.dataset.inviteCopy="1";share.hidden=typeof navigator.share!=="function";
+    copy.onclick=async()=>{try{await navigator.clipboard.writeText(link.value);show(w.copied);}catch{link.hidden=false;link.focus();link.select();link.setSelectionRange(0,link.value.length);show(w.select);}};
+    share.onclick=async()=>{try{await navigator.share({title:"Apukaveri",url:link.value});}catch(e){if(e.name!=="AbortError"){link.hidden=false;link.focus();link.select();show(w.select);}}};
     card.append(link);buttons.append(copy,share);
    }else card.append(n("p",w.legacy));
    const revoke=n("button",w.revoke);revoke.type="button";revoke.dataset.inviteRevoke="1";revoke.onclick=()=>{if(confirm(w.confirm+"\n"+title.textContent))act({action:"revoke",id:row.id},w.revoked);};buttons.append(revoke);card.append(buttons);list.append(card);
@@ -711,7 +711,8 @@ function inviteTesterPanel(){
  create.onclick=()=>{const name=note.value.trim();if(!name){show(w.nameRequired,true);note.focus();return;}show(w.pending);act({action:"create",note:name},w.ready);};
  revokeAll.onclick=()=>{if(confirm(w.confirmAll))act({action:"revoke"},w.allRevoked);};
  refresh.onclick=()=>load().catch(e=>show(describe(e),true));
- actions.append(create,refresh,revokeAll);section.append(n("h2",w.title),n("p",w.note),label,actions,status,count,list);lock();
+ note.addEventListener("input",lock);
+ const heading=n("h2");heading.append(adminIcon("user"),n("span",w.title));actions.className="pilot-invite-tools";actions.append(refresh,revokeAll);section.append(heading,n("p",w.note),label,create,status,count,list,actions);lock();
  invitationRefresh=()=>{if(section.isConnected&&!section.closest("[hidden]"))load().catch(()=>{});};
  queueMicrotask(()=>load().catch(e=>show(describe(e),true)));
  return section;
