@@ -91,10 +91,10 @@ function watchTranslation(el){
  if(!translationObserver&&typeof IntersectionObserver!=="undefined")translationObserver=new IntersectionObserver(entries=>{for(const entry of entries)if(entry.isIntersecting){translationObserver.unobserve(entry.target);applyTranslation(entry.target,true);}});
  if(translationObserver)translationObserver.observe(el);else setTimeout(()=>{if(el.isConnected&&el.getClientRects().length)applyTranslation(el,true);},0);
 }
-const keyFor=info=>translationScope+"\0"+info.locale+"\0"+info.text;
-export function translationText(el,text,locale,field="chat"){
+const keyFor=info=>translationScope+"\0"+info.locale+"\0"+info.text+"\0"+JSON.stringify(info.chat??null);
+export function translationText(el,text,locale,field="chat",chat){
  el.textContent=text;if(typeof text!=="string"||!text.trim()||text.length>2000)return el;
- el.dataset.machineText="1";const info={text,locale,field,source:detectTextLanguage(text)};translationNodes.set(el,info);renderTranslation(el,info);return el;
+ el.dataset.machineText="1";const info={text,locale,field,chat,source:detectTextLanguage(text)};translationNodes.set(el,info);renderTranslation(el,info);return el;
 }
 function renderTranslation(el,info){
  const original=document.createElement("span");original.className="translation-original";original.textContent=info.text;el.replaceChildren(original);
@@ -124,7 +124,7 @@ async function applyTranslation(el,automatic=false,button){
   let data=translationMemory.has(key)?{status:"ok",text:translationMemory.get(key)}:null;
   if(!data){
    let task=translationPending.get(key);
-   if(!task){task=(async()=>{const r=await fetch(translationAdmin?"/api/admin/translation/text":"/api/translation",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:info.text,target:info.locale,field:info.field,consent:true,automatic})});if(!r.ok)throw Error("translation");return r.json();})();translationPending.set(key,task);}
+   if(!task){task=(async()=>{for(let i=0;i<5;i++){const r=await fetch(translationAdmin?"/api/admin/translation/text":"/api/translation",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:info.text,target:info.locale,field:info.field,consent:true,automatic,...(info.chat?{chat:info.chat}:{})})});if(!r.ok)throw Error("translation");const data=await r.json();if(data.status!=="busy"||i===4||generation!==translationGeneration)return data;await new Promise(resolve=>setTimeout(resolve,800));}})();translationPending.set(key,task);}
    try{data=await task;}finally{if(translationPending.get(key)===task)translationPending.delete(key);}
   }
   if(generation!==translationGeneration)return;
@@ -133,7 +133,7 @@ async function applyTranslation(el,automatic=false,button){
    translationMemory.set(key,data.text);shown.add(key);originalRequested.delete(key);
    if(el.isConnected&&translationNodes.get(el)===info&&data.text.trim()!==info.text.trim())paintTranslation(el,info,data.text);
    else if(button)button.textContent=w.same;
-  }else if(button){button.textContent=data.status==="limit"?w.limit:data.status==="field_limit"?w.field:data.status==="same"?w.same:w.unavailable;}
+  }else if(button){button.textContent=data.status==="limit"?w.limit:data.status==="field_limit"?w.field:data.status==="same"?w.same:data.status==="busy"?({ru:"Перевод готовится. Нажмите ещё раз",fi:"Käännös on kesken. Yritä uudelleen",en:"Translation in progress. Try again"}[info.locale]||w.unavailable):w.unavailable;}
  }catch{if(button)button.textContent=w.unavailable;}
  finally{if(button)button.disabled=false;}
 }
@@ -320,7 +320,7 @@ export function createOrderChat({api,getLocale,getUser,getCategories,resolveHels
         buttons.append(btn(mw().save,async b=>{const text=input.value.trim();if(!text||text.length>textLimit("chat"))return input.focus();b.disabled=true;await mutate("chat/edit",{message:m.id,revision:draft.revision,text},result=>{editDrafts.delete(key);older=older.map(x=>x.id===m.id?{...x,body:text,revision_id:result.revision,edited_at:Date.now()}:x);});b.disabled=false;}),btn(mw().cancel,()=>{editDrafts.delete(key);renderThread();}));
         bubble.append(input,buttons);characterCounter(input,"chat",lang());
       }else{
-        bubble.append(m.deleted?node("p","",mw().deleted):translationText(node("p",""),m.body,lang()));
+        bubble.append(m.deleted?node("p","",mw().deleted):translationText(node("p",""),m.body,lang(),"chat",m.kind==="text"?{order:o.id,message:m.id,...(thread.preliminary?{helper:o.helper}:{})}:undefined));
         if(editable){const edit=btn(mw().edit,()=>{bubble.querySelector("details").open=false;editDrafts.set(key,{text:m.body,revision:m.revision_id??null});renderThread();host.querySelector(".chat-edit-input")?.focus();}),remove=btn(mw().remove,async b=>{bubble.querySelector("details").open=false;if(!confirm(mw().confirm))return;b.disabled=true;await mutate("chat/delete",{message:m.id,revision:m.revision_id??null},()=>{editDrafts.delete(key);older=older.map(x=>x.id===m.id?{...x,body:"",deleted:1}:x);});b.disabled=false;});remove.classList.add("message-danger");messageMenu(bubble,[edit,remove],{ru:"Действия с сообщением",fi:"Viestin toiminnot",en:"Message actions"}[lang()]);}
       }
       const meta=node("small","messenger-meta",messengerTime(m.created,lang())+(m.edited_at&&!m.deleted?" · "+mw().edited:""));meta.title=fmt(m.created);
