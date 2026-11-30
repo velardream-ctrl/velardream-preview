@@ -266,8 +266,9 @@ export function createOrderChat({api,getLocale,getUser,getCategories,onViewHelpe
     refresh();
   }
   function hideScreen(){visible=false;generation++;}
-  async function openCenter(){
-    if(!host)return;
+  async function openCenter({all=false}={}){
+    if(!host||busy)return;
+    if(all){chatFilter="all";chatQuery="";}
     reset();visible=true;host.querySelector(".chat-panel").hidden=false;renderList();
     await refresh(true);
   }
