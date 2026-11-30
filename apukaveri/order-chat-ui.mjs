@@ -394,7 +394,7 @@ export function createOrderChat({api,getLocale,getUser,getCategories,onViewHelpe
         recorder=new MediaRecorder(stream,{mimeType:mime,audioBitsPerSecond:24000});parts=[];started=Date.now();
         recorder.ondataavailable=e=>{if(e.data.size)parts.push(e.data);};
         recorder.onerror=()=>{cleanup();status.textContent=w.error;};
-        recorder.onstop=()=>{clearInterval(timer);stream?.getTracks().forEach(t=>t.stop());if(cancelled||active!==key)return;
+        recorder.onstop=()=>{clearInterval(timer);stream?.getTracks().forEach(t=>t.stop());stream=null;if(cancelled||active!==key)return;
           const duration=Math.max(1,Math.min(30,Math.ceil((Date.now()-started)/1000)));blob=new Blob(parts,{type:(recorder.mimeType||mime).split(";")[0]});
           if(!blob.size||blob.size>184320){cleanup();status.textContent=w.error;return;}
           objectUrl=URL.createObjectURL(blob);const preview=node("audio","chat-voice-player");preview.src=objectUrl;preview.controls=true;const send=btn(w.send,async b=>{b.disabled=true;try{const audio=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=reject;reader.onload=()=>resolve(String(reader.result).split(",")[1]);reader.readAsDataURL(blob);});if(active!==key||cancelled)return;const ok=await mutate("chat/send",{voice:{audio,mime:blob.type,duration}});if(ok)cleanup();else b.disabled=false;}catch{b.disabled=false;status.textContent=w.error;}});wrap.append(preview,send);status.textContent=w.message+" · "+duration+" s";mic.hidden=true;
