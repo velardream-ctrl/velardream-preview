@@ -377,35 +377,57 @@ export function createOrderChat({api,getLocale,getUser,getCategories,onViewHelpe
       composer.replaceChildren();const input=node("textarea","");input.maxLength=textLimit("chat");input.rows=1;input.placeholder=t("placeholder");input.setAttribute("aria-label",mw().to+": "+party(o)+" "+o.alias);
       const draftKey=active;input.value=composerDrafts.get(draftKey)||"";input.addEventListener("input",()=>{if(input.value.trim())composerDrafts.set(draftKey,input.value);else composerDrafts.delete(draftKey);});
       let sending=false;const send=messengerSend(btn(t("send"),async b=>{const text=input.value.trim(),sent=input.value;if(!text||sending)return;sending=true;b.disabled=true;try{const ok=await mutate("chat/send",{text},()=>{if(input.value===sent){input.value="";input.dispatchEvent(new Event("input"));composerDrafts.delete(draftKey);}});if(ok&&composerDrafts.get(draftKey)===sent)composerDrafts.delete(draftKey);if(ok){const messages=shell.querySelector(".chat-messages");messages.scrollTop=messages.scrollHeight;}}finally{sending=false;size();}}),t("send"));
-      const size=()=>{input.style.height="auto";input.style.height=Math.min(128,Math.max(44,input.scrollHeight+2))+"px";send.disabled=sending||!input.value.trim();};
-      input.addEventListener("input",size);composer.append(input,send);if(typeof MediaRecorder!=="undefined"&&navigator.mediaDevices?.getUserMedia)composer.append(voiceRecorder(draftKey));oldCounter?.remove();const counter=characterCounter(input,"chat",lang());if(counter)composer.after(counter);size();
+      const voice=typeof MediaRecorder!=="undefined"&&navigator.mediaDevices?.getUserMedia?voiceRecorder(draftKey,composer,input,()=>size()):null;
+      const size=()=>{input.style.height="auto";input.style.height=Math.min(128,Math.max(44,input.scrollHeight+2))+"px";send.disabled=sending||!input.value.trim();send.hidden=!!voice&&!input.value.trim()||composer.classList.contains("voice-active");if(voice)voice.hidden=!composer.classList.contains("voice-active")&&!!input.value.trim();};
+      input.addEventListener("input",size);composer.append(input,send);if(voice)composer.append(voice);oldCounter?.remove();const counter=characterCounter(input,"chat",lang());if(counter)composer.after(counter);size();
     }else if(!thread.can_write){stopRecording?.();composer.replaceChildren(node("p","chat-muted",t(thread.preliminary?"preClosed":"readOnly")));const saved=composerDrafts.get(active);if(saved){const key=active,notice={ru:"Неотправленный черновик (чат закрыт)",fi:"Lähettämätön luonnos (keskustelu suljettu)",en:"Unsent draft (conversation closed)"}[lang()];const text=node("textarea","");text.value=saved;text.readOnly=true;text.setAttribute("aria-label",notice);composer.append(node("p","chat-muted",notice),text,btn({ru:"Удалить черновик",fi:"Poista luonnos",en:"Discard draft"}[lang()],()=>{composerDrafts.delete(key);renderThread();},"secondary-action"));}}
   }
-  function voiceRecorder(key){
-    const w=voiceWords(),wrap=node("div","chat-voice-record"),status=node("small","chat-voice-status",w.hint);let recorder=null,stream=null,timer=null,started=0,parts=[],blob=null,objectUrl=null,cancelled=false;
-    const mic=btn("🎤",async()=>{
-      if(recorder&&recorder.state==="recording"){recorder.stop();return;}
-      if(blob)return;mic.disabled=true;cancelled=false;
+  function voiceRecorder(key,composer,input,sync){
+    const w=voiceWords(),wrap=node("div","chat-voice-record"),status=node("span","chat-voice-status");
+    status.setAttribute("role","status");status.setAttribute("aria-live","polite");
+    let recorder=null,stream=null,timer=null,started=0,parts=[],blob=null,objectUrl=null,run=0,context=null,analyser=null,samples=null,duration=0,preview=null,phase="idle";
+    const icon=(button,label,path)=>{button.setAttribute("aria-label",label);button.title=label;button.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+path+'</svg>';return button;};
+    const micPath='<rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8"/>';
+    const stopPath='<rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/>';
+    const playPath='<path d="m8 5 12 7-12 7Z" fill="currentColor"/>';
+    const pausePath='<path d="M9 5v14m6-14v14" stroke-width="3"/>';
+    const wave=node("div","chat-voice-wave"),bars=Array.from({length:28},()=>node("i",""));wave.setAttribute("aria-hidden","true");wave.append(...bars);
+    const clock=node("span","chat-voice-clock","0:00"),field=node("div","chat-voice-field");field.append(wave,clock);
+    const time=n=>"0:"+String(Math.min(30,Math.max(0,Math.floor(n)))).padStart(2,"0");
+    const release=()=>{clearInterval(timer);timer=null;if(stream){for(const track of stream.getTracks())track.stop();stream=null;}if(context){const ctx=context;context=null;if(ctx.state!=="closed")ctx.close().catch(()=>{});}analyser=null;samples=null;};
+    const display=(next)=>{phase=next;composer.classList.toggle("voice-active",next!=="idle");wrap.dataset.voicePhase=next;input.hidden=next!=="idle";mic.hidden=next!=="idle"&&next!=="recording"&&next!=="pending";cancel.hidden=next==="idle";field.hidden=next==="idle";play.hidden=next!=="preview";sendVoice.hidden=next!=="preview";sync();};
+    const cleanup=()=>{run++;const rec=recorder;recorder=null;if(rec?.state==="recording"){rec.onstop=null;rec.stop();}release();if(preview){preview.pause();preview.remove();preview=null;}if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl=null;blob=null;parts=[];status.textContent="";clock.textContent="0:00";for(const bar of bars)bar.style.height="3px";icon(mic,w.record,micPath);mic.disabled=false;sendVoice.disabled=false;display("idle");if(stopRecording===cleanup)stopRecording=null;};
+    const cancel=icon(btn("",cleanup,"chat-voice-icon chat-voice-cancel"),w.cancel,'<path d="M3 6h18M9 6V3h6v3m4 0-1 15H6L5 6m5 4v7m4-7v7"/>');
+    const play=icon(btn("",()=>{if(!preview)return;if(preview.paused)preview.play().catch(()=>onNotice?.(w.error,true));else preview.pause();},"chat-voice-icon chat-voice-preview-play"),w.play,playPath);
+    const sendVoice=messengerSend(btn("",async b=>{if(!blob||phase!=="preview")return;const current=run;b.disabled=true;cancel.disabled=true;try{const audio=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=reject;reader.onload=()=>resolve(String(reader.result).split(",")[1]);reader.readAsDataURL(blob);});if(current!==run||active!==key)return;const ok=await mutate("chat/send",{voice:{audio,mime:blob.type,duration}});if(ok&&current===run)cleanup();else if(current===run)b.disabled=false;}catch{if(current===run){b.disabled=false;onNotice?.(w.error,true);}}finally{cancel.disabled=false;}},"chat-voice-send"),w.send);
+    const mic=icon(btn("",async()=>{
+      if(phase==="recording"){if(recorder?.state==="recording"){mic.disabled=true;recorder.stop();}return;}
+      if(phase!=="idle")return;
+      const current=++run;stopRecording=cleanup;display("pending");mic.disabled=true;status.textContent=w.record;
       try{
-        const types=["audio/mp4;codecs=mp4a.40.2","audio/mp4","audio/webm;codecs=opus","audio/ogg;codecs=opus"];
+        const types=["audio/webm;codecs=opus","audio/ogg;codecs=opus","audio/mp4;codecs=mp4a.40.2","audio/mp4"];
         const mime=types.find(x=>MediaRecorder.isTypeSupported?.(x));if(!mime)throw Error(w.unsupported);
-        stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true}});
-        if(cancelled||active!==key||!wrap.isConnected){stream.getTracks().forEach(t=>t.stop());return;}
-        recorder=new MediaRecorder(stream,{mimeType:mime,audioBitsPerSecond:24000});parts=[];started=Date.now();
-        recorder.ondataavailable=e=>{if(e.data.size)parts.push(e.data);};
-        recorder.onerror=()=>{cleanup();status.textContent=w.error;};
-        recorder.onstop=()=>{clearInterval(timer);stream?.getTracks().forEach(t=>t.stop());stream=null;if(cancelled||active!==key)return;
-          const duration=Math.max(1,Math.min(30,Math.ceil((Date.now()-started)/1000)));blob=new Blob(parts,{type:(recorder.mimeType||mime).split(";")[0]});
-          if(!blob.size||blob.size>184320){cleanup();status.textContent=w.error;return;}
-          objectUrl=URL.createObjectURL(blob);const preview=node("audio","chat-voice-player");preview.src=objectUrl;preview.controls=true;const send=btn(w.send,async b=>{b.disabled=true;try{const audio=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=reject;reader.onload=()=>resolve(String(reader.result).split(",")[1]);reader.readAsDataURL(blob);});if(active!==key||cancelled)return;const ok=await mutate("chat/send",{voice:{audio,mime:blob.type,duration}});if(ok)cleanup();else b.disabled=false;}catch{b.disabled=false;status.textContent=w.error;}});wrap.append(preview,send);status.textContent=w.message+" · "+duration+" s";mic.hidden=true;
+        const acquired=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true}});
+        if(current!==run||active!==key||!wrap.isConnected){acquired.getTracks().forEach(t=>t.stop());return;}
+        stream=acquired;const rec=new MediaRecorder(stream,{mimeType:mime,audioBitsPerSecond:24000});recorder=rec;parts=[];
+        try{const Audio=window.AudioContext||window.webkitAudioContext;if(Audio){context=new Audio();analyser=context.createAnalyser();analyser.fftSize=256;context.createMediaStreamSource(stream).connect(analyser);samples=new Uint8Array(analyser.fftSize);context.resume().catch(()=>{});}}catch{}
+        rec.ondataavailable=e=>{if(current===run&&e.data.size)parts.push(e.data);};
+        rec.onerror=()=>{if(current===run){cleanup();onNotice?.(w.error,true);}};
+        rec.onstop=()=>{if(current!==run)return;release();if(active!==key||!wrap.isConnected){cleanup();return;}
+          duration=Math.max(1,Math.min(30,Math.ceil((Date.now()-started)/1000)));blob=new Blob(parts,{type:(rec.mimeType||mime).split(";")[0]});
+          if(!blob.size||blob.size>184275){cleanup();onNotice?.(w.error,true);return;}
+          objectUrl=URL.createObjectURL(blob);preview=node("audio","chat-voice-preview-audio");preview.src=objectUrl;preview.preload="metadata";wrap.append(preview);
+          const pauseLabel=({ru:"Пауза",fi:"Tauko",en:"Pause"})[lang()];
+          preview.onplay=()=>icon(play,pauseLabel,pausePath);preview.onpause=()=>icon(play,w.play,playPath);preview.onended=()=>{clock.textContent=time(duration);icon(play,w.play,playPath);};preview.ontimeupdate=()=>{clock.textContent=time(preview.currentTime);};
+          clock.textContent=time(duration);status.textContent=w.message+" · "+duration+" s";display("preview");
         };
-        recorder.start();mic.textContent="■";mic.setAttribute("aria-label",w.stop);mic.disabled=false;status.textContent=w.recording+" 0 / 30 s";cancel.hidden=false;
-        timer=setInterval(()=>{const elapsed=Math.floor((Date.now()-started)/1000);status.textContent=w.recording+" "+Math.min(30,elapsed)+" / 30 s";if(elapsed>=30&&recorder?.state==="recording")recorder.stop();},200);
-      }catch{cleanup();status.textContent=w.error;}
-    },"chat-voice-mic");mic.setAttribute("aria-label",w.record);
-    const cancel=btn(w.cancel,()=>cleanup(),"secondary-action");cancel.hidden=true;
-    function cleanup(){cancelled=true;clearInterval(timer);if(recorder?.state==="recording")recorder.stop();stream?.getTracks().forEach(t=>t.stop());if(objectUrl)URL.revokeObjectURL(objectUrl);recorder=null;stream=null;blob=null;objectUrl=null;parts=[];wrap.replaceChildren(mic,cancel,status);mic.textContent="🎤";mic.hidden=false;mic.disabled=false;mic.setAttribute("aria-label",w.record);cancel.hidden=true;status.textContent=w.hint;if(stopRecording===cleanup)stopRecording=null;}
-    mic.addEventListener("click",()=>{if(!cancelled||!mic.disabled)stopRecording=cleanup;});wrap.append(mic,cancel,status);return wrap;
+        rec.start();started=Date.now();icon(mic,w.stop,stopPath);mic.disabled=false;display("recording");status.textContent=w.recording;
+        const amplitudes=Array(bars.length).fill(3);
+        timer=setInterval(()=>{const elapsed=(Date.now()-started)/1000;clock.textContent=time(elapsed);if(analyser&&samples){analyser.getByteTimeDomainData(samples);let power=0;for(const sample of samples)power+=((sample-128)/128)**2;const rms=Math.sqrt(power/samples.length);amplitudes.shift();amplitudes.push(Math.min(30,3+Math.sqrt(rms)*55));bars.forEach((bar,i)=>bar.style.height=amplitudes[i]+"px");}if(elapsed>=30&&rec.state==="recording"){mic.disabled=true;rec.stop();}},90);
+      }catch{if(current===run){cleanup();onNotice?.(w.error,true);}}
+    },"chat-voice-mic messenger-send"),w.record,micPath);
+    mic.title=w.record+" · "+w.hint;
+    wrap.append(cancel,play,field,mic,sendVoice,status);wrap.dataset.voicePhase="idle";cancel.hidden=play.hidden=field.hidden=sendVoice.hidden=true;return wrap;
   }
   async function mutate(path,body,after){
     if(busy||!active||!thread?.order||!safePeer(thread.order))return false;
