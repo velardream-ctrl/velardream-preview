@@ -988,14 +988,25 @@ const entryExplain={
 function entryExplanation(){
  const w=entryExplain[locale];
  const roleBox=role=>'<div class="entry-role-box '+role+'">'+uiIcon(role==="customer"?"taskList":"helpingHand")+'<strong>'+w[role]+'</strong><ul>'+w[role+"List"].map(v=>'<li>'+v+'</li>').join("")+'</ul></div>';
- return '<details class="entry-explain" id="entryHow"><summary><span class="entry-info-icon" aria-hidden="true">ⓘ</span><span><strong>'+w.title+'</strong><small>'+w.intro+'</small></span></summary><div class="entry-explain-body"><div class="entry-identity">'+uiIcon("person")+'<strong>'+w.identity+'</strong><small>'+w.future+'</small></div><svg class="entry-branch" viewBox="0 0 300 36" preserveAspectRatio="none" aria-hidden="true"><path d="M150 0 V16 H75 V33 M150 16 H225 V33 M69 27 L75 33 L81 27 M219 27 L225 33 L231 27" fill="none" stroke="currentColor" stroke-width="1.5"/></svg><div class="entry-role-grid">'+roleBox("customer")+roleBox("helper")+'</div><p>'+w.optional+'</p><p>'+w.protect+'</p><p>'+w.switchNote+'</p></div></details><aside class="entry-test"><strong>'+w.testTitle+'</strong><p>'+w.test+'</p></aside>';
+ return '<details class="entry-explain" id="entryHow"><summary><span class="entry-info-icon" aria-hidden="true">ⓘ</span><span><strong>'+w.title+'</strong><small>'+w.intro+'</small></span></summary><div class="entry-explain-body"><div class="entry-identity">'+uiIcon("person")+'<strong>'+w.identity+'</strong><small>'+w.future+'</small></div><svg class="entry-branch" viewBox="0 0 300 36" preserveAspectRatio="none" aria-hidden="true"><path d="M150 0 V16 H75 V33 M150 16 H225 V33 M69 27 L75 33 L81 27 M219 27 L225 33 L231 27" fill="none" stroke="currentColor" stroke-width="1.5"/></svg><div class="entry-role-grid">'+roleBox("customer")+roleBox("helper")+'</div><p>'+w.optional+'</p><p>'+w.protect+'</p><p>'+w.switchNote+'</p></div></details><aside class="entry-test"><strong>'+w.testTitle+'</strong><p>'+inviteWords[locale].test+'</p></aside>';
 }
 let entryRole=null;
+let registrationInvite=/^#invite=([a-f0-9-]{36})$/.exec(location.hash)?.[1]||null;
+const inviteWords={
+ ru:{title:"Регистрация по приглашению",intro:"Создайте тестовый аккаунт. Используйте вымышленные данные — настоящий email не требуется.",login:"Логин (3–24 латинские буквы или цифры)",password:"Пароль (от 12 символов)",repeat:"Повторите пароль",submit:"Создать аккаунт",bad:"Проверьте логин, пароль и согласие с условиями.",mismatch:"Пароли не совпадают.",invalid:"Приглашение недействительно, истекло или уже использовано. Запросите новое у владельца.",taken:"Этот логин уже занят. Выберите другой.",error:"Не удалось зарегистрироваться. Попробуйте снова или обратитесь к владельцу.",signed:"Аккаунт создан. Входите с выбранным логином и паролем.",entry:"Логин или тестовый email",test:"Закрытый пилот. Регистрация по одноразовой ссылке от владельца. Все платежи тестовые."},
+ fi:{title:"Rekisteröityminen kutsulla",intro:"Luo testitili. Käytä keksittyjä tietoja; oikeaa sähköpostiosoitetta ei tarvita.",login:"Tunnus (3–24 latinalaista kirjainta tai numeroa)",password:"Salasana (vähintään 12 merkkiä)",repeat:"Toista salasana",submit:"Luo tili",bad:"Tarkista tunnus, salasana ja ehtojen hyväksyntä.",mismatch:"Salasanat eivät täsmää.",invalid:"Kutsu on virheellinen, vanhentunut tai käytetty. Pyydä uusi omistajalta.",taken:"Tunnus on jo käytössä. Valitse toinen.",error:"Rekisteröinti epäonnistui. Yritä uudelleen tai ota yhteys omistajaan.",signed:"Tili luotu. Kirjaudu valitsemallasi tunnuksella ja salasanalla.",entry:"Tunnus tai testisähköposti",test:"Suljettu pilotti. Rekisteröinti omistajan kertakäyttöisellä kutsulla. Kaikki maksut ovat testimaksuja."},
+ en:{title:"Register by invitation",intro:"Create a test account. Use invented details; a real email is not required.",login:"Username (3–24 Latin letters or digits)",password:"Password (at least 12 characters)",repeat:"Repeat password",submit:"Create account",bad:"Check the username, password and acceptance of terms.",mismatch:"Passwords do not match.",invalid:"Invitation is invalid, expired or used. Ask the owner for another.",taken:"Username is taken. Choose another.",error:"Registration failed. Try again or contact the owner.",signed:"Account created. Sign in with your chosen username and password.",entry:"Username or test email",test:"Closed pilot. Register with a one-time invitation from the owner. All payments are simulated."}
+};
+function inviteRegistrationMarkup(){
+ const w=inviteWords[locale],c=entryCopy[locale];
+ return '<button type="button" class="entry-back" data-entry-role="back">‹ '+c.back+'</button><article class="entry-login '+entryRole+'"><h1>'+w.title+'</h1><p>'+w.intro+'</p><strong>'+c[entryRole]+'</strong><label>'+w.login+'<input id="inviteLogin" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" minlength="3" maxlength="24" pattern="[a-zA-Z0-9]{3,24}" required></label><label>'+w.password+'<input id="invitePassword" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label><label>'+w.repeat+'<input id="inviteRepeat" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>'+registrationTerms()+'<button type="button" id="registerInvite" class="entry-submit">'+w.submit+'</button></article>';
+}
 function entryMarkup(){
  const c=entryCopy[locale],docs=registrationCopy[locale];
+ if(registrationInvite&&entryRole)return inviteRegistrationMarkup();
  const legal='<details class="entry-legal"><summary>'+c.documents+'</summary><h3>'+docs.termsTitle+' · '+termsVersion+'</h3><ul>'+docs.terms.map(x=>'<li>'+x+'</li>').join('')+'</ul><h3>'+docs.privacyTitle+' · '+privacyVersion+'</h3><p>'+docs.privacy+'</p></details>';
  if(!entryRole)return '<section class="entry-welcome"><h1>'+c.headline+'</h1><p>'+c.intro+'</p></section><div class="entry-choices">'+["customer","helper"].map(role=>'<button type="button" class="entry-choice '+role+'" data-entry-role="'+role+'">'+uiIcon(role==="customer"?"taskList":"helpingHand")+'<span><strong>'+c[role]+'</strong><small>'+c[role+"Hint"]+'</small></span><span aria-hidden="true" class="entry-chevron">›</span></button>').join('')+'</div>'+entryExplanation()+'<p class="entry-tag">'+c.tag+'</p>'+legal;
- return '<button type="button" class="entry-back" data-entry-role="back">‹ '+c.back+'</button><article class="entry-login '+entryRole+'"><div class="entry-login-heading">'+uiIcon(entryRole==="customer"?"taskList":"helpingHand")+'<h1>'+c[entryRole+"Login"]+'</h1></div><p>'+c.invite+'</p>'+field(3,'<input id="email" type="email" required autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="name@example.invalid">')+field(4,'<input id="pwd" type="password" required autocomplete="current-password">')+'<label class="entry-remember"><input id="remember" type="checkbox" checked><span>'+t(5)+'</span></label><button type="button" data-action="7" class="entry-submit">'+t(7)+'</button></article>'+legal;
+ return '<button type="button" class="entry-back" data-entry-role="back">‹ '+c.back+'</button><article class="entry-login '+entryRole+'"><div class="entry-login-heading">'+uiIcon(entryRole==="customer"?"taskList":"helpingHand")+'<h1>'+c[entryRole+"Login"]+'</h1></div><p>'+c.invite+'</p>'+'<label>'+inviteWords[locale].entry+'<input id="email" type="text" required autocomplete="username" autocapitalize="none" spellcheck="false"></label>'+field(4,'<input id="pwd" type="password" required autocomplete="current-password">')+'<label class="entry-remember"><input id="remember" type="checkbox" checked><span>'+t(5)+'</span></label><button type="button" data-action="7" class="entry-submit">'+t(7)+'</button></article>'+legal;
 }
 function render() {
   resetNotificationState(me?.id??null);
@@ -1590,6 +1601,19 @@ el("lang").onchange = async (e) => {
 };
 el("app").onclick = async (e) => {
   const entry=e.target.closest("button[data-entry-role]");if(entry&&!me){entryRole=entry.dataset.entryRole==="back"?null:entry.dataset.entryRole;render();return;}
+  if(e.target.id==="registerInvite"&&!me&&registrationInvite&&entryRole){
+    const w=inviteWords[locale],button=e.target,login=el("inviteLogin").value.trim().toLowerCase(),password=el("invitePassword").value;
+    if(!/^[a-z0-9]{3,24}$/.test(login)||password.length<12||password.length>128||!el("acceptTerms").checked||!el("ackPrivacy").checked){noticeToast(w.bad,{error:true});return;}
+    if(password!==el("inviteRepeat").value){noticeToast(w.mismatch,{error:true});return;}
+    button.disabled=true;
+    try{
+      await api("pilot/register",{invite:registrationInvite,login,password,role:entryRole,termsVersion,privacyVersion,locale,acceptTerms:true,ackPrivacy:true});
+      registrationInvite=null;history.replaceState(null,"",location.pathname+location.search);
+      await refresh();noticeToast(w.signed);
+    }catch(err){noticeToast(err.code==="invalid_invitation"?w.invalid:err.code==="login_taken"?w.taken:w.error,{error:true});}
+    finally{button.disabled=false;}
+    return;
+  }
   const switcher=e.target.closest("button[data-switch-role]");
   if(switcher&&me){
     const role=switcher.dataset.switchRole;if(role===me.pilot_role)return;
@@ -1790,7 +1814,7 @@ el("app").onclick = async (e) => {
     }
     if ([6, 7, 10].includes(i))
       await api({ 6: "register", 7: "login", 10: "recover" }[i], {
-        email: val("email"),
+        email: i===7&&entryRole&&/^[a-z0-9]{3,24}$/i.test(val("email").trim())?"demo-"+val("email").trim().toLowerCase()+"@example.invalid":val("email").trim().toLowerCase(),
         password: val("pwd"),
         remember: el("remember").checked,
         ...(i===7&&entryRole?{role:entryRole,enableRole:true}:{}),
