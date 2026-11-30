@@ -1,6 +1,6 @@
 import {reviewReasons,reviewReason,reviewReasonText} from "./business-review-reasons.mjs";
 import {initTheme} from "./theme.mjs";
-import {messengerBubble,messengerSend} from "./order-chat-ui.mjs";
+import {messengerBubble,messengerSend,translationPreference} from "./order-chat-ui.mjs";
 const words = [
   ["Omistajan näkymä", "Панель владельца", "Owner dashboard"],
   ["Rekisteröityneet", "Зарегистрированы", "Registered"],
@@ -754,6 +754,14 @@ async function refreshAdminFeedback(force=false){
   }
  }finally{feedbackAdminBusy=false;}
 }
+function translationAdminPanel(){
+ const w={ru:{title:"Автоматический перевод",enable:"Разрешить перевод в закрытом пилоте",ready:"Бесплатный режим подтверждён",notReady:"Требуется подключение AI и подтверждение бесплатного тарифа Cloudflare",used:"Запросы сегодня (UTC)",hint:"Оригиналы сохраняются. Лимит включает неудачные запросы; комиссии пока не начисляются.",error:"Не удалось получить настройки перевода"},fi:{title:"Automaattinen käännös",enable:"Salli käännös suljetussa pilotissa",ready:"Maksuton tila vahvistettu",notReady:"AI-sidos ja maksuttoman Cloudflare-tilan vahvistus tarvitaan",used:"Pyynnöt tänään (UTC)",hint:"Alkuperäiset säilyvät. Myös epäonnistuneet pyynnöt lasketaan; ei palvelumaksuja.",error:"Käännösasetuksia ei voitu hakea"},en:{title:"Automatic translation",enable:"Allow translation in the closed pilot",ready:"Free mode confirmed",notReady:"AI binding and Cloudflare Free plan confirmation required",used:"Requests today (UTC)",hint:"Originals are retained. Failed requests count toward the cap; no fees yet.",error:"Could not load translation settings"}}[lang];
+ const root=document.createElement("section"),h=document.createElement("h2"),state=document.createElement("p"),count=document.createElement("p"),label=document.createElement("label"),input=document.createElement("input"),span=document.createElement("span"),hint=document.createElement("p");
+ h.textContent=w.title;input.type="checkbox";input.disabled=true;label.className="admin-check";span.textContent=w.enable;label.append(input,span);hint.textContent=w.hint;root.append(h,state,count,label,hint,translationPreference(lang,"owner",true));
+ const paint=data=>{state.textContent=data.ready?w.ready:w.notReady;count.textContent=w.used+": "+data.used+" / "+data.limit;input.checked=data.enabled;input.disabled=!data.ready;};
+ input.onchange=async()=>{input.disabled=true;try{paint(await api("admin/translation",{enabled:input.checked}));}catch{state.textContent=w.error;input.checked=!input.checked;input.disabled=false;}};
+ api("admin/translation").then(paint).catch(()=>state.textContent=w.error);return root;
+}
 function organizeAdmin(r,review){
  const panel=el("panel"),w=adminNavWords[lang],sections=Object.fromEntries(adminPages.map((key,i)=>{const page=document.createElement("div");page.dataset.adminScreen=key;page.hidden=true;const h=document.createElement("h1");h.textContent=key==="business"?businessReviewCopy[lang].title:w[i];page.append(h);return [key,page];}));
  const keep=(id,key)=>{const target=el(id);if(target){const section=target.closest("section");if(section)sections[key].append(section);}};
@@ -772,7 +780,7 @@ function organizeAdmin(r,review){
  const note=document.createElement("p");note.textContent=paymentStatus[lang];sections.finance.append(note);
  const settings=document.createElement("section"),push=document.createElement("button");push.type="button";push.id="adminPush";paintAdminPush(push);push.onclick=async()=>{push.disabled=true;try{if(!await syncAdminPush(true))supportNotice(supportWords[lang].error);}catch{supportNotice(supportWords[lang].error);}finally{push.disabled=false;}};
  const logout=document.createElement("button");logout.type="button";logout.textContent=supportWords[lang].logout;logout.onclick=async()=>{try{await api("admin/logout",{});location.replace("/admin");}catch{supportNotice(supportWords[lang].error);}};
- const refresh=document.createElement("button");refresh.type="button";refresh.textContent=w[20];refresh.onclick=()=>{if(hasAdminDraft()){supportNotice(adminReviewWords[lang].draft);return;}render().catch(()=>supportNotice(supportWords[lang].error));};const release=document.createElement("button");release.type="button";release.textContent=adminReviewWords[lang].update;release.onclick=()=>checkAdminRelease(release);const version=document.createElement("p");version.textContent=adminReviewWords[lang].version+": "+adminInstalledVersion();settings.append(push,refresh,release,version,logout);sections.settings.append(settings);
+ const refresh=document.createElement("button");refresh.type="button";refresh.textContent=w[20];refresh.onclick=()=>{if(hasAdminDraft()){supportNotice(adminReviewWords[lang].draft);return;}render().catch(()=>supportNotice(supportWords[lang].error));};const release=document.createElement("button");release.type="button";release.textContent=adminReviewWords[lang].update;release.onclick=()=>checkAdminRelease(release);const version=document.createElement("p");version.textContent=adminReviewWords[lang].version+": "+adminInstalledVersion();settings.append(push,refresh,release,version,logout);sections.settings.append(settings);if(isOwner())sections.settings.append(translationAdminPanel());
  const output=el("status");panel.replaceChildren(...adminPages.map(k=>sections[k]),output);drawAdminNavigation();goAdmin(adminPage,false);syncAdminPush().catch(()=>{});
 }
 window.addEventListener("hashchange",()=>goAdmin(location.hash.slice(1),false));

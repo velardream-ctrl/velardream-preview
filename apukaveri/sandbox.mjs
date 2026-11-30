@@ -1,7 +1,7 @@
 import {reviewReasonText} from "./business-review-reasons.mjs";
 import {mountCalendar,calendarTitle} from "./availability-calendar.mjs";
 import {specialtyAxes,validSpecialty,specialtyLabel,volunteerIcon} from "./service-categories.mjs";
-import { createOrderChat, disputeStage, paidDisputeDetails, messengerBubble, messengerSend } from "./order-chat-ui.mjs";
+import { createOrderChat, disputeStage, paidDisputeDetails, messengerBubble, messengerSend, translationText, translationPreference, configureTranslation } from "./order-chat-ui.mjs";
 import { initTheme } from "./theme.mjs";
 import { termsVersion, privacyVersion, registrationCopy } from "./registration-terms.mjs";
 import { showLanguageChoices, readLanguageChoices } from "./profile-languages.mjs";
@@ -905,7 +905,7 @@ function publicCv(data,prefix="helper_"){
  const w=cvCopy[locale],details=document.createElement("details");details.className="helper-cv public-cv";
  const summary=document.createElement("summary");summary.textContent=w.view;details.append(summary);
  let count=0;
- for(const k of cvFields){const value=data[prefix+k];if(!value)continue;count++;const heading=document.createElement("strong"),p=document.createElement("p");heading.textContent=w[k].replace(" *","");p.textContent=value;details.append(heading,p);}
+ for(const k of cvFields){const value=data[prefix+k];if(!value)continue;count++;const heading=document.createElement("strong"),p=document.createElement("p");heading.textContent=w[k].replace(" *","");translationText(p,value,locale);details.append(heading,p);}
  const note=document.createElement("small");note.textContent=count?w.self:w.empty;details.append(note);return details;
 }
 const roleMenuCopy={
@@ -969,7 +969,7 @@ function organizeScreens(){
   const n=navCopy[locale],w=screenCopy[locale];
   const pages=Object.fromEntries(screenKeys.map((key,i)=>[key,wrap(key,key==="create"?w.create:key==="calendar"?calendarTitle(locale):key==="support"?feedbackWords[locale].title:n[i])]));
   pages.home.innerHTML=homeMarkup();
-  if(me.pilot_role){pages.home.append(feedbackLink());pages.profile.append(feedbackLink());pages.support.append(makeFeedbackPage());}
+  if(me.pilot_role){pages.home.append(feedbackLink());pages.profile.append(feedbackLink(),translationPreference(locale,"user-"+me.id));pages.support.append(makeFeedbackPage());}
   if(offer)pages.home.append(offer);
   const orderArticle=document.createElement("article");orderArticle.id="orderListPanel";
   const tabs=document.createElement("div");tabs.id="orderTabs";tabs.setAttribute("role","tablist");orderArticle.append(tabs);
@@ -1047,6 +1047,7 @@ function entryMarkup(){
  return '<button type="button" class="entry-back" data-entry-role="back">‹ '+c.back+'</button><article class="entry-login '+entryRole+'"><div class="entry-login-heading">'+uiIcon(entryRole==="customer"?"taskList":"helpingHand")+'<h1>'+c[entryRole+"Login"]+'</h1></div><p>'+c.invite+'</p>'+'<label>'+inviteWords[locale].entry+'<input id="email" type="text" required autocomplete="username" autocapitalize="none" spellcheck="false"></label>'+field(4,'<input id="pwd" type="password" required autocomplete="current-password">')+'<label class="entry-remember"><input id="remember" type="checkbox" checked><span>'+t(5)+'</span></label><button type="button" data-action="7" class="entry-submit">'+t(7)+'</button></article>'+legal;
 }
 function render() {
+  if(!me)configureTranslation();
   resetNotificationState(me?.id??null);
   repeatTarget = null;
   document.documentElement.lang = locale;
@@ -1396,7 +1397,7 @@ async function orders(onlyIfChanged=false) {
     const state=document.createElement("span"); state.className="order-state"; state.textContent=openOffer&&!expired?displayCopy[locale].new:status;
     if(openOffer&&!expired)state.classList.add("new-state");
     head.append(title,state); li.append(head);
-    const task=document.createElement("div");task.className="task-description-card";const taskTitle=document.createElement("strong"),taskText=document.createElement("p");taskTitle.textContent=taskCopy[locale].label;taskText.textContent=row.task_description||taskCopy[locale].legacy;task.append(taskTitle,taskText);li.append(task);
+    const task=document.createElement("div");task.className="task-description-card";const taskTitle=document.createElement("strong"),taskText=document.createElement("p");taskTitle.textContent=taskCopy[locale].label;if(row.task_description)translationText(taskText,row.task_description,locale);else taskText.textContent=taskCopy[locale].legacy;task.append(taskTitle,taskText);li.append(task);
     if(disputed){const banner=document.createElement("div");banner.className="dispute-banner";const h=document.createElement("strong");h.textContent="⚖ "+words.dispute+(row.dispute_round?" · "+words.round+" "+row.dispute_round+"/3":"");const p=document.createElement("p");p.textContent=status;banner.append(h,p);if(row.dispute_offer_cents!=null){const sum=document.createElement("strong");sum.textContent=words.refund+": "+new Intl.NumberFormat(locale,{style:"currency",currency:"EUR"}).format(row.dispute_offer_cents/100);banner.append(sum);}const lock=document.createElement("p");lock.textContent=stage.hint;banner.append(lock);li.append(banner);}
     if(row.specialty){const p=document.createElement("p");p.className="order-hint";p.textContent=specialtyLabel(row.specialty,locale);li.append(p);}
     const meta=document.createElement("div"); meta.className="order-meta";
