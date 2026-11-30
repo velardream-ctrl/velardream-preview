@@ -149,6 +149,12 @@ try{
    assert.equal((await (await newcomer.request.get(base+"/api/me")).json()).pilot_role,"customer");
    assert.ok(!signup.url().includes("invite="));
    await signup.locator('[data-app-screen="home"] [data-screen-link="support"]').click();
+   for(const width of [320,390,768]){
+    await signup.setViewportSize({width,height:844});
+    const metrics=await signup.locator("#siteFeedbackMessage").evaluate(e=>({font:getComputedStyle(e).fontSize,parent:getComputedStyle(e.parentElement).fontSize,height:e.getBoundingClientRect().height,scroll:document.documentElement.scrollWidth,viewport:innerWidth}));
+    assert.equal(metrics.font,metrics.parent);assert.ok(metrics.height>=180&&metrics.scroll<=metrics.viewport+1,JSON.stringify(metrics));
+   }
+   await signup.setViewportSize({width:390,height:844});
    await signup.locator("#siteFeedbackMessage").fill("Please improve the mobile layout "+kind);
    const [feedback]=await Promise.all([signup.waitForResponse(r=>r.url().endsWith("/api/site-feedback")&&r.request().method()==="POST"),signup.locator("#siteFeedback").getByRole("button",{name:"Отправить",exact:true}).click()]);
    assert.equal(feedback.status(),201);
@@ -158,6 +164,8 @@ try{
    assert.equal(reply.status(),201);
    await signup.locator("#siteFeedback").getByRole("button",{name:"Обновить",exact:true}).click();
    await signup.locator("#siteFeedbackList").getByText("Поддержка: QA support reply "+kind,{exact:true}).waitFor();
+   const replyMetrics=await signup.locator("#siteFeedbackList textarea").first().evaluate(e=>({font:getComputedStyle(e).fontSize,parent:getComputedStyle(e.parentElement).fontSize,height:e.getBoundingClientRect().height}));
+   assert.equal(replyMetrics.font,replyMetrics.parent);assert.ok(replyMetrics.height>=120);
    await ownerContext.close();
    await newcomer.request.post(base+"/api/logout",{headers:{Origin:base},data:{}});await signup.goto(base+"/");
    await signup.locator('[data-entry-role="customer"]').click();await signup.locator("#email").fill(username);await signup.locator("#pwd").fill(pass);await signup.locator('[data-action="7"]').click();
