@@ -526,6 +526,40 @@ export default {
         const own="(e.actor=? OR EXISTS(SELECT 1 FROM same_person_accounts l WHERE l.account_id=? AND l.related_id=e.actor))";
         const args=admin?[]:[user.id,user.id];
         const accessible="e.kind='site_feedback_created'"+(admin?"":" AND "+own);
+        // Admin inbox: bounded summary pages and lazy, bounded conversation history.
+        if(admin&&!post&&url.searchParams.has("inbox")){
+          const box=url.searchParams.get("box")||"inbox",type=url.searchParams.get("type")||"all",state=url.searchParams.get("state")||"all";
+          const page=Number(url.searchParams.get("page")||0),ticket=Number(url.searchParams.get("ticket")||0),before=Number(url.searchParams.get("before")||Number.MAX_SAFE_INTEGER);
+          if(!["inbox","archive","trash"].includes(box)||!["all","bug","idea","question","other"].includes(type)||!["all","new","answered","closed"].includes(state)||![page,ticket,before].every(Number.isSafeInteger)||page<0||page>100000||ticket<0||before<1)return json({},400);
+          const base=`WITH activity AS (
+            SELECT CAST(json_extract(detail,'$.ticket') AS INTEGER) ticket,
+             MAX(CASE WHEN kind IN ('site_feedback_user','site_feedback_admin','site_feedback_closed') THEN seq END) last_message,
+             MAX(CASE WHEN kind='site_feedback_closed' THEN seq END) closed,
+             MAX(CASE WHEN kind='site_feedback_admin' THEN seq END) answered,
+             MAX(CASE WHEN kind='site_feedback_user' THEN seq END) last_user,
+             MAX(CASE WHEN kind IN ('site_feedback_archive','site_feedback_trash','site_feedback_restore') THEN seq END) moved
+            FROM events WHERE kind IN ('site_feedback_user','site_feedback_admin','site_feedback_closed','site_feedback_archive','site_feedback_trash','site_feedback_restore') AND json_valid(detail) GROUP BY ticket
+          ), tickets AS (
+            SELECT e.seq id,e.stamp,COALESCE(p.alias,'#'||e.actor) alias,json_extract(e.detail,'$.type') type,
+             substr(json_extract(e.detail,'$.text'),1,160) preview,
+             COALESCE(a.last_message,e.seq) latest,COALESCE(a.last_user,e.seq) last_user,
+             CASE WHEN a.closed IS NOT NULL THEN 'closed' WHEN COALESCE(a.answered,0)>COALESCE(a.last_user,e.seq) THEN 'answered' ELSE 'new' END status,
+             CASE WHEN a.moved>COALESCE(a.last_message,e.seq) AND m.kind='site_feedback_archive' THEN 'archive' WHEN a.moved>COALESCE(a.last_message,e.seq) AND m.kind='site_feedback_trash' THEN 'trash' ELSE 'inbox' END box
+            FROM events e LEFT JOIN activity a ON a.ticket=e.seq LEFT JOIN events m ON m.seq=a.moved LEFT JOIN profiles p ON p.user=e.actor
+            WHERE e.kind='site_feedback_created' AND json_valid(e.detail)
+          ) `;
+          if(ticket){
+            const t=await sql(base+"SELECT * FROM tickets WHERE id=?",ticket).first();if(!t)return json({},404);
+            const first=await sql("SELECT detail FROM events WHERE seq=?",ticket).first();
+            const rows=(await sql("SELECT seq id,stamp,kind,detail FROM events WHERE kind IN ('site_feedback_user','site_feedback_admin') AND json_valid(detail) AND json_extract(detail,'$.ticket')=? AND seq<? ORDER BY seq DESC LIMIT 51",ticket,before).all()).results;
+            return json({...t,text:JSON.parse(first.detail).text,messages:rows.slice(0,50).reverse().map(m=>({id:m.id,stamp:m.stamp,kind:m.kind,text:JSON.parse(m.detail).text||""})),more:rows.length>50});
+          }
+          const stats=await sql(base+"SELECT COALESCE(SUM(box='inbox' AND status='new'),0) pending, COALESCE(MAX(last_user),0) latest, COALESCE(SUM(box='inbox'),0) inbox,COALESCE(SUM(box='archive'),0) archive,COALESCE(SUM(box='trash'),0) trash FROM tickets").first();
+          const where=" WHERE box=? AND (?='all' OR type=?) AND (?='all' OR status=?)",params=[box,type,type,state,state];
+          const total=await sql(base+"SELECT COUNT(*) total FROM tickets"+where,...params).first();
+          const items=(await sql(base+"SELECT * FROM tickets"+where+" ORDER BY (status='new') DESC,latest DESC LIMIT 20 OFFSET ?",...params,page*20).all()).results;
+          return json({items,total:total.total,stats,page});
+        }
         if(!post){
           const tickets=(await sql("SELECT e.seq id,e.actor,e.stamp,e.detail,COALESCE(p.alias,'#'||e.actor) alias FROM events e LEFT JOIN profiles p ON p.user=e.actor WHERE "+accessible+" ORDER BY e.seq DESC LIMIT 100",...args).all()).results;
           const threads=await Promise.all(tickets.map(async t=>{
@@ -543,6 +577,12 @@ export default {
           const alert=supportAlert({env,sql,user,ticket:r.meta.last_row_id,origin:url.origin,settings:readJessica(policyRow?.policy)});
           if(env.queuePush){env.queuePush(notifyBusinessAdmins(sql,url.origin));env.queuePush(alert);}else await alert;
           return json({},201);
+        }
+        if(admin&&["archive","trash","restore"].includes(b.action)){
+          if(!Number.isSafeInteger(b.id)||b.id<1)return json({},400);
+          const t=await sql("SELECT seq FROM events WHERE seq=? AND kind='site_feedback_created'",b.id).first();if(!t)return json({},404);
+          const r=await sql("INSERT INTO events(actor,kind,detail) SELECT ?,?,? WHERE ?!='trash' OR EXISTS(SELECT 1 FROM events WHERE kind='site_feedback_closed' AND json_valid(detail) AND json_extract(detail,'$.ticket')=?)",user.id,"site_feedback_"+b.action,JSON.stringify({ticket:b.id}),b.action,b.id).run();
+          return json({},r.meta.changes?201:409);
         }
         if(!Number.isSafeInteger(b.id)||b.id<1||!(b.action==="reply"||admin&&b.action==="close"))return json({},400);
         const t=await sql("SELECT e.seq,e.actor FROM events e WHERE e.seq=? AND "+accessible,b.id,...args).first();

@@ -164,6 +164,28 @@ test("site feedback is private, independent of orders, and supports replies and 
  assert.equal((await call("admin/site-feedback",{action:"close",id},owner)).status,201);
  assert.equal((await call("site-feedback",{action:"reply",id,text:"More details"},one)).status,409);
  assert.equal((await (await call("site-feedback",undefined,one)).json())[0].status,"closed");
+ const inbox=async(query="")=>(await (await call("admin/site-feedback?inbox=1"+query,undefined,owner)).json());
+ let list=await inbox("&type=idea");assert.equal(list.total,1);assert.equal(list.items[0].status,"closed");assert.equal(list.items[0].messages,undefined);
+ assert.equal((await inbox("&type=bug")).total,0);
+ const thread=await inbox("&ticket="+id);assert.equal(thread.messages.length,2);
+ assert.equal((await call("admin/site-feedback",{action:"archive",id},owner)).status,201);
+ assert.equal((await inbox()).total,0);assert.equal((await inbox("&box=archive")).total,1);
+ assert.equal((await call("admin/site-feedback",{action:"trash",id},owner)).status,201);
+ assert.equal((await inbox("&box=archive")).total,0);assert.equal((await inbox("&box=trash")).total,1);
+ assert.equal((await call("admin/site-feedback",{action:"restore",id},owner)).status,201);
+ assert.equal((await inbox()).total,1);assert.equal((await (await call("site-feedback",undefined,one)).json())[0].status,"closed");
+ assert.equal((await call("site-feedback",{action:"trash",id},one)).status,400);
+ for(let i=0;i<42;i++)await db.prepare("INSERT INTO events(actor,kind,detail) VALUES(101,'site_feedback_created',?)").bind(JSON.stringify({type:"question",text:"Synthetic ticket "+i})).run();
+ list=await inbox("&type=question");assert.equal(list.total,42);assert.equal(list.items.length,20);
+ const second=await inbox("&type=question&page=1");assert.equal(second.items.length,20);assert.ok(second.items.every(t=>!list.items.some(x=>x.id===t.id)));
+ assert.equal((await inbox("&type=question&page=2")).items.length,2);
+ const openId=list.items[0].id;assert.equal((await call("admin/site-feedback",{action:"trash",id:openId},owner)).status,409);
+ assert.equal((await call("admin/site-feedback",{action:"archive",id:openId},owner)).status,201);
+ assert.equal((await inbox("&box=archive")).total,1);
+ assert.equal((await call("site-feedback",{action:"reply",id:openId,text:"A new reply"},one)).status,201);
+ assert.equal((await inbox("&box=archive")).total,0);
+ assert.equal((await inbox("&type=question")).total,42);
+
 });
 
 test("active invite links are recoverable only by owner and individual revocation preserves other links",async()=>{

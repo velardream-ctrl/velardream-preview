@@ -383,7 +383,7 @@ async function refreshSupport(force=false){
   button.onclick=async e=>{e.stopPropagation();button.disabled=true;try{await load();}catch{supportNotice(w.error);}finally{button.disabled=false;}};
   const actions=document.createElement("div");actions.className="row";actions.append(button);
   if(item.status!=="resolved"&&!item.dispute_id){const close=document.createElement("button");close.type="button";close.textContent=w.close;close.onclick=async e=>{e.stopPropagation();if(!confirm(w.confirm))return;close.disabled=true;try{await api("chat/support-resolve",{id:item.id,seq:item.seq});await refreshSupport(true);}catch{supportNotice(w.error);close.disabled=false;}};actions.append(close);}
-  row.append(title,status,detail,actions,messages);if(item.dispute_id)row.append(disputeControls(item));section.append(row);
+  const disclosure=document.createElement("details"),sum=document.createElement("summary"),body=document.createElement("div");disclosure.className="admin-fold inbox-ticket";sum.append(title,status,detail);body.className="inbox-thread";body.append(actions,messages);if(item.dispute_id)body.append(disputeControls(item));disclosure.append(sum,body);row.append(disclosure);section.append(row);disclosure.open=previouslyOpen.has(String(item.id));disclosure.addEventListener("toggle",()=>{if(!disclosure.open)row.dataset.supportOpen="false";});
   if(previouslyOpen.has(String(item.id))){try{await load();}catch{supportNotice(w.error);}}
  }
  }finally{supportBusy=false;if(supportRefreshQueued){supportRefreshQueued=false;queueMicrotask(()=>refreshSupport(true).catch(()=>{}));}}
@@ -569,7 +569,7 @@ function goAdmin(key,changeHash=true){
  if(changeHash&&location.hash!=="#"+key)history.pushState(null,"","#"+key);window.scrollTo(0,0);
 }
 function adminSupportCount(items){
- lastSupportCount=items.filter(x=>x.status!=="resolved").length;
+ lastSupportCount=items.filter(x=>x.status!=="resolved").length;paintFeedbackCount();
  for(const b of document.querySelectorAll(".admin-nav-badge:not(.business-badge),[data-open-disputes]")){b.textContent=String(lastSupportCount+feedbackAdminCount);if(b.classList.contains("admin-nav-badge"))b.hidden=!(lastSupportCount+feedbackAdminCount);}
 }
 function drawAdminNavigation(){
@@ -762,34 +762,75 @@ ru:{title:"Написать в поддержку",adminTitle:"Отзывы о �
 fi:{title:"Ota yhteyttä tukeen",adminTitle:"Sivustopalaute",hint:"Ilmoita virheestä, ehdota parannusta tai kysy. Älä anna henkilötietoja, pankki- tai terveystietoja.",type:"Aihe",bug:"Virhe",idea:"Kehitysehdotus",question:"Kysymys",other:"Muu",message:"Viestisi",send:"Lähetä",history:"Omat tukipyynnöt",empty:"Ei tukipyyntöjä",new:"Odottaa vastausta",answered:"Vastattu",closed:"Suljettu",reply:"Vastaa",close:"Sulje pyyntö",confirm:"Suljetaanko tukipyyntö?",admin:"Tuki",you:"Sinä",sent:"Viesti lähetetty",error:"Toiminto epäonnistui. Yritä uudelleen.",refresh:"Päivitä",notice:"Uusi vastaus tuelta"},
 en:{title:"Contact support",adminTitle:"Website feedback",hint:"Report a bug, suggest an improvement or ask a question. Do not include personal, banking or medical information.",type:"Request type",bug:"Bug",idea:"Suggestion",question:"Question",other:"Other",message:"Your message",send:"Send",history:"My requests",empty:"No requests yet",new:"Awaiting response",answered:"Answered",closed:"Closed",reply:"Reply",close:"Close request",confirm:"Close this request?",admin:"Support",you:"You",sent:"Message sent",error:"Action failed. Try again.",refresh:"Refresh",notice:"New support reply"}
 };
-let feedbackAdminSnapshot="",feedbackAdminBusy=false,feedbackAdminSeen=null,feedbackAdminCount=0;
+const inboxWords={
+ ru:{inbox:"Входящие",archive:"Архив",trash:"Корзина",all:"Все",state:"Статус",previous:"Назад",next:"Далее",restore:"Вернуть во входящие",move:"В архив",remove:"Удалить в корзину",confirmTrash:"Переместить закрытое обращение в корзину? История пользователя сохранится.",confirmArchive:"Перенести обращение в архив? Новый ответ вернёт его во входящие.",older:"Предыдущие сообщения",loading:"Загрузка…",support:"Обращения в поддержку",disputes:"Споры по заказам"},
+ fi:{inbox:"Saapuneet",archive:"Arkisto",trash:"Roskakori",all:"Kaikki",state:"Tila",previous:"Edellinen",next:"Seuraava",restore:"Palauta saapuneisiin",move:"Arkistoi",remove:"Siirrä roskakoriin",confirmTrash:"Siirretäänkö suljettu pyyntö roskakoriin? Käyttäjän historia säilyy.",confirmArchive:"Arkistoidaanko pyyntö? Uusi vastaus palauttaa sen saapuneisiin.",older:"Aiemmat viestit",loading:"Ladataan…",support:"Tukipyynnöt",disputes:"Tilausriidat"},
+ en:{inbox:"Inbox",archive:"Archive",trash:"Trash",all:"All",state:"Status",previous:"Previous",next:"Next",restore:"Restore to inbox",move:"Archive",remove:"Move to trash",confirmTrash:"Move this closed request to trash? The user's history will remain.",confirmArchive:"Archive this request? A new reply returns it to the inbox.",older:"Earlier messages",loading:"Loading…",support:"Support requests",disputes:"Order disputes"}
+};
+let feedbackAdminSnapshot="",feedbackAdminBusy=false,feedbackAdminSeen=null,feedbackAdminCount=0,feedbackBox="inbox",feedbackType="all",feedbackState="all",feedbackPage=0,feedbackQueued=false,feedbackOpen=null,adminDisputeTab="support";
 function feedbackAdminPanel(){const p=document.createElement("section");p.id="feedbackAdmin";queueMicrotask(()=>refreshAdminFeedback(true).catch(()=>{}));return p;}
-function paintFeedbackCount(){for(const b of document.querySelectorAll(".admin-nav-badge:not(.business-badge),[data-open-disputes]")){const count=lastSupportCount+feedbackAdminCount;b.textContent=String(count);if(b.classList.contains("admin-nav-badge"))b.hidden=!count;}}
+function paintFeedbackCount(){for(const b of document.querySelectorAll(".admin-nav-badge:not(.business-badge),[data-open-disputes]")){const count=lastSupportCount+feedbackAdminCount;b.textContent=String(count);if(b.classList.contains("admin-nav-badge"))b.hidden=!count;}const a=el("supportTab"),d=el("disputesTab");if(a)a.textContent=inboxWords[lang].support+" · "+feedbackAdminCount;if(d)d.textContent=inboxWords[lang].disputes+" · "+lastSupportCount;}
+function drawDisputeTabs(page){
+ const tabs=document.createElement("div");tabs.className="inbox-tabs";
+ for(const key of ["support","disputes"]){const b=document.createElement("button");b.type="button";b.id=key+"Tab";b.onclick=()=>{adminDisputeTab=key;paint();};tabs.append(b);}
+ function paint(){for(const key of ["support","disputes"]){el(key+"Tab")?.setAttribute("aria-pressed",String(adminDisputeTab===key));}const a=el("feedbackAdmin"),d=el("supportCenter");if(a)a.hidden=adminDisputeTab!=="support";if(d)d.hidden=adminDisputeTab!=="disputes";paintFeedbackCount();}
+ page.prepend(tabs);queueMicrotask(paint);
+}
 async function refreshAdminFeedback(force=false){
- const root=el("feedbackAdmin");if(!root||!isOwner()||feedbackAdminBusy)return;feedbackAdminBusy=true;
+ const root=el("feedbackAdmin");if(!root||!isOwner())return;if(feedbackAdminBusy){if(force)feedbackQueued=true;return;}feedbackAdminBusy=true;
  try{
-  const items=await api("admin/site-feedback");if(root!==el("feedbackAdmin"))return;
-  const w=feedbackWords[lang],snapshot=JSON.stringify([lang,items]);feedbackAdminCount=items.filter(t=>t.status==="new").length;paintFeedbackCount();
-  const latest=Math.max(0,...items.flatMap(t=>[t.id,...t.messages.filter(m=>m.kind==="site_feedback_user").map(m=>m.id)]));
-  if(feedbackAdminSeen!==null&&latest>feedbackAdminSeen)supportNotice(w.adminTitle);feedbackAdminSeen=latest;
-  if(!force&&(snapshot===feedbackAdminSnapshot&&root.childElementCount||[...root.querySelectorAll("textarea")].some(x=>x.value.trim())))return;
+  const query=new URLSearchParams({inbox:"1",box:feedbackBox,type:feedbackType,state:feedbackState,page:String(feedbackPage)});
+  const data=await api("admin/site-feedback?"+query);if(root!==el("feedbackAdmin")){feedbackQueued=true;return;}
+  if(data.page!==feedbackPage||query.get("box")!==feedbackBox||query.get("type")!==feedbackType||query.get("state")!==feedbackState){feedbackQueued=true;return;}
+  const {items,total,stats}=data,w=feedbackWords[lang],v=inboxWords[lang],snapshot=JSON.stringify([lang,data,feedbackBox,feedbackType,feedbackState]);feedbackAdminCount=stats.pending;paintFeedbackCount();
+  if(feedbackAdminSeen!==null&&stats.latest>feedbackAdminSeen)supportNotice(w.adminTitle);feedbackAdminSeen=stats.latest;
+  if(!force&&(snapshot===feedbackAdminSnapshot&&root.childElementCount||root.querySelector("details[open]")||[...root.querySelectorAll("textarea")].some(x=>x.value.trim())))return;
+  if(!items.length&&feedbackPage>0){feedbackPage--;feedbackQueued=true;return;}
   feedbackAdminSnapshot=snapshot;
   const n=(tag,text)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;return e;};
-  const refresh=n("button",w.refresh);refresh.type="button";refresh.onclick=()=>refreshAdminFeedback(true).catch(()=>supportNotice(w.error));
-  root.replaceChildren(n("h2",w.adminTitle+" · "+feedbackAdminCount),refresh);
+  const button=(label,action)=>{const b=n("button",label);b.type="button";b.onclick=action;return b;};
+  const draft=()=>[...root.querySelectorAll("textarea")].some(x=>x.value.trim());
+  const change=fn=>{if(draft()){supportNotice(adminReviewWords[lang].draft);return;}fn();feedbackOpen=null;refreshAdminFeedback(true).catch(()=>supportNotice(w.error));};
+  const tabs=n("div");tabs.className="inbox-tabs";for(const box of ["inbox","archive","trash"]){const b=button(v[box]+" · "+stats[box],()=>change(()=>{feedbackBox=box;feedbackPage=0;}));b.dataset.inboxBox=box;b.setAttribute("aria-pressed",String(box===feedbackBox));tabs.append(b);}
+  const filters=n("div");filters.className="inbox-filters";
+  for(const [key,values,current,label] of [["type",["all","bug","idea","question","other"],feedbackType,w.type],["state",["all","new","answered","closed"],feedbackState,v.state]]){
+   const select=n("select"),l=n("label",label);select.dataset.inboxFilter=key;for(const value of values)select.add(new Option(value==="all"?v.all:w[value],value));select.value=current;
+   select.onchange=()=>{const chosen=select.value;if(draft()){select.value=current;supportNotice(adminReviewWords[lang].draft);return;}change(()=>{if(key==="type")feedbackType=chosen;else feedbackState=chosen;feedbackPage=0;});};l.append(select);filters.append(l);
+  }
+  const refresh=button(w.refresh,()=>{if(draft())return supportNotice(adminReviewWords[lang].draft);refreshAdminFeedback(true).catch(()=>supportNotice(w.error));});
+  root.replaceChildren(n("h2",v.support),tabs,filters,refresh);
   if(!items.length)root.append(n("p",w.empty));
   for(const t of items){
-   const card=n("article");card.className="support-card";card.style.overflowWrap="anywhere";
-   const history=n("div");history.className="messenger-history";history.append(messengerBubble({text:t.text,stamp:t.stamp*1000,locale:lang,sender:t.alias}));card.append(n("strong","#"+t.id+" · "+t.alias+" · "+w[t.type]+" · "+w[t.status]),history);
-   for(const m of t.messages)if(m.kind!=="site_feedback_closed")history.append(messengerBubble({text:m.text,own:m.kind==="site_feedback_admin",stamp:m.stamp*1000,locale:lang,sender:m.kind==="site_feedback_admin"?undefined:t.alias}));
-   if(t.status!=="closed"){
-    const reply=n("textarea"),send=n("button",w.reply),close=n("button",w.close);reply.rows=3;reply.maxLength=2000;reply.placeholder=w.message;reply.style.width="100%";send.type=close.type="button";send.disabled=true;reply.oninput=()=>send.disabled=reply.value.trim().length<3;
-    send.onclick=async()=>{send.disabled=close.disabled=true;try{await api("admin/site-feedback",{action:"reply",id:t.id,text:reply.value.trim()});reply.value="";await refreshAdminFeedback(true);supportNotice(w.sent);}catch{supportNotice(w.error);}finally{send.disabled=reply.value.trim().length<3;close.disabled=false;}};
-    close.onclick=async()=>{if(!confirm(w.confirm))return;close.disabled=true;try{await api("admin/site-feedback",{action:"close",id:t.id});await refreshAdminFeedback(true);}catch{supportNotice(w.error);close.disabled=false;}};
-    const composer=n("div");composer.className="messenger-compose";composer.append(reply,messengerSend(send,w.reply));card.append(composer,close);const counter=characterCounter(reply,"support",lang);if(counter)composer.after(counter);
-   }root.append(card);
+   const card=n("details");card.className="admin-fold inbox-ticket";card.dataset.feedbackTicket=String(t.id);
+   const summary=n("summary"),title=n("strong","#"+t.id+" · "+t.alias+" · "+w[t.type]),meta=n("span",w[t.status]+" · "+new Date(t.stamp*1000).toLocaleDateString(lang,{timeZone:"Europe/Helsinki"})),preview=n("span",t.preview);meta.className="inbox-meta";preview.className="inbox-preview";summary.append(title,meta,preview);
+   const body=n("div");body.className="inbox-thread";card.append(summary,body);root.append(card);
+   let loaded=false,loading=false;
+   const move=async(action,confirmText)=>{if(draft())return supportNotice(adminReviewWords[lang].draft);if(confirmText&&!confirm(confirmText))return;try{await api("admin/site-feedback",{action,id:t.id});feedbackOpen=null;await refreshAdminFeedback(true);}catch{supportNotice(w.error);}};
+   async function load(){
+    if(loaded||loading)return;loading=true;body.textContent=v.loading;
+    try{
+     const detail=await api("admin/site-feedback?inbox=1&ticket="+t.id);const history=n("div");history.className="messenger-history";
+     const bubble=m=>messengerBubble({text:m.text,own:m.kind==="site_feedback_admin",stamp:m.stamp*1000,locale:lang,sender:m.kind==="site_feedback_admin"?undefined:t.alias});
+     const first=bubble({text:detail.text,stamp:detail.stamp});history.append(first);
+     const messages=n("div");messages.className="inbox-messages";for(const m of detail.messages)messages.append(bubble(m));
+     if(detail.more){const older=button(v.older,async()=>{older.disabled=true;try{const d=await api("admin/site-feedback?inbox=1&ticket="+t.id+"&before="+older.dataset.before);const fragment=document.createDocumentFragment();for(const m of d.messages)fragment.append(bubble(m));messages.prepend(fragment);if(d.more)older.dataset.before=String(d.messages[0].id);else older.remove();}catch{supportNotice(w.error);}finally{older.disabled=false;}});older.dataset.before=String(detail.messages[0].id);history.append(older);}
+     history.append(messages);body.replaceChildren(history);
+     if(detail.box!=="trash"&&detail.status!=="closed"){
+      const reply=n("textarea"),send=button(w.reply,async()=>{send.disabled=close.disabled=true;try{await api("admin/site-feedback",{action:"reply",id:t.id,text:reply.value.trim()});reply.value="";await refreshAdminFeedback(true);supportNotice(w.sent);}catch{supportNotice(w.error);}finally{send.disabled=reply.value.trim().length<3;close.disabled=false;}}),close=button(w.close,async()=>{if(!confirm(w.confirm))return;close.disabled=true;try{await api("admin/site-feedback",{action:"close",id:t.id});await refreshAdminFeedback(true);}catch{supportNotice(w.error);close.disabled=false;}});
+      reply.rows=3;reply.maxLength=2000;reply.placeholder=w.message;reply.style.width="100%";send.disabled=true;reply.oninput=()=>send.disabled=reply.value.trim().length<3;const composer=n("div");composer.className="messenger-compose";composer.append(reply,messengerSend(send,w.reply));body.append(composer,close);const counter=characterCounter(reply,"support",lang);if(counter)composer.after(counter);
+     }
+     const actions=n("div");actions.className="row inbox-actions";
+     if(detail.box==="inbox")actions.append(button(v.move,()=>move("archive",v.confirmArchive)));
+     else actions.append(button(v.restore,()=>move("restore")));
+     if(detail.status==="closed"&&detail.box!=="trash")actions.append(button(v.remove,()=>move("trash",v.confirmTrash)));
+     body.append(actions);loaded=true;
+    }catch{body.replaceChildren(n("p",w.error),button(w.refresh,()=>load()));}finally{loading=false;}
+   }
+   card.addEventListener("toggle",()=>{if(card.open){feedbackOpen=t.id;load();}else if(feedbackOpen===t.id)feedbackOpen=null;});
+   if(feedbackOpen===t.id)card.open=true;
   }
- }finally{feedbackAdminBusy=false;}
+  const nav=n("div");nav.className="row inbox-pagination";const prev=button(v.previous,()=>change(()=>feedbackPage--)),next=button(v.next,()=>change(()=>feedbackPage++));prev.disabled=feedbackPage===0;next.disabled=(feedbackPage+1)*20>=total;nav.append(prev,n("span",(total?feedbackPage*20+1:0)+"–"+Math.min((feedbackPage+1)*20,total)+" / "+total),next);root.append(nav);
+ }finally{feedbackAdminBusy=false;if(feedbackQueued){feedbackQueued=false;queueMicrotask(()=>refreshAdminFeedback(true).catch(()=>{}));}}
 }
 function translationAdminPanel(){
  const w={
@@ -840,7 +881,7 @@ function organizeAdmin(r,review){
  keep("filter","orders");
  const status=x=>x.disputed?w[3]:x.dispute_status==="resolved"?w[18]:x.cancelled?w[17]:x.completed?w[16]:x.provider?w[15]:x.start<=Date.now()?w[13]:w[14];
  sections.orders.append(adminTable(r.orders.filter(x=>!x.deleted_at).map(x=>["#"+x.id,cats.find(c=>c.id===x.category)?.[lang],x.city,new Date(x.start).toLocaleString(lang,{timeZone:"Europe/Helsinki"}),status(x)]),[t(32),t(20),t(19),t(38),w[2]]));
- sections.disputes.append(feedbackAdminPanel());keep("supportCenter","disputes");if(review.children.length>1)sections.finance.append(review);
+ sections.disputes.append(feedbackAdminPanel());keep("supportCenter","disputes");drawDisputeTabs(sections.disputes);if(review.children.length>1)sections.finance.append(review);
  for(const id of ["rate","customer-fee-result","who","order","ledger","invoices"])keep(id,"finance");
  keep("cat","services");sections.services.append(helperAccessPanel());sections.business.append(businessReviewPanel());keep("helpers","analytics");keep("events","logs");
  const all=panel.querySelector(".cards");if(all)sections.analytics.append(all);
