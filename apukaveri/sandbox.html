@@ -726,7 +726,7 @@ html[data-theme=dark] .directory-service-icons button[aria-expanded=true]{backgr
 /* Compact directory rows and expanded content directly beneath each person. */
 #helperDirectory .directory-card,#directoryProfile .directory-card{padding:0;min-width:0;max-width:100%;overflow:hidden}
 .directory-person{display:grid;grid-template-columns:58px minmax(0,1fr) 18px;gap:12px;align-items:center;width:100%;min-width:0;max-width:100%;padding:12px;border:0;border-radius:12px;text-align:left;background:transparent;color:inherit;white-space:normal}
-button.directory-person:hover{background:#edf5ee}
+.directory-person:has(.directory-person-open:hover){background:#edf5ee}
 .directory-person:focus-visible{outline:2px solid #278b56;outline-offset:-3px}
 .directory-avatar{width:58px;height:58px;display:grid;place-items:center;border-radius:50%;background:#e5efe7;color:#205942;overflow:hidden;border:1px solid #83bc9a}
 .directory-avatar canvas{display:block;width:100%;height:100%;object-fit:cover}
@@ -753,7 +753,7 @@ html[data-theme=dark] .directory-avatar{background:#294638;color:#a1d8b3}
 html[data-theme=dark] .directory-city{color:#b4c9ba}
 html[data-theme=dark] .directory-person-details{border-color:#3d4841}
 html[data-theme=dark] .directory-availability,html[data-theme=dark] .directory-chevron{color:#8ce2a6}
-html[data-theme=dark] button.directory-person:hover{background:#293a30}
+html[data-theme=dark] .directory-person:has(.directory-person-open:hover){background:#293a30}
 html[data-theme=dark] .directory-star{color:#64736a}
 html[data-theme=dark] .directory-star>span{color:#eac15d}
 @media(max-width:360px){.directory-person{grid-template-columns:48px minmax(0,1fr) 14px;gap:8px;padding:10px}.directory-avatar{width:48px;height:48px}.directory-person-details{padding:10px}}
@@ -767,7 +767,7 @@ html[data-theme=dark] .directory-star>span{color:#eac15d}
 #chatCenter button.chat-filter{width:auto;min-height:36px;padding:6px 10px;border-radius:999px;font-size:.75rem;background:transparent;color:inherit;border:1px solid #aebfb2}
 #chatCenter button.chat-filter[aria-pressed=true]{background:#205942;border-color:#205942;color:white}
 .chat-list-rows{display:grid;gap:8px}
-#chatCenter button.chat-list-item{display:grid;grid-template-columns:48px minmax(0,1fr) auto;grid-template-areas:'identity identity time' 'avatar body body' 'avatar meta meta';gap:5px 10px;align-items:center;width:100%;min-width:0;max-width:100%;box-sizing:border-box;border:1px solid #cbd9cf;border-radius:14px;padding:12px;background:#fff;color:inherit;text-align:left;white-space:normal}
+#chatCenter .chat-list-item{display:grid;grid-template-columns:48px minmax(0,1fr) auto;grid-template-areas:'identity identity time' 'avatar body body' 'avatar meta meta';gap:5px 10px;align-items:center;width:100%;min-width:0;max-width:100%;box-sizing:border-box;border:1px solid #cbd9cf;border-radius:14px;padding:12px;background:#fff;color:inherit;text-align:left;white-space:normal}
 #chatCenter button.chat-unread-item{border-color:#399963}
 .chat-list-avatar{grid-area:avatar;display:grid;place-items:center;width:48px;height:48px;overflow:hidden;border-radius:50%;background:#dfede2;color:#205942;font-weight:700;font-size:1.35rem}
 .chat-list-avatar canvas{display:block;width:100%;height:100%}
@@ -792,7 +792,7 @@ html[data-theme=dark] .directory-star>span{color:#eac15d}
 .chat-list-total{font-size:.7rem;opacity:.78}
 .chat-list-total::before{content:"▤ ";font-size:.8rem}
 .chat-list-counts .chat-badge{margin:0;min-width:21px;padding:3px 5px}
-html[data-theme=dark] #chatCenter button.chat-list-item{background:#1d2821;border-color:#3c4a40}
+html[data-theme=dark] #chatCenter .chat-list-item{background:#1d2821;border-color:#3c4a40}
 html[data-theme=dark] #chatCenter button.chat-unread-item{border-color:#83d9a3}
 html[data-theme=dark] .chat-list-avatar{background:#294638;color:#a1d8b3}
 html[data-theme=dark] .chat-list-rating{color:#eac15d}
@@ -804,7 +804,7 @@ html[data-theme=dark] .chat-list-state.state-dispute{background:#503137;color:#f
 html[data-theme=dark] .chat-list-state.state-complete,html[data-theme=dark] .chat-list-state.state-cancelled{background:#36413a;color:#c3d0c7}
 html[data-theme=dark] #chatCenter button.chat-filter{border-color:#4b6052}
 html[data-theme=dark] #chatCenter button.chat-filter[aria-pressed=true]{background:#8ce2a6;color:#153a25;border-color:#8ce2a6}
-@media(max-width:360px){#chatCenter button.chat-list-item{grid-template-columns:40px minmax(0,1fr) auto;gap:4px 7px;padding:8px}.chat-list-avatar{width:40px;height:40px}}
+@media(max-width:360px){#chatCenter .chat-list-item{grid-template-columns:40px minmax(0,1fr) auto;gap:4px 7px;padding:8px}.chat-list-avatar{width:40px;height:40px}}
 /* Touch-friendly rating controls. */
 .order-rating-box{display:grid;gap:9px;padding:12px;border:1px solid #91b29a;border-radius:12px;min-width:0}
 .order-star-picker{display:flex;gap:3px;touch-action:pan-y;justify-content:center;max-width:100%}
@@ -823,5 +823,25 @@ html[data-theme=dark] #helperSettings .helper-steps{background:#1c211e;border-co
 #helperSettings>h2{scroll-margin-top:12px}
 #walletPanel.wallet-static-for-helper-profile{position:static}
 #helperSettings .helper-dashboard .helper-cv,#helperSettings .helper-dashboard .service-fieldset{min-width:0;max-width:100%;margin-bottom:0}
+
+/* Avatar preview is a separate action from opening a conversation or profile. */
+.chat-list-item,.directory-person{position:relative}
+#chatCenter .chat-list-open,.directory-person-open{position:absolute;inset:0;width:100%;height:100%;min-height:0;padding:0;border:0;border-radius:inherit;background:transparent;z-index:1}
+#chatCenter .chat-list-open:focus-visible,.directory-person-open:focus-visible{outline:2px solid #65b98a;outline-offset:-3px}
+.avatar-preview-trigger{position:relative;z-index:2;cursor:zoom-in;padding:0;min-height:0;overflow:hidden;border-radius:50%}
+#chatCenter button.chat-list-avatar,.directory-person button.directory-avatar{padding:0;min-height:0;border-radius:50%}
+.avatar-preview-trigger:focus-visible{outline:2px solid #65b98a;outline-offset:3px}
+.own-avatar-preview,.chat-thread-avatar{display:inline-flex;align-items:center;justify-content:center;flex:none;width:58px;height:58px;padding:0;border:1px solid #83bc9a;border-radius:50%;background:#294638;vertical-align:middle}
+.own-avatar-preview:disabled{cursor:default;opacity:1}
+.own-avatar-preview canvas,.chat-thread-avatar canvas{display:block;width:100%;height:100%;border-radius:50%}
+.chat-thread-avatar{width:44px;height:44px;margin-inline-end:9px}
+.avatar-viewer{box-sizing:border-box;position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:24px;border:0;background:rgba(0,0,0,.78);color:#fff;overflow:auto;z-index:10000}
+.avatar-viewer:not([open]){display:none}
+.avatar-viewer[open]{display:grid;place-items:center}
+.avatar-viewer::backdrop{background:rgba(0,0,0,.5)}
+.avatar-viewer-panel{position:relative;width:min(100%,440px);padding:16px;border-radius:18px;background:#1d2821;border:1px solid #516b59;box-shadow:0 12px 48px #0006}
+.avatar-viewer-panel h2{color:#fff;margin:0 46px 12px 0;font-size:1.05rem;overflow-wrap:anywhere}
+.avatar-viewer-panel canvas{display:block;width:100%;max-height:65vh;aspect-ratio:1;object-fit:contain;background:#121614;border-radius:12px}
+.avatar-viewer-close{position:absolute;top:8px;right:8px;width:40px;height:40px;padding:0;font-size:1.6rem;line-height:1;border:1px solid #62766a;background:#293c31;color:#fff;border-radius:50%}
 </style>
 <header><div class="brand-menu-wrap"><button type="button" id="brandMenuButton" class="brand-link" aria-expanded="false" aria-controls="brandMenu" disabled><img src="logo.svg" alt="" width="54" height="54"><span class="brand-title-stack"><span>Apukaveri</span><span class="role-line"><span id="currentRole" class="current-role" hidden></span><span id="offlineIndicator" class="offline-indicator" role="status" hidden></span></span></span><svg class="brand-chevron" aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m4 6 4 4 4-4"/></svg></button><nav id="brandMenu" class="brand-menu" hidden></nav></div><div class="header-settings"><div class="compact-setting"><button type="button" id="themeButton" class="header-icon-button" aria-controls="themeMenu" aria-expanded="false" aria-label="Ulkoasu"><svg class="theme-icon theme-auto" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v2M3 12h2M5.6 5.6 7 7M5.6 18.4 7 17M12 19v2M12 7a5 5 0 0 0 0 10"/><path d="M15 3a9 9 0 1 0 6 14A8 8 0 0 1 15 3Z"/></svg><svg class="theme-icon theme-light" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M19 5l-1.5 1.5m-11 11L5 19"/></svg><svg class="theme-icon theme-dark" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 14.2A9 9 0 0 1 9.8 3.2a9 9 0 1 0 11 11Z"/></svg></button><div id="themeMenu" class="compact-menu" hidden></div></div><div class="compact-setting"><button type="button" id="languageButton" class="header-icon-button language-code" aria-controls="languageMenu" aria-expanded="false" aria-label="Kieli">FI</button><div id="languageMenu" class="compact-menu" hidden></div></div><select id="themeMode" hidden aria-hidden="true" tabindex="-1"><option value="auto">Automaattinen</option><option value="light">Vaalea</option><option value="dark">Tumma</option></select><select id="lang" hidden aria-hidden="true" tabindex="-1"><option value="fi">Suomi</option><option value="en">English</option><option value="ru">Русский</option></select></div></header><main id="app"></main><output id="status" hidden></output><div id="toastArea"></div><script type="module" src="sandbox.mjs"></script></html>
