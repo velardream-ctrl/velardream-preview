@@ -127,7 +127,7 @@ export default {
       )
         return json({}, 403);
       const raw = post ? await req.text() : "";
-      if (raw.length > (path==="/api/avatar"?290000:16384)) return json({}, 413);
+      if (raw.length > (path==="/api/avatar"?290000:["/api/chat/send","/api/chat/pre/send"].includes(path)?250000:16384)) return json({}, 413);
       let b;
       try {
         b = raw ? JSON.parse(raw) : {};
