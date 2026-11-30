@@ -45,6 +45,32 @@ const messageActionsCopy={
  fi:{edit:"Muokkaa",remove:"Poista",save:"Tallenna",cancel:"Peruuta",edited:"Muokattu",deleted:"Viesti poistettu",confirm:"Poistetaanko viesti molemmilta? Alkuperäinen teksti säilyy riidan selvittämistä varten.",customer:"Tilaaja",helper:"Auttaja",you:"Sinä",to:"Vastaanottaja",task:"Tehtävän kuvaus",legacy:"Vanhaan pyyntöön ei lisätty kuvausta.",self:"Et voi keskustella itsesi kanssa."},
  en:{edit:"Edit",remove:"Delete",save:"Save",cancel:"Cancel",edited:"Edited",deleted:"Message deleted",confirm:"Delete this message for both participants? The original is retained for dispute review.",customer:"Customer",helper:"Helper",you:"You",to:"Recipient",task:"Task description",legacy:"No description was provided for this older request.",self:"You cannot start a conversation with yourself."}
 };
+export function messengerSend(button,label){
+ button.classList.add("messenger-send");button.setAttribute("aria-label",label);button.title=label;
+ button.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4 20-7ZM22 2 11 13"/></svg>';
+ return button;
+}
+export function messengerTime(stamp,locale){return new Intl.DateTimeFormat(locale,{timeZone:"Europe/Helsinki",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(stamp);}
+export function messengerBubble({text,own=false,stamp,locale,sender}){
+ const b=document.createElement("div");b.className="messenger-bubble"+(own?" own":"");
+ if(sender){const label=document.createElement("strong");label.className="messenger-sender";label.textContent=sender;b.append(label);}
+ const p=document.createElement("p");p.textContent=text;b.append(p);
+ if(Number.isFinite(stamp)){const time=document.createElement("small");time.textContent=messengerTime(stamp,locale);time.title=new Date(stamp).toLocaleString(locale,{timeZone:"Europe/Helsinki"});b.append(time);}
+ return b;
+}
+function messageMenu(bubble,actions,label){
+ const menu=document.createElement("details");menu.className="message-menu";
+ const trigger=document.createElement("summary");trigger.setAttribute("aria-label",label);trigger.title=label;trigger.textContent="⋯";
+ const panel=document.createElement("div");panel.className="message-menu-items";panel.append(...actions);menu.append(trigger,panel);
+ menu.addEventListener("toggle",()=>{if(menu.open)for(const other of bubble.parentElement?.querySelectorAll(".message-menu[open]")||[])if(other!==menu)other.open=false;});
+ let timer=null,start=null;const clear=()=>{if(timer!==null)clearTimeout(timer);timer=null;start=null;};
+ bubble.addEventListener("contextmenu",e=>{if(e.target.closest("button,summary,textarea"))return;e.preventDefault();menu.open=true;});
+ bubble.addEventListener("pointerdown",e=>{if(e.pointerType==="mouse"||e.target.closest("button,summary,textarea"))return;clear();start=[e.clientX,e.clientY];timer=setTimeout(()=>{menu.open=true;clear();},500);});
+ bubble.addEventListener("pointermove",e=>{if(start&&Math.hypot(e.clientX-start[0],e.clientY-start[1])>10)clear();});
+ for(const event of ["pointerup","pointercancel","pointerleave"])bubble.addEventListener(event,clear);
+ menu.addEventListener("keydown",e=>{if(e.key==="Escape"){menu.open=false;trigger.focus();}});
+ bubble.append(menu);
+}
 export function createOrderChat({api,getLocale,getUser,getCategories,resolveHelsinki,helsinkiDate,onChanged,onUnread,onList,onNotice}){
   let active=null, host=null, thread=null, list=[], snapshot="", busy=false, generation=0, older=[], lastVisible=0, visible=false;
   const lang=()=>getLocale(), t=key=>(copy[lang()]||copy.fi)[key],d=key=>(negotiationCopy[lang()]||negotiationCopy.fi)[key]??(disputeCopy[lang()]||disputeCopy.fi)[key];
@@ -182,11 +208,15 @@ export function createOrderChat({api,getLocale,getUser,getCategories,resolveHels
     const keepCounter=formRoot.querySelector(".negotiation-form")&&thread.dispute?.status==="open"&&!thread.dispute.escalated&&lastOffer?.status==="rejected"&&lastOffer.decided_by===getUser().id;
     if(!keepCounter&&((!thread.can_propose||pending)&&!formRoot.querySelector(".dispute-form")||thread.dispute))formRoot.replaceChildren();
     const messages=shell.querySelector(".chat-messages"),atBottom=messages.scrollHeight-messages.scrollTop-messages.clientHeight<60;
+    const openMenu=messages.querySelector(".message-menu[open]");if(openMenu){snapshot="";return;}
     messages.replaceChildren();
     const all=[...older,...thread.messages];
     if(thread.messages.length===100)messages.append(btn(t("older"),async()=>{try{const previous=await api(threadPath(active,all[0].id));older=[...previous.messages,...older];renderThread();}catch(err){showError(err);}},"chat-back"));
     if(!all.length)messages.append(node("p","chat-muted",thread.can_write?t("noMessages"):t("readOnly")));
+    let previousDay="";
     for(const m of all){
+      const day=new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Helsinki",year:"numeric",month:"2-digit",day:"2-digit"}).format(m.created);
+      if(day!==previousDay){messages.append(node("div","messenger-date",new Intl.DateTimeFormat(lang(),{timeZone:"Europe/Helsinki",dateStyle:"medium"}).format(m.created)));previousDay=day;}
       if(m.kind==="proposal"){messages.append(proposalCard(m));continue;}
       if(m.kind==="decision"){messages.append(node("p","chat-system",t(m.body)+" · "+fmt(m.created)));continue;}
       const own=m.sender===getUser().id&&!m.dispute_admin,bubble=node("div","chat-bubble"+(m.dispute_admin?" admin-message":own?" own":"")+(m.deleted?" message-deleted":""));
@@ -199,16 +229,20 @@ export function createOrderChat({api,getLocale,getUser,getCategories,resolveHels
         bubble.append(input,buttons);
       }else{
         bubble.append(node("p","",m.deleted?mw().deleted:m.body));
-        if(editable){const menu=node("div","chat-text-actions");menu.append(btn(mw().edit,()=>{editDrafts.set(key,{text:m.body,revision:m.revision_id??null});renderThread();host.querySelector(".chat-edit-input")?.focus();}),btn(mw().remove,async b=>{if(!confirm(mw().confirm))return;b.disabled=true;await mutate("chat/delete",{message:m.id,revision:m.revision_id??null},()=>{editDrafts.delete(key);older=older.map(x=>x.id===m.id?{...x,body:"",deleted:1}:x);});b.disabled=false;}));bubble.append(menu);}
+        if(editable){const edit=btn(mw().edit,()=>{bubble.querySelector("details").open=false;editDrafts.set(key,{text:m.body,revision:m.revision_id??null});renderThread();host.querySelector(".chat-edit-input")?.focus();}),remove=btn(mw().remove,async b=>{bubble.querySelector("details").open=false;if(!confirm(mw().confirm))return;b.disabled=true;await mutate("chat/delete",{message:m.id,revision:m.revision_id??null},()=>{editDrafts.delete(key);older=older.map(x=>x.id===m.id?{...x,body:"",deleted:1}:x);});b.disabled=false;});remove.classList.add("message-danger");messageMenu(bubble,[edit,remove],{ru:"Действия с сообщением",fi:"Viestin toiminnot",en:"Message actions"}[lang()]);}
       }
-      bubble.append(node("small","",fmt(m.created)+(m.edited_at&&!m.deleted?" · "+mw().edited:"")+(own&&!m.deleted?(m.id<=thread.other_read?" · ✓✓ "+t("read"):" · ✓"):"")));messages.append(bubble);
+      const meta=node("small","messenger-meta",messengerTime(m.created,lang())+(m.edited_at&&!m.deleted?" · "+mw().edited:""));meta.title=fmt(m.created);
+      if(own&&!m.deleted){const read=m.id<=thread.other_read,tick=node("span","messenger-tick"+(read?" read":""),read?"✓✓":"✓");tick.setAttribute("aria-label",read?t("read"):{ru:"Отправлено",fi:"Lähetetty",en:"Sent"}[lang()]);meta.append(tick);}
+      bubble.append(meta);messages.append(bubble);
     }
     if(atBottom)messages.scrollTop=messages.scrollHeight;
     const composer=shell.querySelector(".chat-compose");
     if(thread.can_write&&!composer.querySelector("textarea:not([readonly])")){
-      composer.replaceChildren();const input=node("textarea","");input.maxLength=2000;input.rows=2;input.placeholder=mw().to+": "+o.alias;input.setAttribute("aria-label",mw().to+": "+party(o)+" "+o.alias);
+      composer.replaceChildren();const input=node("textarea","");input.maxLength=2000;input.rows=1;input.placeholder=t("placeholder");input.setAttribute("aria-label",mw().to+": "+party(o)+" "+o.alias);
       const draftKey=active;input.value=composerDrafts.get(draftKey)||"";input.addEventListener("input",()=>{if(input.value.trim())composerDrafts.set(draftKey,input.value);else composerDrafts.delete(draftKey);});
-      composer.append(input,btn(t("send"),async b=>{const text=input.value.trim(),sent=input.value;if(!text)return;b.disabled=true;const ok=await mutate("chat/send",{text},()=>{if(input.value===sent){input.value="";composerDrafts.delete(draftKey);}});if(ok&&composerDrafts.get(draftKey)===sent)composerDrafts.delete(draftKey);b.disabled=false;}));
+      let sending=false;const send=messengerSend(btn(t("send"),async b=>{const text=input.value.trim(),sent=input.value;if(!text||sending)return;sending=true;b.disabled=true;try{const ok=await mutate("chat/send",{text},()=>{if(input.value===sent){input.value="";composerDrafts.delete(draftKey);}});if(ok&&composerDrafts.get(draftKey)===sent)composerDrafts.delete(draftKey);if(ok){const messages=shell.querySelector(".chat-messages");messages.scrollTop=messages.scrollHeight;}}finally{sending=false;size();}}),t("send"));
+      const size=()=>{input.style.height="auto";input.style.height=Math.min(128,Math.max(44,input.scrollHeight+2))+"px";send.disabled=sending||!input.value.trim();};
+      input.addEventListener("input",size);composer.append(input,send);size();
     }else if(!thread.can_write){composer.replaceChildren(node("p","chat-muted",t(thread.preliminary?"preClosed":"readOnly")));const saved=composerDrafts.get(active);if(saved){const key=active,notice={ru:"Неотправленный черновик (чат закрыт)",fi:"Lähettämätön luonnos (keskustelu suljettu)",en:"Unsent draft (conversation closed)"}[lang()];const text=node("textarea","");text.value=saved;text.readOnly=true;text.setAttribute("aria-label",notice);composer.append(node("p","chat-muted",notice),text,btn({ru:"Удалить черновик",fi:"Poista luonnos",en:"Discard draft"}[lang()],()=>{composerDrafts.delete(key);renderThread();},"secondary-action"));}}
   }
   async function mutate(path,body,after){
