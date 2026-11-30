@@ -15,6 +15,8 @@ run("UPDATE profiles SET city='Kitee',category=3 WHERE user=101");
 run("INSERT INTO accounts(id,email,password,verified,pilot_role) VALUES(102,'demo-browserhelper@example.invalid',?,1,'helper')",await password(pass,"qa-helper"));
 run("INSERT INTO profiles(user,alias,available,city,category,schedule,helper_bio,helper_experience) VALUES(102,'Browser QA',1,'Kitee',3,?,'Synthetic helper introduction for browser and API tests','Synthetic test experience')",schedule);
 run("INSERT INTO helper_business(helper,business_id,business_name,status) VALUES(102,'0000000-0','Synthetic QA','test_approved')");
+const photo=Buffer.alloc(48*48*4,255).toString("base64");
+for(const id of [101,102])run("INSERT INTO avatars(user,pixels) VALUES(?,?)",id,photo);
 const root=new URL("../server-build/",import.meta.url);
 let base;
 const server=createServer(async(req,res)=>{
@@ -54,6 +56,11 @@ try{
    const directory=a.locator('.directory-card[data-helper-id="102"]');await directory.waitFor();
    const person=directory.locator(".directory-person");assert.equal(await person.getAttribute("aria-expanded"),"false");
    assert.equal(await directory.locator(".directory-person-details").isVisible(),false);
+   await person.locator(".avatar-preview-trigger").click();
+   await a.locator(".avatar-viewer[open]").waitFor();
+   assert.equal(await directory.locator(".directory-person-details").isVisible(),false);
+   await a.locator(".avatar-viewer-close").click();
+   await a.locator(".avatar-viewer").waitFor({state:"detached"});
    await person.click();assert.equal(await person.getAttribute("aria-expanded"),"true");
    await directory.locator(".directory-person-details").waitFor();
    await person.click();assert.equal(await directory.locator(".directory-person-details").isVisible(),false);
@@ -75,6 +82,7 @@ try{
    const full=a.locator("#directoryProfile .directory-card");await full.waitFor();assert.equal(new URL(a.url()).hash,"#helper-profile-102");
    await full.getByText("Synthetic helper introduction for browser and API tests",{exact:true}).waitFor();
    await a.reload();await full.waitFor();
+   await full.locator(".avatar-preview-trigger").click();await a.locator(".avatar-viewer[open]").waitFor();await a.keyboard.press("Escape");await a.locator(".avatar-viewer").waitFor({state:"detached"});
    await full.locator(".directory-order-service").selectOption("3:paid");
    await full.getByRole("button",{name:"Создать заказ для исполнителя"}).click();
    await a.locator("#orderDescription").waitFor();assert.equal(await a.locator("#orderCategory").inputValue(),"3");
@@ -103,6 +111,7 @@ try{
    const card=b.locator(".order-card").filter({hasText:description}).filter({has:b.locator('[data-chat-order="'+id+'"]')});await card.waitFor();
    await card.locator('[data-chat-order="'+id+'"]').click();
    await b.locator(".chat-person").filter({hasText:"Заказчик"}).waitFor();
+   await b.locator(".chat-thread-avatar").click();await b.locator(".avatar-viewer[open]").waitFor();await b.locator(".avatar-viewer-close").click();
    assert.match(await b.locator(".chat-person").innerText(),/#101/);
    assert.match(await b.locator(".chat-recipient").innerText(),/#102.*#101/);
    assert.equal(await b.locator(".task-description-card:visible").last().innerText().then(x=>x.includes(description)),true);
@@ -142,6 +151,7 @@ try{
    const shortChat=b.locator('.chat-list-item[data-chat-order-id="'+id+'"]');
    const longChat=b.locator('.chat-list-item[data-chat-order-id="'+(9000000+id)+'"]');
    await shortChat.waitFor();await longChat.waitFor();
+   await shortChat.locator(".avatar-preview-trigger").click();await b.locator(".avatar-viewer[open]").waitFor();assert.equal(await b.locator(".chat-thread").count(),0);await b.locator(".avatar-viewer-close").click();
    assert.match(await longChat.locator(".chat-list-service-name").innerText(),/Сборка мебели\s+и мелкий ремонт/);
    assert.equal(await b.locator(".chat-list-order-number").count(),0);
    for(const width of [320,375,390,430]){
