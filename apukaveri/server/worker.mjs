@@ -768,6 +768,7 @@ export default {
         json,
         url,
         env.requireTestPayment,
+        !!env.invitationPilot,
       );
       if (financial) return financial;
       if (path === "/api/logout" && post) {
