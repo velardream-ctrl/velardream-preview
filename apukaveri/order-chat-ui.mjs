@@ -163,7 +163,7 @@ function messageMenu(bubble,actions,label){
  menu.addEventListener("keydown",e=>{if(e.key==="Escape"){menu.open=false;trigger.focus();}});
  bubble.append(menu);
 }
-export function createOrderChat({api,getLocale,getUser,getCategories,resolveHelsinki,helsinkiDate,onChanged,onUnread,onList,onNotice}){
+export function createOrderChat({api,getLocale,getUser,getCategories,onViewHelper,resolveHelsinki,helsinkiDate,onChanged,onUnread,onList,onNotice}){
   let active=null, host=null, thread=null, list=[], snapshot="", busy=false, generation=0, older=[], lastVisible=0, visible=false;
   const lang=()=>getLocale(), t=key=>(copy[lang()]||copy.fi)[key],d=key=>(negotiationCopy[lang()]||negotiationCopy.fi)[key]??(disputeCopy[lang()]||disputeCopy.fi)[key];
   const node=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n;};
@@ -273,7 +273,8 @@ export function createOrderChat({api,getLocale,getUser,getCategories,resolveHels
       target.replaceChildren();shell=node("div","chat-thread");
       shell.append(btn("‹ "+t("back"),()=>{reset();renderList();refresh();},"chat-back"),node("h3","chat-person"),node("p","chat-order-meta"),node("div","chat-commands"),node("div","chat-proposal-form"),node("div","chat-messages"),node("p","chat-usage-rule"),node("div","chat-compose"));target.append(shell);
     }
-    const o=thread.order;shell.querySelector(".chat-person").textContent=party(o)+" · "+o.alias+" (#"+peer(o)+")";
+    const o=thread.order,heading=shell.querySelector(".chat-person");heading.textContent=party(o)+" · "+o.alias+" (#"+peer(o)+")";
+    if(getUser().pilot_role==="customer"&&onViewHelper){const view=btn({ru:"Посмотреть анкету",fi:"Katso esittely",en:"View profile"}[lang()],()=>onViewHelper(peer(o)),"secondary-action chat-profile-link");heading.append(view);}
     shell.querySelector(".chat-order-meta").textContent=category(o.category)+" · #"+o.id+" · "+fmt(o.start)+" – "+fmt(o.end);
     const command=shell.querySelector(".chat-commands");command.replaceChildren();
     const task=node("div","task-description-card");task.append(node("strong","",mw().task),o.task_description?translationText(node("p",""),o.task_description,lang(),"order"):node("p","",mw().legacy));command.append(task,node("p","chat-recipient",mw().you+": "+(o.customer===getUser().id?mw().customer:mw().helper)+" · #"+getUser().id+" → "+mw().to+": "+party(o)+" · #"+peer(o)));

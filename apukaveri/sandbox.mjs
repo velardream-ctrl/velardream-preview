@@ -762,10 +762,10 @@ ru:{title:"Написать в поддержку",adminTitle:"Отзывы о �
 fi:{title:"Ota yhteyttä tukeen",adminTitle:"Sivustopalaute",hint:"Ilmoita virheestä, ehdota parannusta tai kysy. Älä anna henkilötietoja, pankki- tai terveystietoja.",type:"Aihe",bug:"Virhe",idea:"Kehitysehdotus",question:"Kysymys",other:"Muu",message:"Viestisi",send:"Lähetä",history:"Omat tukipyynnöt",empty:"Ei tukipyyntöjä",new:"Odottaa vastausta",answered:"Vastattu",closed:"Suljettu",reply:"Vastaa",close:"Sulje pyyntö",confirm:"Suljetaanko tukipyyntö?",admin:"Tuki",you:"Sinä",sent:"Viesti lähetetty",error:"Toiminto epäonnistui. Yritä uudelleen.",refresh:"Päivitä",notice:"Uusi vastaus tuelta"},
 en:{title:"Contact support",adminTitle:"Website feedback",hint:"Report a bug, suggest an improvement or ask a question. Do not include personal, banking or medical information.",type:"Request type",bug:"Bug",idea:"Suggestion",question:"Question",other:"Other",message:"Your message",send:"Send",history:"My requests",empty:"No requests yet",new:"Awaiting response",answered:"Answered",closed:"Closed",reply:"Reply",close:"Close request",confirm:"Close this request?",admin:"Support",you:"You",sent:"Message sent",error:"Action failed. Try again.",refresh:"Refresh",notice:"New support reply"}
 };
-const screenKeys=["home","orders","chat","balance","profile","create","calendar","support"];
+const screenKeys=["home","orders","chat","balance","profile","create","calendar","support","helpers"];
 let activeNav="home",activeScreen="home",chatUnread=0,homeCounts={active:0,pending:0,incoming:0};
 function allowedScreen(key,role){
-  return screenKeys.includes(key)&&!(key==="create"&&role==="helper")&&!(key==="calendar"&&role!=="helper")?key:"home";
+  return screenKeys.includes(key)&&!(key==="create"&&role==="helper")&&!(key==="calendar"&&role!=="helper")&&!(key==="helpers"&&role!=="customer")?key:"home";
 }
 function screenFromLocation(){return allowedScreen(location.hash.slice(1),me?.pilot_role);}
 function updateHomeCounts(){
@@ -810,7 +810,7 @@ function renderBrandMenu(){
   const words=navCopy[locale]||navCopy.fi;
   button.setAttribute("aria-label","Apukaveri · "+words[5]);
   panel.setAttribute("aria-label",words[5]);
-  panel.innerHTML=me?Object.keys(navIcons).map((key,i)=>'<button type="button" data-nav="'+key+'"'+(key===activeNav?' aria-current="page"':'')+'><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+navIcons[key]+'</svg><span>'+words[i]+'</span></button>').join(""):"";
+  panel.innerHTML=me?(me.pilot_role==="customer"?'<button type="button" data-screen-link="helpers">'+uiIcon("person")+'<span>'+directoryWords[locale].title+'</span></button>':"")+Object.keys(navIcons).map((key,i)=>'<button type="button" data-nav="'+key+'"'+(key===activeNav?' aria-current="page"':'')+'><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+navIcons[key]+'</svg><span>'+words[i]+'</span></button>').join(""):"";
 }
 const compactCopy={
   fi:{language:"Kieli",theme:"Ulkoasu",auto:"Automaattinen",light:"Vaalea",dark:"Tumma"},
@@ -858,6 +858,7 @@ function navigateScreen(key,{historyMode="push",resetScroll=true}={}){
   if(resetScroll&&changed)window.scrollTo(0,0);
   if(key==="calendar")calendarController?.refresh();
   if(key==="support")refreshSiteFeedback().catch(()=>{});
+  if(key==="helpers")loadHelperDirectory().catch(()=>{});
   if(key==="chat")chatUI.showScreen();
   else chatUI.hideScreen();
 }
@@ -961,14 +962,60 @@ async function refreshSiteFeedback(force=false){
   }
  }finally{feedbackBusy=false;}
 }
+const directoryWords={
+ ru:{title:"Найти исполнителя",hint:"Просматривайте анкеты без создания заказа.",name:"Имя исполнителя",city:"Город",all:"Все услуги",fav:"Только избранные",search:"Найти",more:"Показать ещё",empty:"Подходящих анкет нет.",available:"Принимает заявки",unavailable:"Пока не принимает заявки",free:"Бесплатно",paid:"Платно",new:"Создать заказ для исполнителя",offer:"Предложить существующий заказ",choose:"Выберите заявку",none:"Нет подходящих открытых заявок.",confirm:"Предложить эту заявку выбранному исполнителю? Она станет адресной; сумма и время не изменятся.",sent:"Предложение отправлено",error:"Не удалось выполнить действие. Проверьте доступность и состояние заказа.",back:"Все исполнители",saved:"В избранном",add:"В избранное",selectService:"Выберите услугу и тип помощи в форме",view:"Посмотреть анкету"},
+ fi:{title:"Etsi auttaja",hint:"Tutustu auttajiin ilman tilauksen luomista.",name:"Auttajan nimi",city:"Kaupunki",all:"Kaikki palvelut",fav:"Vain suosikit",search:"Hae",more:"Näytä lisää",empty:"Sopivia profiileja ei ole.",available:"Ottaa tilauksia",unavailable:"Ei ota nyt tilauksia",free:"Maksuton",paid:"Maksullinen",new:"Luo tilaus auttajalle",offer:"Tarjoa olemassa olevaa tilausta",choose:"Valitse pyyntö",none:"Ei sopivia avoimia pyyntöjä.",confirm:"Tarjotaanko tilaus valitulle auttajalle? Summa ja aika säilyvät.",sent:"Tarjous lähetetty",error:"Toiminto epäonnistui. Tarkista saatavuus ja tilauksen tila.",back:"Kaikki auttajat",saved:"Suosikeissa",add:"Lisää suosikkeihin",selectService:"Valitse palvelu ja avun tyyppi lomakkeella",view:"Katso esittely"},
+ en:{title:"Find a helper",hint:"Browse profiles without creating an order.",name:"Helper name",city:"City",all:"All services",fav:"Favourites only",search:"Search",more:"Show more",empty:"No matching profiles.",available:"Accepting requests",unavailable:"Not accepting requests now",free:"Free",paid:"Paid",new:"Create an order for this helper",offer:"Offer an existing order",choose:"Choose a request",none:"No matching open requests.",confirm:"Offer this request to the selected helper? It will become targeted; price and time stay the same.",sent:"Offer sent",error:"Action failed. Check availability and order status.",back:"All helpers",saved:"In favourites",add:"Add to favourites",selectService:"Select the service and help type in the form",view:"View profile"}
+};
+let directoryId=null,directoryOrder=null,directoryOffset=0,directorySeq=0;
+function makeHelperDirectory(){
+ const w=directoryWords[locale],root=document.createElement("article");root.id="helperDirectory";
+ const n=(tag,text)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;return e;};
+ const filters=n("form");filters.className="directory-filters";
+ const name=n("input"),city=n("input"),category=n("select"),fav=n("input"),label=n("label"),submit=n("button",w.search),back=n("button",w.back),list=n("div");
+ name.id="directoryName";name.placeholder=w.name;name.setAttribute("aria-label",w.name);city.id="directoryCity";city.placeholder=w.city;city.setAttribute("aria-label",w.city);category.id="directoryCategory";category.setAttribute("aria-label",w.all);category.add(new Option(w.all,"0"));for(const c of cats.filter(c=>!c.restricted))category.add(new Option(c[locale],String(c.id)));
+ fav.id="directoryFavourite";fav.type="checkbox";label.append(fav,n("span",w.fav));submit.type="submit";back.type="button";back.hidden=true;back.id="directoryBack";back.onclick=()=>{directoryId=null;directoryOrder=null;loadHelperDirectory();};list.id="directoryList";list.className="directory-list";
+ filters.append(name,city,category,label,submit);filters.onsubmit=e=>{e.preventDefault();directoryId=null;directoryOffset=0;loadHelperDirectory();};
+ root.append(n("p",w.hint),back,filters,list);return root;
+}
+function openHelperDirectory(id=null,order=null){if(me?.pilot_role!=="customer")return;directoryId=id;directoryOrder=order;directoryOffset=0;navigateScreen("helpers");}
+async function loadHelperDirectory(append=false){
+ const root=el("helperDirectory"),list=el("directoryList");if(!root||!list||me?.pilot_role!=="customer")return;
+ const w=directoryWords[locale],seq=++directorySeq,account=me.id,n=(tag,text)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;return e;};
+ if(!append){directoryOffset=0;list.replaceChildren(n("p",displayCopy[locale].load));}else list.querySelector(".directory-more")?.remove();
+ const selected=directoryOrder,requested=directoryId;el("directoryBack").hidden=!requested&&!selected;
+ const params=new URLSearchParams({offset:String(directoryOffset)});
+ if(requested)params.set("id",String(requested));else if(selected){params.set("city",selected.city);params.set("category",String(selected.category));}else{params.set("q",el("directoryName").value);params.set("city",el("directoryCity").value);params.set("category",el("directoryCategory").value);if(el("directoryFavourite").checked)params.set("favourite","1");}
+ try{
+  const result=await api("helpers/directory?"+params.toString());
+  if(seq!==directorySeq||me?.id!==account||list!==el("directoryList"))return;
+  if(!append)list.replaceChildren();if(!result.helpers.length&&!append)list.append(n("p",w.empty));
+  for(const h of result.helpers){
+   const card=n("section");card.className="directory-card";const head=n("div");head.className="directory-card-head";const title=n("strong",h.alias+" · #"+h.user),status=n("small",h.available?w.available:w.unavailable);head.append(title,status);
+   const rating=h.rating_count?"★ "+Number(h.rating).toFixed(1)+" ("+h.rating_count+")":ratingCopy[locale][3];
+   const services=h.services.map(s=>(cats.find(c=>c.id===s.id)?.[locale]||"#"+s.id)+" ("+[s.free?w.free:"",s.paid?w.paid:""].filter(Boolean).join(" / ")+")").join(" · ");
+   const cv=publicCv(h);if(requested)cv.open=true;
+   const actions=n("div");actions.className="directory-actions";const favourite=n("button",h.favourite?w.saved:w.add),create=n("button",w.new),offer=n("button",w.offer);for(const b of [favourite,create,offer])b.type="button";
+   favourite.onclick=async()=>{favourite.disabled=true;try{await api("favourites",{helper:h.user,enabled:!h.favourite});h.favourite=!h.favourite;favourite.textContent=h.favourite?w.saved:w.add;}catch{noticeToast(w.error,{error:true});}finally{favourite.disabled=false;}};
+   create.disabled=offer.disabled=!h.available;
+   create.onclick=()=>{if(!permitDraftDiscard())return;const service=h.services.find(s=>s.paid)||h.services[0];if(!service)return;openOrderDraft({city:h.city,category:service.id,labour:service.paid?100:0,reimbursement:0,task_description:""},h.user);el("labour").value=service.paid?"": "0";el("repeatOrder").querySelector("p").textContent=h.alias+" · "+w.selectService;el("orderDescription").focus();};
+   const choices=n("div");choices.className="directory-order-choices";choices.hidden=true;
+   const send=async o=>{if(!confirm(w.confirm))return;offer.disabled=true;try{await api("orders/offer-helper",{id:o.id,helper:h.user,revision:o.revision});directoryOrder=null;noticeToast(w.sent,{dest:"orders"});navigateScreen("orders");await orders();}catch{noticeToast(w.error,{error:true});}finally{offer.disabled=!h.available;}};
+   offer.onclick=async()=>{if(selected){await send(selected);return;}if(!choices.hidden){choices.hidden=true;return;}offer.disabled=true;try{const rows=await api("orders");const suitable=rows.filter(o=>o.customer===me.id&&!o.provider&&!o.candidate&&!o.cancelled&&!o.deleted_at&&o.start>Date.now()&&(!o.target||o.target_declined)&&o.city===h.city&&h.services.some(s=>s.id===o.category&&(o.labour||o.reimbursement?s.paid:s.free)));choices.replaceChildren(n("strong",w.choose));if(!suitable.length)choices.append(n("p",w.none));for(const o of suitable){const b=n("button","#"+o.id+" · "+(cats.find(c=>c.id===o.category)?.[locale]||o.category)+" · "+new Date(o.start).toLocaleString(locale,{timeZone:"Europe/Helsinki"}));b.type="button";b.onclick=()=>send(o);choices.append(b);}choices.hidden=false;}catch{noticeToast(w.error,{error:true});}finally{offer.disabled=false;}};
+   actions.append(favourite,create,offer);card.append(head,n("p",h.city+" · "+rating),n("p",services),cv,actions,choices);list.append(card);
+  }
+  directoryOffset+=result.helpers.length;if(directoryOffset<result.total){const more=n("button",w.more);more.type="button";more.className="directory-more";more.onclick=()=>loadHelperDirectory(true);list.append(more);}
+ }catch{if(seq===directorySeq)list.replaceChildren(n("p",w.error));}
+}
 function organizeScreens(){
   const app=el("app"), nav=el("bottomNav"), wallet=el("walletPanel"), chat=el("chatCenter"), orders=el("customerOrders"), profile=el("providerProfile"), customerProfile=el("customerProfile");
   const historyPanel=el("orderHistory"), creation=el("createOrderFields"), push=el("enablePush"), offer=el("offerNotice");
   const walletDetails=wallet.querySelector(".wallet-details");
   const wrap=(key,title)=>{const section=document.createElement("section");section.dataset.appScreen=key;section.className="app-screen";section.hidden=true;const heading=document.createElement("h1");heading.className="screen-title";heading.textContent=title;section.append(heading);return section;};
   const n=navCopy[locale],w=screenCopy[locale];
-  const pages=Object.fromEntries(screenKeys.map((key,i)=>[key,wrap(key,key==="create"?w.create:key==="calendar"?calendarTitle(locale):key==="support"?feedbackWords[locale].title:n[i])]));
+  const pages=Object.fromEntries(screenKeys.map((key,i)=>[key,wrap(key,key==="create"?w.create:key==="calendar"?calendarTitle(locale):key==="support"?feedbackWords[locale].title:key==="helpers"?directoryWords[locale].title:n[i])]));
   pages.home.innerHTML=homeMarkup();
+  if(me.pilot_role==="customer"){const button=document.createElement("button");button.type="button";button.dataset.screenLink="helpers";button.className="home-primary";button.textContent="⌕ "+directoryWords[locale].title;pages.home.prepend(button);pages.helpers.append(makeHelperDirectory());}
   if(me.pilot_role){pages.home.append(feedbackLink());pages.profile.append(feedbackLink(),translationPreference(locale,"user-"+me.id));pages.support.append(makeFeedbackPage());}
   if(offer)pages.home.append(offer);
   const orderArticle=document.createElement("article");orderArticle.id="orderListPanel";
@@ -1011,7 +1058,7 @@ function navMarkup(){
   const words=navCopy[locale]||navCopy.fi;
   return '<nav id="bottomNav" aria-label="'+words[5]+'">'+Object.keys(navIcons).map((key,i)=>'<button type="button" data-nav="'+key+'"'+(key===activeNav?' aria-current="page"':'')+'><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+navIcons[key]+'</svg>'+(key==="chat"?'<span id="navChatBadge" class="nav-badge" hidden>0</span>':'')+'</span><span>'+words[i]+'</span></button>').join("")+'</nav>';
 }
-const chatUI=createOrderChat({api,getLocale:()=>locale,getUser:()=>me,getCategories:()=>cats,resolveHelsinki,helsinkiDate,onChanged:()=>orders(),onNotice:(message,error=false)=>noticeToast(message,{error,dest:"chat"}),onList:observeChats,onUnread:count=>{chatUnread=count;updateHomeCounts();const badge=el("navChatBadge");if(badge){badge.hidden=!count;badge.textContent=count>99?"99+":String(count);}}});
+const chatUI=createOrderChat({api,getLocale:()=>locale,getUser:()=>me,getCategories:()=>cats,onViewHelper:id=>openHelperDirectory(id),resolveHelsinki,helsinkiDate,onChanged:()=>orders(),onNotice:(message,error=false)=>noticeToast(message,{error,dest:"chat"}),onList:observeChats,onUnread:count=>{chatUnread=count;updateHomeCounts();const badge=el("navChatBadge");if(badge){badge.hidden=!count;badge.textContent=count>99?"99+":String(count);}}});
 const themeController = initTheme();
 const entryCopy={
 ru:{headline:"Помощь ближе, чем кажется",intro:"Найдите помощника или предложите свою помощь.",customer:"Мне нужна помощь",helper:"Я готов помочь",customerHint:"Заказывайте услуги и находите исполнителей.",helperHint:"Находите задания и предлагайте свои услуги.",customerLogin:"Вход заказчика",helperLogin:"Вход исполнителя",back:"Назад к выбору роли",switch:"Перейти в другой кабинет",switchHint:"Для перехода войдите в другой аккаунт. Текущая сессия будет завершена.",invite:"Закрытое тестирование. Вход по приглашению.",wrong:"Не удалось войти. Проверьте email, пароль и выбранную роль.",documents:"Условия тестирования и конфиденциальность",tag:"Одна платформа. Две возможности."},
@@ -1471,6 +1518,8 @@ async function orders(onlyIfChanged=false) {
     };
     const hint = value => {const p=document.createElement("p");p.className="order-hint";p.textContent=value;li.append(p);};
     const decisionActions=document.createElement("div"); decisionActions.className="decision-actions";
+    if(buyer&&(row.provider||row.target||row.candidate)){const view=document.createElement("button");view.type="button";view.className="secondary-action";view.textContent=directoryWords[locale].view;view.onclick=()=>openHelperDirectory(row.provider||row.candidate||row.target);li.append(view);}
+    if(buyer&&!row.provider&&!row.candidate&&!row.cancelled&&!expired&&(!row.target||row.target_declined)){const find=document.createElement("button");find.type="button";find.className="secondary-action";find.textContent=directoryWords[locale].title;find.onclick=()=>openHelperDirectory(null,row);li.append(find);}
     if (openOffer && row.can_claim && !expired) {
       hint(consent.pendingHint);
       decisionActions.append(action(consent[row.target?"accept":"respond"],{claim:row.id,revision:row.revision??0}),action(consent.decline,{decline:row.id,revision:row.revision??0},true));

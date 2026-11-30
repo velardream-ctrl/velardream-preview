@@ -881,6 +881,16 @@ export default {
       }
       const relatedId=(await sql("SELECT related_id FROM same_person_accounts WHERE account_id=?",user.id).first())?.related_id??null;
       const isOwnAccount=id=>id===user.id||id===relatedId;
+      // Browse published helper profiles independently of dates, prices and requests.
+      if(path==="/api/helpers/directory"&&!post){
+        if(!env.invitationPilot||user.pilot_role!=="customer"||adminMode)return json({},403);
+        const query=(url.searchParams.get("q")||"").trim().slice(0,80).toLocaleLowerCase(),city=(url.searchParams.get("city")||"").trim().slice(0,100).toLocaleLowerCase();
+        const category=Number(url.searchParams.get("category")||0),id=Number(url.searchParams.get("id")||0),offset=Number(url.searchParams.get("offset")||0),fav=url.searchParams.get("favourite")==="1";
+        if(![category,id,offset].every(v=>Number.isSafeInteger(v)&&v>=0)||offset>100000)return json({},400);
+        const rows=(await sql("WITH scores AS (SELECT o.provider,AVG(r.stars) rating,COUNT(*) rating_count FROM ratings r JOIN orders o ON o.id=r.order_id GROUP BY o.provider) SELECT p.user,p.alias,p.city,p.available,p.languages,p.helper_bio,p.helper_experience,p.helper_qualifications,p.helper_references,s.rating,COALESCE(s.rating_count,0) rating_count,EXISTS(SELECT 1 FROM favourites f WHERE f.customer=? AND f.helper=p.user) favourite,(SELECT json_group_array(json_object('id',c.id,'free',x.free_allowed,'paid',x.paid_allowed)) FROM json_each(COALESCE(p.service_categories,json_array(p.category))) j JOIN categories c ON c.id=j.value AND c.restricted=0 JOIN helper_category_access x ON x.category=c.id AND x.helper=p.user WHERE x.free_allowed=1 OR x.paid_allowed=1) services FROM profiles p JOIN accounts a ON a.id=p.user LEFT JOIN scores s ON s.provider=p.user WHERE a.pilot_role='helper' AND a.owner=0 AND a.verified=1 AND a.account_state='active' AND NOT EXISTS(SELECT 1 FROM same_person_accounts l JOIN accounts other ON other.id=l.related_id WHERE l.account_id=a.id AND other.account_state<>'active') AND p.user<>? AND NOT EXISTS(SELECT 1 FROM same_person_accounts l WHERE l.account_id=? AND l.related_id=p.user) AND length(trim(p.helper_bio))>=30 AND length(trim(p.helper_experience))>=10 AND (?=0 OR p.user=?) ORDER BY p.available DESC,s.rating DESC,s.rating_count DESC,p.user",user.id,user.id,user.id,id,id).all()).results;
+        const filtered=rows.map(r=>({...r,services:JSON.parse(r.services||"[]")})).filter(r=>r.services.length&&(!query||r.alias.toLocaleLowerCase().includes(query))&&(!city||r.city.toLocaleLowerCase().includes(city))&&(!category||r.services.some(c=>c.id===category))&&(!fav||r.favourite));
+        return json({helpers:filtered.slice(offset,offset+40),total:filtered.length});
+      }
       const audience =
         "(audience='all' OR (audience='first' AND expand_at<=?) OR EXISTS(SELECT 1 FROM recipients WHERE order_id=orders.id AND helper=?))";
       // A pending reservation expires lazily on the next order/inbox interaction.
@@ -1137,6 +1147,19 @@ export default {
           { id: result.meta.last_row_id, labour, reimbursement, percent, fee },
           201,
         );
+      }
+      if(path==="/api/orders/offer-helper"&&post){
+        if(!env.invitationPilot||adminMode||user.pilot_role!=="customer"||![b.id,b.helper,b.revision].every(Number.isSafeInteger)||b.id<=0||b.helper<=0||b.revision<0)return json({},400);
+        if(isOwnAccount(b.helper))return json({error:"self_order"},409);
+        const o=await sql("SELECT * FROM orders WHERE id=? AND customer=? AND revision=? AND deleted_at IS NULL AND cancelled=0 AND provider IS NULL AND candidate IS NULL AND start>? AND (target IS NULL OR EXISTS(SELECT 1 FROM offers f WHERE f.order_id=orders.id AND f.helper=orders.target AND f.declined_at IS NOT NULL)) AND NOT EXISTS(SELECT 1 FROM test_card_payments WHERE order_id=orders.id) AND NOT EXISTS(SELECT 1 FROM test_wallet_entries WHERE order_id=orders.id) AND NOT EXISTS(SELECT 1 FROM ledger WHERE order_id=orders.id) AND NOT EXISTS(SELECT 1 FROM confirmations WHERE order_id=orders.id)",b.id,user.id,b.revision,now).first();
+        if(!o)return json({error:"order_locked"},409);
+        const p=await sql("SELECT p.schedule,p.specialties FROM profiles p JOIN accounts a ON a.id=p.user WHERE p.user=? AND a.pilot_role='helper' AND a.verified=1 AND a.account_state='active' AND NOT EXISTS(SELECT 1 FROM same_person_accounts l JOIN accounts other ON other.id=l.related_id WHERE l.account_id=a.id AND other.account_state<>'active') AND p.available=1 AND length(trim(p.helper_bio))>=30 AND length(trim(p.helper_experience))>=10 AND p.city=? AND EXISTS(SELECT 1 FROM json_each(COALESCE(p.service_categories,json_array(p.category))) j JOIN categories c ON c.id=j.value AND c.restricted=0 WHERE c.id=?) AND EXISTS(SELECT 1 FROM helper_order_access x WHERE x.order_id=? AND x.helper=p.user) AND NOT EXISTS(SELECT 1 FROM offers f WHERE f.order_id=? AND f.helper=p.user AND f.declined_at IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM orders x WHERE x.id<>? AND x.cancelled=0 AND (x.provider=p.user OR (x.candidate=p.user AND x.candidate_until>?)) AND x.start<? AND x.end>?)",b.helper,o.city,o.category,o.id,o.id,o.id,now,o.end,o.start).first();
+        if(!p||!profileMatches(p,o.specialty)||!covers(JSON.parse(p.schedule),o.start,o.end))return json({error:"helper_unavailable"},409);
+        if(await customerConflict(user.id,o.start,o.end,o.category,b.helper,o.id))return json({error:"customer_occupied"},409);
+        const r=await sql("UPDATE orders SET target=?,kind='planned',audience='all',revision=revision+1 WHERE id=? AND customer=? AND revision=? AND cancelled=0 AND deleted_at IS NULL AND provider IS NULL AND candidate IS NULL AND start>? AND EXISTS(SELECT 1 FROM helper_order_access x WHERE x.order_id=orders.id AND x.helper=?) AND NOT EXISTS(SELECT 1 FROM test_card_payments WHERE order_id=orders.id) AND NOT EXISTS(SELECT 1 FROM test_wallet_entries WHERE order_id=orders.id) AND NOT EXISTS(SELECT 1 FROM ledger WHERE order_id=orders.id) AND NOT EXISTS(SELECT 1 FROM confirmations WHERE order_id=orders.id)",b.helper,o.id,user.id,b.revision,now,b.helper).run();
+        if(!r.meta.changes)return json({error:"order_locked"},409);
+        await reopenOffers(o.id);
+        return json({id:o.id,revision:o.revision+1});
       }
       if (path === "/api/orders/reschedule" && post) {
         if (!Number.isSafeInteger(b.id) || !Number.isSafeInteger(b.revision) ||

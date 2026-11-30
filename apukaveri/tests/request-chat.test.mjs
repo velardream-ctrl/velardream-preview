@@ -16,10 +16,17 @@ test("required task, correct recipient, author-only revisions and promotion",asy
  }
  for(const id of [102,103])run("INSERT INTO helper_business(helper,business_id,business_name,status) VALUES(?,'0000000-0','Synthetic QA','test_approved')",id);
  const buyer=await signIn(101),helper=await signIn(102),outsider=await signIn(103);
+ const directory=await (await call("helpers/directory",undefined,buyer)).json();assert.equal(directory.total,2);assert.ok(directory.helpers.every(h=>!Object.hasOwn(h,"email")&&!Object.hasOwn(h,"schedule")));
+ assert.equal((await call("helpers/directory",undefined,helper)).status,403);
  const start=Math.ceil(Date.now()/60000)*60000+86400000,slot={kind:"planned",target:102,city:"Kitee",category:3,start,end:start+3600000,labour:2500};
  assert.equal((await call("orders",slot,buyer)).status,400);
  assert.equal((await call("orders",{...slot,description:"    x    "},buyer)).status,400);
  const description="Walk the dog for an hour; keep it on a leash.";
+ const open=await call("orders",{...slot,kind:"urgent",target:null,description,start:start+7200000,end:start+10800000},buyer);assert.equal(open.status,201);const openId=(await open.json()).id;
+ assert.equal((await call("orders/offer-helper",{id:openId,helper:102,revision:0},outsider)).status,400);
+ assert.equal((await call("orders/offer-helper",{id:openId,helper:102,revision:0},buyer)).status,200);
+ assert.equal(one("SELECT target FROM orders WHERE id=?",openId).target,102);
+ assert.equal((await call("orders/offer-helper",{id:openId,helper:103,revision:0},buyer)).status,409);
  assert.equal((await call("orders",{...slot,target:101,description},buyer)).status,409);
  const created=await call("orders",{...slot,description},buyer);assert.equal(created.status,201,await created.clone().text());const {id}=await created.json();
  const updated=description+" Use the blue leash.";
