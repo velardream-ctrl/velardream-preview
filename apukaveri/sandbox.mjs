@@ -976,20 +976,24 @@ function makeJessica(){
  const bubble=(text,own=false)=>{const p=n("p",text);p.className="jessica-bubble"+(own?" own":"");chat.append(p);while(chat.childElementCount>24)chat.firstElementChild.remove();chat.scrollTop=chat.scrollHeight;return p;};
  bubble(w.hello);
  const topics=n("div");topics.className="jessica-topics";const form=n("form"),input=n("input"),send=n("button",w.send),counter=n("small"),human=n("button",w.human),status=n("p");form.className="jessica-form";input.maxLength=300;input.placeholder=w.ask;input.setAttribute("aria-label",w.ask);input.autocomplete="off";send.type="submit";human.type="button";human.className="jessica-human";status.className="jessica-status";status.setAttribute("role","status");
- let last="",timer=null,busy=false;
- const update=()=>{counter.textContent=input.value.length+" / 300";send.disabled=busy||!input.value.trim();};input.oninput=update;update();
+ let last="",timer=null,busy=false,cfg={ready:false,chars:300,typing:true,speed:25,animation:true};
+ const aiWords={ru:{try:"Уточнить с AI",consent:"Разрешить отправку этого вопроса в Cloudflare AI для определения темы? Используйте только вымышленные тестовые данные.",limit:"AI сейчас недоступен или достигнут лимит. Вы можете написать администратору."},fi:{try:"Tarkenna AI:n avulla",consent:"Sallitaanko kysymyksen lähetys Cloudflare AI:lle aiheen tunnistamiseksi? Käytä vain kuvitteellisia testitietoja.",limit:"AI ei ole käytettävissä tai raja on täynnä. Ota yhteyttä ylläpitoon."},en:{try:"Clarify with AI",consent:"Allow this question to be sent to Cloudflare AI to identify its topic? Use only fictional test data.",limit:"AI is unavailable or the limit has been reached. Contact an administrator."}}[locale];
+ const update=()=>{counter.textContent=input.value.length+" / "+cfg.chars;send.disabled=busy||!input.value.trim()||input.value.length>cfg.chars;};input.oninput=update;update();
+ api("jessica").then(data=>{if(!root.isConnected)return;cfg={...cfg,...data};input.maxLength=cfg.chars;if(!cfg.animation)portrait.style.animation="none";update();}).catch(()=>{});
  const contact=()=>{const field=el("siteFeedbackMessage");if(!field)return;if(last&&!field.value.trim()){field.value=last.slice(0,field.maxLength);field.dispatchEvent(new Event("input"));}el("siteFeedback")?.scrollIntoView({block:"start"});field.focus({preventScroll:true});};
  human.onclick=contact;
  const norm=t=>t.toLocaleLowerCase(locale).replace(/[^\p{L}\p{N}\s]/gu," ").replace(/\s+/g," ").trim();
- const answer=(question,topic)=>{if(busy||!question.trim())return;last=question.trim().slice(0,300);bubble(last,true);input.value="";const normalized=norm(last);
+ const answer=(question,topic,fromAI=false,aiFailed=false)=>{if(busy||!question.trim())return;last=question.trim().slice(0,cfg.chars);if(!fromAI)bubble(last,true);input.value="";const normalized=norm(last);
  // Only a recognised FAQ topic is answered; case-specific questions must go to a human.
  const chosen=topic||w.topics.find(t=>[t[0],...t[2]].some(k=>norm(k)===normalized));
- const text=chosen?chosen[1]:w.unknown,p=bubble("");const letters=Array.from(text);
+ const text=chosen?chosen[1]:aiFailed?aiWords.limit:w.unknown,p=bubble("");const letters=Array.from(text);
  busy=true;update();topics.querySelectorAll("button").forEach(b=>b.disabled=true);status.textContent=w.typing;
- const done=()=>{p.textContent=text;busy=false;status.textContent="";topics.querySelectorAll("button").forEach(b=>b.disabled=false);update();chat.scrollTop=chat.scrollHeight;if(!chosen){const b=n("button",w.human);b.type="button";b.className="jessica-human";b.onclick=contact;chat.append(b);chat.scrollTop=chat.scrollHeight;}};
- if(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches){done();return;}
+ const done=()=>{p.textContent=text;busy=false;status.textContent="";topics.querySelectorAll("button").forEach(b=>b.disabled=false);update();chat.scrollTop=chat.scrollHeight;if(!chosen){const question=last,b=n("button",w.human);b.type="button";b.className="jessica-human";b.onclick=()=>{last=question;contact();};chat.append(b);
+ if(cfg.ready&&!fromAI){const ask=n("button",aiWords.try);ask.type="button";ask.className="jessica-human";ask.onclick=async()=>{if(busy||!confirm(aiWords.consent))return;ask.disabled=true;busy=true;update();status.textContent=w.typing;let data;try{data=await api("jessica",{text:question,locale,consent:true});}catch{}if(!root.isConnected)return;busy=false;status.textContent="";update();answer(question,data?.status==="ok"?w.topics[data.topic]:null,true,!["ok","human"].includes(data?.status));};chat.append(ask);}
+ chat.scrollTop=chat.scrollHeight;}};
+ if(!cfg.typing||window.matchMedia?.("(prefers-reduced-motion: reduce)").matches){done();return;}
  // Same bounded character-by-character approach as the Velar Dream assistant.
- let i=0;const speed=Math.min(25,Math.max(8,Math.floor(3500/letters.length)));
+ let i=0;const speed=Math.min(cfg.speed,Math.max(8,Math.floor(3500/letters.length)));
  const step=()=>{if(!root.isConnected)return;p.textContent=letters.slice(0,++i).join("");chat.scrollTop=chat.scrollHeight;if(i>=letters.length)done();else timer=setTimeout(step,speed);};timer=setTimeout(step,100);
  };
  for(const t of w.topics){const b=n("button",t[0]);b.type="button";b.onclick=()=>answer(t[0],t);topics.append(b);}
