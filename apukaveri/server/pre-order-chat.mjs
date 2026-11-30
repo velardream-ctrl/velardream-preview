@@ -24,7 +24,7 @@ export async function preliminaryChat({path,post,b,user,sql,json,now,env,url,cov
  if(!permitted)return json({},404);
  const other=user.id===helper?o.customer:helper;
  if(other===user.id)return json({},403);
- if(path==="/api/chat/pre/voice"&&!post){const mid=Number(url.searchParams.get("message"));if(!Number.isSafeInteger(mid)||mid<=0)return json({},400);return readVoice({sql,json,now,id,row:await sql("SELECT sender,body,deleted FROM visible_pre_messages WHERE order_id=? AND helper=? AND id=?",id,helper,mid).first()});}
+ if(path==="/api/chat/pre/voice"&&!post){const mid=Number(url.searchParams.get("message"));if(!Number.isSafeInteger(mid)||mid<=0)return json({},400);return readVoice({sql,json,now,secret:env.CHAT_VOICE_KEY,id,row:await sql("SELECT sender,body,deleted FROM visible_pre_messages WHERE order_id=? AND helper=? AND id=?",id,helper,mid).first()});}
  if(path==="/api/chat/pre/thread"&&!post){
   const before=Number(url.searchParams.get("before")||Number.MAX_SAFE_INTEGER);
   if(!Number.isSafeInteger(before)||before<=0)return json({},400);
@@ -40,7 +40,7 @@ export async function preliminaryChat({path,post,b,user,sql,json,now,env,url,cov
   return json(r.meta.changes?{revision:r.meta.last_row_id}:{error:"order_locked"},r.meta.changes?200:409);
  }
  if(path==="/api/chat/pre/send"&&post){
-  if(b.voice!==undefined){if(!env.invitationPilot)return json({},403);if(!canWrite)return json({error:"order_locked"},409);const result=await sendVoice({sql,db:env.DB,json,now,id,user,voice:b.voice,message:(body,token)=>sql("INSERT INTO pre_order_messages(order_id,helper,sender,body,created) SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM chat_voice WHERE token=?) AND EXISTS(SELECT 1 FROM orders WHERE id=? AND provider IS NULL AND cancelled=0 AND deleted_at IS NULL AND start>?)",id,helper,user.id,body,now,token,id,now)});if(result.ok&&env.queuePush)env.queuePush(notifyUser(sql,other,url.origin));return result;}
+  if(b.voice!==undefined){if(!env.invitationPilot)return json({},403);if(!canWrite)return json({error:"order_locked"},409);const result=await sendVoice({sql,db:env.DB,json,now,secret:env.CHAT_VOICE_KEY,id,user,voice:b.voice,message:(body,token)=>sql("INSERT INTO pre_order_messages(order_id,helper,sender,body,created) SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM chat_voice WHERE token=?) AND EXISTS(SELECT 1 FROM orders WHERE id=? AND provider IS NULL AND cancelled=0 AND deleted_at IS NULL AND start>?)",id,helper,user.id,body,now,token,id,now)});if(result.ok&&env.queuePush)env.queuePush(notifyUser(sql,other,url.origin));return result;}
   const body=typeof b.text==="string"?b.text.trim():"";
   if(!body||body.length>2000||reservedVoiceText(body))return json({},400);
   if(!canWrite)return json({error:"order_locked"},409);
