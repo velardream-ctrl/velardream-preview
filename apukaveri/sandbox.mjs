@@ -1423,6 +1423,18 @@ function showIntervals() {
   el("intervals").textContent =
     (rows || []).map((r) => r.start + "–" + r.end).join(", ") || "—";
 }
+const completionRatingCopy={
+ ru:{title:"Оцените выполненную работу",select:"Выберите от 1 до 5 звёзд",stars:"Оценка",low:"Если вы недовольны результатом, не подтверждайте работу — откройте спор.",finish:"Подтвердить работу и оценку",pay:"Подтвердить оценку и завершить оплату",held:"Окончательный расчёт после подтверждения. Предварительный резерв средств защищает обе стороны.",cash:"Подтвердите качество работы перед окончательным расчётом."},
+ fi:{title:"Arvioi tehty työ",select:"Valitse 1–5 tähteä",stars:"Arvosana",low:"Jos et ole tyytyväinen, älä vahvista työtä – avaa riita.",finish:"Vahvista työ ja arvio",pay:"Vahvista arvio ja viimeistele maksu",held:"Lopullinen maksu vahvistuksen jälkeen. Ennakkovaraus suojaa molempia osapuolia.",cash:"Vahvista työn laatu ennen lopullista maksua."},
+ en:{title:"Rate the completed work",select:"Choose 1–5 stars",stars:"Rating",low:"If you are dissatisfied, do not confirm the work – open a dispute.",finish:"Confirm work and rating",pay:"Confirm rating and finalize payment",held:"Final settlement follows confirmation. A prior hold protects both parties.",cash:"Confirm work quality before final settlement."}
+};
+function makeOrderStars(id,submit){
+ const w=completionRatingCopy[locale],box=document.createElement("div"),title=document.createElement("strong"),select=document.createElement("select"),picker=document.createElement("div"),status=document.createElement("p"),hint=document.createElement("p");
+ box.className="order-rating-box";title.textContent=w.title;select.id="stars-"+id;select.hidden=true;select.setAttribute("aria-hidden","true");select.tabIndex=-1;select.add(new Option("—",""));picker.className="order-star-picker";picker.setAttribute("role","group");picker.setAttribute("aria-label",w.title);status.className="order-rating-value";status.setAttribute("aria-live","polite");hint.className="order-rating-value";hint.textContent=w.low;hint.hidden=true;submit.disabled=true;
+ const buttons=[];const paint=value=>{select.value=value?String(value):"";for(const [i,b] of buttons.entries()){b.classList.toggle("selected",i<value);b.setAttribute("aria-pressed",String(i+1===value));}status.textContent=value?w.stars+": "+value+" / 5":w.select;hint.hidden=!(value&&value<=3);submit.disabled=!value;};
+ for(let i=1;i<=5;i++){select.add(new Option(i+"/5",i));const b=document.createElement("button");b.type="button";b.textContent="★";b.setAttribute("aria-label",w.stars+" "+i+" / 5");b.setAttribute("aria-pressed","false");b.addEventListener("click",()=>paint(i));b.addEventListener("keydown",e=>{if(!["ArrowLeft","ArrowRight","Home","End"].includes(e.key))return;e.preventDefault();const next=e.key==="Home"?1:e.key==="End"?5:Math.max(1,Math.min(5,i+(e.key==="ArrowRight"?1:-1)));paint(next);buttons[next-1].focus();});buttons.push(b);picker.append(b);}
+ select.onchange=()=>paint(Number(select.value));paint(0);box.append(title,picker,status,hint,select);return box;
+}
 const ratingCopy = {
   fi: ["Arvioi tekijä", "Lähetä arvio", "Arvio", "Ei arvioita vielä"],
   ru: ["Оцените помощника", "Отправить оценку", "Оценка", "Пока без оценок"],
@@ -1712,16 +1724,10 @@ async function orders(onlyIfChanged=false) {
       const copy = ratingCopy[locale];
       if (row.stars) label.textContent = copy[2] + " " + row.stars + "/5";
       else {
-        label.textContent = copy[0];
-        const select = document.createElement("select");
-        select.id = "stars-" + row.id;
-        select.add(new Option("—", ""));
-        for (let stars = 1; stars <= 5; stars++) select.add(new Option(stars + "/5", stars));
         const submit = document.createElement("button");
         submit.dataset.rateOrder = row.id;
         submit.textContent = copy[1];
-        label.append(select);
-        li.append(label, submit);
+        li.append(makeOrderStars(row.id,submit),submit);
       }
       if (row.stars) li.append(label);
     }
@@ -1766,6 +1772,7 @@ async function orders(onlyIfChanged=false) {
         btn.textContent = k === 42 ? card[8] : k === 44 ? ({ru:"Открыть спор",fi:"Avaa riita",en:"Open dispute"}[locale]) : t(k);
         btn.dataset.confirm = row.id;
         btn.dataset.key = k;if(k===44)btn.classList.add("dispute-open");
+        if(k===42){const w=completionRatingCopy[locale];btn.textContent=needsPayment?w.pay:w.finish;const note=document.createElement("p");note.className="order-rating-value";note.textContent=needsPayment?w.held:w.cash;li.append(makeOrderStars(row.id,btn),note);}
         li.append(btn);
       }
     }
@@ -1991,6 +1998,7 @@ el("app").onclick = async (e) => {
         id: Number(e.target.dataset.confirm),
         topic: k === 43 ? "cash" : "completion",
         answer: k === 44 ? "dispute" : "yes",
+        ...(k===42?{stars:Number(val("stars-"+e.target.dataset.confirm))}:{}),
       });
     }
     if (e.target.dataset.chooseHelper) {
