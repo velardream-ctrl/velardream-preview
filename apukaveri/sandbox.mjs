@@ -1423,17 +1423,18 @@ function showIntervals() {
   el("intervals").textContent =
     (rows || []).map((r) => r.start + "–" + r.end).join(", ") || "—";
 }
+const ratingStepCopy={ru:{save:"Сохранить оценку",saved:"Оценка сохранена",pay:"Оплатить выполненную работу",finish:"Подтвердить выполнение",low:"Можно оплатить работу с низкой оценкой или открыть спор. Выбор за вами.",change:"Изменить оценку"},fi:{save:"Tallenna arvio",saved:"Arvio tallennettu",pay:"Maksa tehty työ",finish:"Vahvista työn suoritus",low:"Voit maksaa työn matalalla arvosanalla tai avata riidan.",change:"Muuta arviota"},en:{save:"Save rating",saved:"Rating saved",pay:"Pay for completed work",finish:"Confirm completion",low:"You can pay with a low rating or open a dispute. The choice is yours.",change:"Change rating"}};
 const completionRatingCopy={
  ru:{title:"Оцените выполненную работу",select:"Выберите от 1 до 5 звёзд",stars:"Оценка",low:"Если вы недовольны результатом, не подтверждайте работу — откройте спор.",finish:"Подтвердить работу и оценку",pay:"Подтвердить оценку и завершить оплату",held:"Окончательный расчёт после подтверждения. Предварительный резерв средств защищает обе стороны.",cash:"Подтвердите качество работы перед окончательным расчётом."},
  fi:{title:"Arvioi tehty työ",select:"Valitse 1–5 tähteä",stars:"Arvosana",low:"Jos et ole tyytyväinen, älä vahvista työtä – avaa riita.",finish:"Vahvista työ ja arvio",pay:"Vahvista arvio ja viimeistele maksu",held:"Lopullinen maksu vahvistuksen jälkeen. Ennakkovaraus suojaa molempia osapuolia.",cash:"Vahvista työn laatu ennen lopullista maksua."},
  en:{title:"Rate the completed work",select:"Choose 1–5 stars",stars:"Rating",low:"If you are dissatisfied, do not confirm the work – open a dispute.",finish:"Confirm work and rating",pay:"Confirm rating and finalize payment",held:"Final settlement follows confirmation. A prior hold protects both parties.",cash:"Confirm work quality before final settlement."}
 };
-function makeOrderStars(id,submit){
+function makeOrderStars(id,submit,initial=0){
  const w=completionRatingCopy[locale],box=document.createElement("div"),title=document.createElement("strong"),select=document.createElement("select"),picker=document.createElement("div"),status=document.createElement("p"),hint=document.createElement("p");
- box.className="order-rating-box";title.textContent=w.title;select.id="stars-"+id;select.hidden=true;select.setAttribute("aria-hidden","true");select.tabIndex=-1;select.add(new Option("—",""));picker.className="order-star-picker";picker.setAttribute("role","group");picker.setAttribute("aria-label",w.title);status.className="order-rating-value";status.setAttribute("aria-live","polite");hint.className="order-rating-value";hint.textContent=w.low;hint.hidden=true;submit.disabled=true;
+ box.className="order-rating-box";title.textContent=w.title;select.id="stars-"+id;select.hidden=true;select.setAttribute("aria-hidden","true");select.tabIndex=-1;select.add(new Option("—",""));picker.className="order-star-picker";picker.setAttribute("role","group");picker.setAttribute("aria-label",w.title);status.className="order-rating-value";status.setAttribute("aria-live","polite");hint.className="order-rating-value";hint.textContent=ratingStepCopy[locale].low;hint.hidden=true;submit.disabled=true;
  const buttons=[];const paint=value=>{select.value=value?String(value):"";for(const [i,b] of buttons.entries()){b.classList.toggle("selected",i<value);b.setAttribute("aria-pressed",String(i+1===value));}status.textContent=value?w.stars+": "+value+" / 5":w.select;hint.hidden=!(value&&value<=3);submit.disabled=!value;};
  for(let i=1;i<=5;i++){select.add(new Option(i+"/5",i));const b=document.createElement("button");b.type="button";b.textContent="★";b.setAttribute("aria-label",w.stars+" "+i+" / 5");b.setAttribute("aria-pressed","false");b.addEventListener("click",()=>paint(i));b.addEventListener("keydown",e=>{if(!["ArrowLeft","ArrowRight","Home","End"].includes(e.key))return;e.preventDefault();const next=e.key==="Home"?1:e.key==="End"?5:Math.max(1,Math.min(5,i+(e.key==="ArrowRight"?1:-1)));paint(next);buttons[next-1].focus();});buttons.push(b);picker.append(b);}
- select.onchange=()=>paint(Number(select.value));paint(0);box.append(title,picker,status,hint,select);return box;
+ select.onchange=()=>paint(Number(select.value));paint(initial);box.append(title,picker,status,hint,select);return box;
 }
 const ratingCopy = {
   fi: ["Arvioi tekijä", "Lähetä arvio", "Arvio", "Ei arvioita vielä"],
@@ -1696,7 +1697,7 @@ async function orders(onlyIfChanged=false) {
       li.append(payment);
     }
     if (buyer && row.provider && !row.cancelled && needsPayment && !row.wallet_paid &&
-        !disputed && (!row.card_status || row.card_status === "expired")) {
+        !disputed && (!row.card_status || row.card_status === "expired") && (row.end>Date.now()||row.rating_prepared)) {
       const actions = document.createElement("div");
       actions.className = "actions";
       if (row.end <= Date.now() + 518400000) {
@@ -1763,16 +1764,22 @@ async function orders(onlyIfChanged=false) {
       (row.customer === me.id || row.provider === me.id)
     ) {
       for (const k of [
-        ...(buyer && !alreadyAnswered && !disputed && (!needsPayment || row.wallet_paid ||
-          row.card_status === "reserved") ? [42] : []),
-        ...(!disputed&&["cash", "split"].includes(row.model) ? [43] : []),
+        ...(buyer && !alreadyAnswered && !disputed && row.end<=Date.now() ? [42] : []),
+        ...(!disputed&&["cash", "split"].includes(row.model)&&(!buyer||row.rating_prepared||completed) ? [43] : []),
         ...(!row.dispute_status ? [44] : []),
       ]) {
         const btn = document.createElement("button");
         btn.textContent = k === 42 ? card[8] : k === 44 ? ({ru:"Открыть спор",fi:"Avaa riita",en:"Open dispute"}[locale]) : t(k);
         btn.dataset.confirm = row.id;
         btn.dataset.key = k;if(k===44)btn.classList.add("dispute-open");
-        if(k===42){const w=completionRatingCopy[locale];btn.textContent=needsPayment?w.pay:w.finish;const note=document.createElement("p");note.className="order-rating-value";note.textContent=needsPayment?w.held:w.cash;li.append(makeOrderStars(row.id,btn),note);}
+        if(k===42){
+          const w=completionRatingCopy[locale],step=ratingStepCopy[locale],save=document.createElement("button");save.type="button";save.dataset.prepareRating=row.id;save.textContent=row.rating_prepared?step.change:step.save;
+          if(row.rating_prepared){const saved=document.createElement("p");saved.className="order-rating-value";saved.textContent=step.saved+" · "+ "★".repeat(row.rating_prepared)+" ("+row.rating_prepared+"/5)";li.append(saved);if(row.rating_prepared<=3){const hint=document.createElement("p");hint.textContent=step.low;li.append(hint);}}
+          const ratingBox=makeOrderStars(row.id,save);if(row.rating_prepared){const edit=document.createElement("details"),summary=document.createElement("summary");summary.textContent=step.change;edit.append(summary,ratingBox,save);li.append(edit);}else li.append(ratingBox,save);
+          const note=document.createElement("p");note.className="order-rating-value";note.textContent=needsPayment?w.held:w.cash;li.append(note);
+          if(!row.rating_prepared||needsPayment&&!row.wallet_paid&&row.card_status!=="reserved")continue;
+          btn.textContent=needsPayment?step.pay:step.finish;
+        }
         li.append(btn);
       }
     }
@@ -1933,6 +1940,7 @@ el("app").onclick = async (e) => {
     }
     if (e.target.dataset.cardReserve) await api("payment/reserve", { id: Number(e.target.dataset.cardReserve) });
     if (e.target.dataset.walletPay) await api("wallet/pay", { id: Number(e.target.dataset.walletPay) });
+    if(e.target.dataset.prepareRating){const id=Number(e.target.dataset.prepareRating);await api("rating/prepare",{id,stars:Number(val("stars-"+id))});}
     if (e.target.dataset.rateOrder) {
       const id = Number(e.target.dataset.rateOrder);
       await api("rating", { id, stars: Number(val("stars-" + id)) });
@@ -1998,7 +2006,7 @@ el("app").onclick = async (e) => {
         id: Number(e.target.dataset.confirm),
         topic: k === 43 ? "cash" : "completion",
         answer: k === 44 ? "dispute" : "yes",
-        ...(k===42?{stars:Number(val("stars-"+e.target.dataset.confirm))}:{}),
+
       });
     }
     if (e.target.dataset.chooseHelper) {
