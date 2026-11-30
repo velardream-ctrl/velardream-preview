@@ -1068,6 +1068,24 @@ function paintDirectoryTarget(){
  b.disabled=!h.services.some(s=>s.id===Number(el("orderCategory").value)&&(orderHelpMode==="free"?s.free:s.paid));
 }
 function openHelperDirectory(id=null,order=null){if(me?.pilot_role!=="customer")return;directoryId=id;directoryOrder=order;directoryOffset=0;navigateScreen("helpers");}
+function directoryServiceIcons(services){
+ const w=directoryWords[locale],n=(tag,text)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;return e;};
+ const root=n("div"),row=n("div"),tip=n("div");root.className="directory-services";row.className="directory-service-icons";tip.className="directory-service-tip";tip.hidden=true;tip.setAttribute("role","status");
+ let active=null,expanded=false;
+ const close=()=>{if(active)active.setAttribute("aria-expanded","false");active=null;tip.hidden=true;tip.replaceChildren();};
+ for(const service of services){
+  const category=cats.find(c=>c.id===service.id),name=category?.[locale]||"#"+service.id,mode=[service.free?w.free:"",service.paid?w.paid:""].filter(Boolean).join(" / ");
+  const b=n("button"),icon=n("span");b.type="button";b.className="directory-service-icon";b.setAttribute("aria-label",name+(mode?" · "+mode:""));b.setAttribute("aria-expanded","false");b.dataset.serviceId=String(service.id);icon.setAttribute("aria-hidden","true");if(service.id===13)icon.innerHTML=volunteerIcon;else icon.textContent=category?.icon||"🤝";b.append(icon);
+  b.onclick=()=>{if(active===b){close();return;}close();active=b;b.setAttribute("aria-expanded","true");tip.replaceChildren(n("strong",name),n("small",mode));tip.hidden=false;};row.append(b);
+ }
+ const icons=[...row.children];
+ if(icons.length>8){
+  const more=n("button","+"+(icons.length-8));more.type="button";more.className="directory-service-more";more.setAttribute("aria-expanded","false");more.setAttribute("aria-label",w.more+" ("+(icons.length-8)+")");
+  const paint=()=>{icons.forEach((b,i)=>b.hidden=!expanded&&i>=8);more.textContent=expanded?"−":"+"+(icons.length-8);more.setAttribute("aria-expanded",String(expanded));if(active?.hidden)close();};
+  more.onclick=()=>{expanded=!expanded;paint();};row.append(more);paint();
+ }
+ root.addEventListener("keydown",e=>{if(e.key==="Escape"&&active){const b=active;close();b.focus();}});root.append(row,tip);return root;
+}
 async function loadHelperDirectory(append=false){
  const root=el("helperDirectory"),list=el("directoryList");if(!root||!list||me?.pilot_role!=="customer")return;
  const w=directoryWords[locale],seq=++directorySeq,account=me.id,n=(tag,text)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;return e;};
@@ -1082,7 +1100,7 @@ async function loadHelperDirectory(append=false){
   for(const h of result.helpers){
    const card=n("section");card.className="directory-card";const head=n("div");head.className="directory-card-head";const title=n("strong",h.alias+" · #"+h.user),status=n("small",h.available?w.available:w.unavailable);head.append(title,status);
    const rating=h.rating_count?"★ "+Number(h.rating).toFixed(1)+" ("+h.rating_count+")":ratingCopy[locale][3];
-   const services=h.services.map(s=>(cats.find(c=>c.id===s.id)?.[locale]||"#"+s.id)+" ("+[s.free?w.free:"",s.paid?w.paid:""].filter(Boolean).join(" / ")+")").join(" · ");
+   const services=directoryServiceIcons(h.services);
    const cv=publicCv(h);if(requested)cv.open=true;
    const actions=n("div");actions.className="directory-actions";const favourite=n("button",h.favourite?w.saved:w.add),create=n("button",w.new),offer=n("button",w.offer);for(const b of [favourite,create,offer])b.type="button";
    favourite.onclick=async()=>{favourite.disabled=true;try{await api("favourites",{helper:h.user,enabled:!h.favourite});h.favourite=!h.favourite;favourite.textContent=h.favourite?w.saved:w.add;}catch{noticeToast(w.error,{error:true});}finally{favourite.disabled=false;}};
@@ -1091,7 +1109,7 @@ async function loadHelperDirectory(append=false){
    const choices=n("div");choices.className="directory-order-choices";choices.hidden=true;
    const send=async o=>{if(!confirm(w.confirm))return;offer.disabled=true;try{await api("orders/offer-helper",{id:o.id,helper:h.user,revision:o.revision});directoryOrder=null;noticeToast(w.sent,{dest:"orders"});navigateScreen("orders");await orders();}catch{noticeToast(w.error,{error:true});}finally{offer.disabled=!h.available;}};
    offer.onclick=async()=>{if(selected){await send(selected);return;}if(!choices.hidden){choices.hidden=true;return;}offer.disabled=true;try{const rows=await api("orders");const suitable=rows.filter(o=>o.customer===me.id&&!o.provider&&!o.candidate&&!o.cancelled&&!o.deleted_at&&o.start>Date.now()&&(!o.target||o.target_declined)&&o.city===h.city&&h.services.some(s=>s.id===o.category&&(o.labour||o.reimbursement?s.paid:s.free)));choices.replaceChildren(n("strong",w.choose));if(!suitable.length)choices.append(n("p",w.none));for(const o of suitable){const b=n("button","#"+o.id+" · "+(cats.find(c=>c.id===o.category)?.[locale]||o.category)+" · "+new Date(o.start).toLocaleString(locale,{timeZone:"Europe/Helsinki"}));b.type="button";b.onclick=()=>send(o);choices.append(b);}choices.hidden=false;}catch{noticeToast(w.error,{error:true});}finally{offer.disabled=false;}};
-   actions.append(favourite,create,offer);card.append(head,n("p",h.city+" · "+rating),n("p",services),cv,actions,choices);list.append(card);
+   actions.append(favourite,create,offer);card.append(head,n("p",h.city+" · "+rating),services,cv,actions,choices);list.append(card);
   }
   directoryOffset+=result.helpers.length;if(directoryOffset<result.total){const more=n("button",w.more);more.type="button";more.className="directory-more";more.onclick=()=>loadHelperDirectory(true);list.append(more);}
  }catch{if(seq===directorySeq)list.replaceChildren(n("p",w.error));}
