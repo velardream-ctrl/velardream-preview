@@ -55,6 +55,7 @@ try{
    await page.locator('[data-action="7"]').click();
    await page.locator('.role-choice.helper[aria-pressed="true"]').waitFor();
    assert.equal(await page.locator(".role-links button").count(),7);
+   assert.equal(await page.locator(".role-links.helper button").last().getAttribute("data-screen-link"),"support");
    assert.equal(await page.locator(".volunteer-card .volunteer-icon").count(),1);
    page.on("dialog",d=>d.accept());
    await page.locator('.role-choice.customer').click();
@@ -62,6 +63,7 @@ try{
    assert.equal(await page.locator(".volunteer-card").count(),0);
    assert.equal(await page.locator(".role-menu-label").count(),0);
    assert.equal(await page.locator(".role-links.customer button").count(),8);
+   assert.equal(await page.locator(".role-links.customer button").last().getAttribute("data-screen-link"),"support");
    assert.equal(await page.locator(".role-links.customer button").first().getAttribute("data-screen-link"),"helpers");
    assert.equal(await page.locator(".role-directory-link svg").count(),1);
    for(const width of [375,390,414]){
@@ -105,7 +107,7 @@ try{
    await page.locator('.role-choice.helper').click();
    await page.locator('.role-choice.helper[aria-pressed="true"]').waitFor();
    assert.equal((await (await context.request.get(base+"/api/me")).json()).id,101);
-   await page.locator('.role-links button').last().click();
+   await page.locator('.role-links.helper [data-screen-link="profile"]').click();
    await page.locator("#helperCv").waitFor({state:"visible"});
    await page.locator("#cv-bio").fill("I can assist with routine tasks and careful dog walking.");
    await page.locator("#cv-experience").fill("Several years of helping neighbours.");
