@@ -36,13 +36,14 @@ export async function orderChat({path,post,b,user,sql,json,now,env,url,covers}) 
     const r=await sql("INSERT INTO events(actor,order_id,kind) SELECT ?,?,'chat_support_resolved' WHERE ?=(SELECT MAX(seq) FROM events WHERE order_id=? AND kind IN ('chat_support_requested','disputed','dispute_opened','dispute_escalated')) AND NOT EXISTS(SELECT 1 FROM events WHERE order_id=? AND kind='chat_support_resolved' AND seq>?) AND NOT EXISTS(SELECT 1 FROM order_disputes WHERE order_id=? AND status='open')",user.id,b.id,b.seq,b.id,b.id,b.seq,b.id).run();
     return json({},r.meta.changes?200:409);
   }
-  if(path==="/api/chat/support-read"&&post){
+  if(["/api/chat/support-read","/api/chat/support-voice"].includes(path)&&post){
     if(!user.owner)return json({},403);
     if(!Number.isSafeInteger(b.id))return json({},400);
     const permitted=await sql("SELECT 1 FROM events WHERE order_id=? AND kind IN ('chat_support_requested','disputed','dispute_opened','dispute_escalated') LIMIT 1",b.id).first();
     const privateCase=await sql("SELECT 1 FROM order_disputes WHERE order_id=? AND escalated=0",b.id).first();
     if(privateCase)return json({},403);
     if(!permitted)return json({},403);
+    if(path==="/api/chat/support-voice"){if(!Number.isSafeInteger(b.message)||b.message<=0)return json({},400);return readVoice({sql,json,now,id:b.id,row:await sql("SELECT sender,body,deleted FROM visible_order_messages WHERE order_id=? AND id=?",b.id,b.message).first()});}
     await sql("INSERT INTO events(actor,order_id,kind) VALUES(?,?,'chat_support_viewed')",user.id,b.id).run();
     const before=b.before??Number.MAX_SAFE_INTEGER;
     if(!Number.isSafeInteger(before)||before<=0)return json({},400);
