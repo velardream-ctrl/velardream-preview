@@ -166,6 +166,42 @@ export default {
         ).run();
         return code;
       }
+      // Owner invitations are one-use pilot credentials, not email verification.
+      if(path==="/api/admin/invitations"&&post){
+        if(!env.invitationPilot||!adminMode||!user?.owner)return json({},403);
+        if(b.action==="create"){
+          const token=await issue(user.id,"pilot_invite",7*86400000);
+          return json({token,expires:now+7*86400000},201);
+        }
+        if(b.action==="revoke"){
+          await sql("DELETE FROM tokens WHERE user=? AND purpose='pilot_invite'",user.id).run();
+          return json({ok:true});
+        }
+        return json({},400);
+      }
+      if(path==="/api/pilot/register"&&post){
+        if(!env.invitationPilot)return json({},404);
+        if(user)return json({error:"already_signed_in"},409);
+        if(typeof b.invite!=="string"||!/^[a-f0-9-]{36}$/.test(b.invite)||typeof b.login!=="string"||!/^[a-z0-9]{3,24}$/.test(b.login)||typeof b.password!=="string"||b.password.length<12||b.password.length>128||!["customer","helper"].includes(b.role)||b.termsVersion!==termsVersion||b.privacyVersion!==privacyVersion||!Object.hasOwn(registrationCopy,b.locale)||b.acceptTerms!==true||b.ackPrivacy!==true)return json({error:"invalid_registration"},400);
+        const email="demo-"+b.login+"@example.invalid",inviteHash=await digest(b.invite);
+        const eligible="SELECT t.user FROM tokens t JOIN accounts a ON a.id=t.user WHERE t.hash=? AND t.purpose='pilot_invite' AND t.expires>? AND a.owner=1 AND a.account_state='active'";
+        if(!await sql(eligible,inviteHash,now).first())return json({error:"invalid_invitation"},403);
+        if(await sql("SELECT id FROM accounts WHERE email=?",email).first())return json({error:"login_taken"},409);
+        const hash=await password(b.password,crypto.randomUUID());
+        let result;
+        try{
+          result=await env.DB.batch([
+            sql("INSERT INTO accounts(email,password,verified,owner,pilot_role) SELECT ?,?,1,0,? WHERE EXISTS("+eligible+")",email,hash,b.role,inviteHash,now),
+            sql("INSERT INTO profiles(user,alias,available) SELECT id,'Demo '||id,0 FROM accounts WHERE email=? AND password=?",email,hash),
+            sql("INSERT INTO registration_terms(account_id,terms_version,privacy_version,language) SELECT id,?,?,? FROM accounts WHERE email=? AND password=?",termsVersion,privacyVersion,b.locale,email,hash),
+            sql("DELETE FROM tokens WHERE hash=? AND purpose='pilot_invite' AND EXISTS(SELECT 1 FROM accounts WHERE email=? AND password=?)",inviteHash,email,hash)
+          ]);
+        }catch{return json({error:"registration_conflict"},409);}
+        if(!result[0].meta.changes||!result[3].meta.changes)return json({error:"invalid_invitation"},403);
+        const account=await sql("SELECT id FROM accounts WHERE email=?",email).first();
+        const token=await issue(account.id,"session",86400000);
+        return json({ok:true},201,{"Set-Cookie":"ak_session="+token+"; HttpOnly; SameSite=Strict; Path=/"+(url.protocol==="https:"?"; Secure":"")});
+      }
       async function workspaceFor(account,role,create=false){
         if(!["customer","helper"].includes(role)||!account?.pilot_role||account.owner||account.account_state==="blocked"||account.account_state==="deleted")return null;
         const linked=await sql("SELECT a.id,a.pilot_role,a.account_state,a.verified FROM same_person_accounts s JOIN accounts a ON a.id=s.related_id WHERE s.account_id=?",account.id).first();
