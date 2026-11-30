@@ -711,9 +711,20 @@ const panelCopy={
 function volunteerCard(){
  const w=panelCopy[locale];return '<section class="volunteer-card">'+volunteerIcon+'<div><h2>'+w.volunteer+'</h2><p>'+w.volunteerDesc+'</p><button type="button" data-volunteer-go>'+w[me.pilot_role==="helper"?"choose":"request"]+'</button></div></section>';
 }
+const helperStepIds=["helperCv","serviceFieldset","businessForm","helperReview"];
+let selectedHelperStep="helperCv",helperStepAccount=null;
+function selectHelperStep(id,{scroll=false}={}){
+ if(!helperStepIds.includes(id)||me?.pilot_role!=="helper")return;
+ const nav=el("helperSettings")?.querySelector(".helper-steps");if(!nav)return;
+ const heading=el("helperSettings").querySelector("h2"),top=heading?.getBoundingClientRect().top??0;
+ selectedHelperStep=id;
+ for(const key of helperStepIds){const panel=el(key);if(panel)panel.hidden=key!==id;}
+ for(const b of nav.querySelectorAll("[data-helper-step]")){if(b.dataset.helperStep===id)b.setAttribute("aria-current","step");else b.removeAttribute("aria-current");}
+ if(scroll&&heading&&(top<0||nav.getBoundingClientRect().bottom>innerHeight-100))heading.scrollIntoView({block:"start"});
+}
 function helperSteps(){
- const w=panelCopy[locale],ids=["helperCv","serviceFieldset","businessForm","helperReview"];
- return '<nav class="helper-steps" aria-label="'+cvCopy[locale].title+'">'+w.steps.map((label,i)=>'<button type="button" data-helper-step="'+ids[i]+'" aria-current="'+(i===0?"step":"false")+'"><span>'+(i+1)+'</span><small>'+label+'</small></button>').join("")+'</nav>';
+ const w=panelCopy[locale],ids=helperStepIds;
+ return '<nav class="helper-steps" aria-label="'+cvCopy[locale].title+'">'+w.steps.map((label,i)=>'<button type="button" data-helper-step="'+ids[i]+'" aria-controls="'+ids[i]+'" '+(ids[i]===selectedHelperStep?'aria-current="step"':"")+'><span>'+(i+1)+'</span><small>'+label+'</small></button>').join("")+'</nav>';
 }
 function showServiceChoices(){
   const holder=el("serviceChoices");
@@ -852,6 +863,7 @@ function navigateScreen(key,{historyMode="push",resetScroll=true}={}){
   key=allowedScreen(key,me.pilot_role);
   const changed=activeScreen!==key;
   activeScreen=key;
+  el("walletPanel")?.classList.toggle("wallet-static-for-helper-profile",key==="profile"&&me.pilot_role==="helper");
   el("walletPanel")?.classList.toggle("wallet-hidden-for-support",key==="support"||key==="helpers"||key==="helper-profile");
   for(const section of document.querySelectorAll("[data-app-screen]"))section.hidden=section.dataset.appScreen!==key;
   selectNav(key);
@@ -1233,6 +1245,8 @@ function entryMarkup(){
  return '<button type="button" class="entry-back" data-entry-role="back">‹ '+c.back+'</button><article class="entry-login '+entryRole+'"><div class="entry-login-heading">'+uiIcon(entryRole==="customer"?"taskList":"helpingHand")+'<h1>'+c[entryRole+"Login"]+'</h1></div><p>'+c.invite+'</p>'+'<label>'+inviteWords[locale].entry+'<input id="email" type="text" required autocomplete="username" autocapitalize="none" spellcheck="false"></label>'+field(4,'<input id="pwd" type="password" required autocomplete="current-password">')+'<label class="entry-remember"><input id="remember" type="checkbox" checked><span>'+t(5)+'</span></label><button type="button" data-action="7" class="entry-submit">'+t(7)+'</button></article>'+legal;
 }
 function render() {
+  const stepAccount=me?.pilot_role==="helper"?me.id:null;
+  if(stepAccount!==helperStepAccount){selectedHelperStep="helperCv";helperStepAccount=stepAccount;}
   if(!me)configureTranslation();
   resetNotificationState(me?.id??null);
   repeatTarget = null;directoryTarget=null;
@@ -1404,6 +1418,7 @@ function render() {
     el("orderMunicipalityLabel").textContent = orderMunicipality;
     el("available").checked = !!me.available;
     organizeScreens();
+    if(me.pilot_role==="helper")selectHelperStep(selectedHelperStep);
     formBaselines={};for(const key of ["order","personal","services","cv","business"])markFormSaved(key);
     chatUI.refresh();
   }
@@ -1876,8 +1891,8 @@ el("app").onclick = async (e) => {
   const modeButton=e.target.closest("button[data-help-mode]");if(modeButton){setOrderHelpMode(modeButton.dataset.helpMode);if(directoryTarget)paintDirectoryTarget();else{repeatTarget=null;el("repeatOrder").hidden=true;}return;}
   const viewButton=e.target.closest("button[data-catalogue-view]");if(viewButton){catalogueView=viewButton.dataset.catalogueView;try{localStorage.setItem("apukaveri-catalogue-view",catalogueView);}catch{}drawCatalogue();return;}
   const categoryButton=e.target.closest("button[data-catalogue-category]");if(categoryButton&&!categoryButton.disabled){const id=Number(categoryButton.dataset.catalogueCategory);setOrderHelpMode(orderHelpMode,{category:id});if(directoryTarget)paintDirectoryTarget();else{repeatTarget=null;el("repeatOrder").hidden=true;}el("catalogueChoices").querySelector('[data-catalogue-category="'+id+'"]')?.focus({preventScroll:true});return;}
-  const step=e.target.closest("button[data-helper-step]");if(step){for(const b of document.querySelectorAll("[data-helper-step]"))b.setAttribute("aria-current",b===step?"step":"false");el(step.dataset.helperStep)?.scrollIntoView({block:"start",behavior:"smooth"});return;}
-  if(e.target.closest("button[data-volunteer-go]")){if(me.pilot_role==="helper"){navigateScreen("profile");el("serviceFieldset")?.scrollIntoView({block:"start"});const v=el("serviceChoices")?.querySelector('input[value="13"]');if(v&&!v.disabled){v.checked=true;v.dispatchEvent(new Event("change"));}}else{navigateScreen("create");setOrderHelpMode("free",{category:13});el("orderCatalogue").scrollIntoView({block:"start"});}return;}
+  const step=e.target.closest("button[data-helper-step]");if(step){selectHelperStep(step.dataset.helperStep,{scroll:true});return;}
+  if(e.target.closest("button[data-volunteer-go]")){if(me.pilot_role==="helper"){navigateScreen("profile");selectHelperStep("serviceFieldset");el("helperSettings")?.querySelector("h2")?.scrollIntoView({block:"start"});const v=el("serviceChoices")?.querySelector('input[value="13"]');if(v&&!v.disabled){v.checked=true;v.dispatchEvent(new Event("change"));}}else{navigateScreen("create");setOrderHelpMode("free",{category:13});el("orderCatalogue").scrollIntoView({block:"start"});}return;}
   const orderTab=e.target.closest("button[data-order-tab]");if(orderTab){selectOrderTab(orderTab.dataset.orderTab);return;}
   const navButton=e.target.closest("button[data-nav],button[data-screen-link]");
   if(navButton?.dataset.nav==="chat"&&navButton.closest("#bottomNav")){
@@ -2079,7 +2094,7 @@ el("app").onclick = async (e) => {
     if (i === 7) await refresh();
     if (i === 16) {
       const services=selectedServices(),notice=el("serviceNotice"),target=e.target;
-      if(me.pilot_role==="helper"&&el("available").checked&&!cvReady(me)){noticeToast(cvCopy[locale].missing,{error:true});el("helperCv")?.scrollIntoView({block:"center"});return;}
+      if(me.pilot_role==="helper"&&el("available").checked&&!cvReady(me)){noticeToast(cvCopy[locale].missing,{error:true});selectHelperStep("helperCv",{scroll:true});return;}
       if(!services.length){noticeToast(servicesCopy[locale].empty,{error:true});return;}
       const kinds=cats.filter(c=>services.includes(c.id)&&c.specialty_kind).map(c=>c.specialty_kind),specialties=selectedSpecialties.filter(key=>kinds.some(kind=>validSpecialty(kind,key)));
       if(kinds.some(kind=>!specialties.some(key=>validSpecialty(kind,key)))){noticeToast(specialtyCopy[locale].required,{error:true});return;}
