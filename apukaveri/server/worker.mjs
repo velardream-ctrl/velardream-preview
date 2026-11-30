@@ -389,8 +389,11 @@ export default {
         if(!user.owner)return json({},403);
         if(b.action==="rule"){
           const cat=await sql("SELECT restricted FROM categories WHERE id=?",b.category).first();
-          if(!cat||typeof b.free!=="boolean"||typeof b.paid!=="boolean"||cat.restricted&&(b.free||b.paid)||b.category===13&&b.paid)return json({},400);
-          await env.DB.batch([sql("INSERT INTO service_access_rules(category,free_allowed,business_paid) VALUES(?,?,?) ON CONFLICT(category) DO UPDATE SET free_allowed=excluded.free_allowed,business_paid=excluded.business_paid",b.category,Number(b.free),Number(b.paid)),sql("INSERT INTO events(actor,kind,detail) VALUES(?,?,?)",user.id,"service_access_changed",JSON.stringify(b))]);return json({});
+          if(!cat||typeof b.free!=="boolean"||typeof b.paid!=="boolean"||(b.active!==undefined&&typeof b.active!=="boolean")||b.category===13&&b.paid)return json({},400);
+          const active=b.active??!cat.restricted;
+          if(!active&&(b.free||b.paid))return json({},400);
+          if(cat.restricted&&active&&(!env.invitationPilot||b.confirmRestricted!==true))return json({},403);
+          await env.DB.batch([sql("UPDATE categories SET restricted=? WHERE id=?",Number(!active),b.category),sql("INSERT INTO service_access_rules(category,free_allowed,business_paid) VALUES(?,?,?) ON CONFLICT(category) DO UPDATE SET free_allowed=excluded.free_allowed,business_paid=excluded.business_paid",b.category,Number(b.free),Number(b.paid)),sql("INSERT INTO events(actor,kind,detail) VALUES(?,?,?)",user.id,"service_access_changed",JSON.stringify({...b,active}))]);return json({});
         }
         if(b.action==="draft-limit"){
           if(!Number.isSafeInteger(b.cents)||b.cents<0||b.cents>1000000)return json({},400);

@@ -109,6 +109,17 @@ test("one credential switches roles; résumé and free/business admission",async
  assert.equal(one("SELECT count(*) n FROM pilot_workspace_origins WHERE primary_account=102").n,1);
  const rules=await (await success(await call("admin/helper-access",undefined,owner))).json();
  assert.equal(rules.policy.proposed_monthly_cents,20000);
+ const openCategory={action:"rule",category:7,active:true,free:true,paid:false};
+ assert.equal(one("SELECT restricted FROM categories WHERE id=7").restricted,1);
+ assert.equal((await call("admin/helper-access",openCategory,owner)).status,403);
+ assert.equal((await call("admin/helper-access",{...openCategory,confirmRestricted:true},helper)).status,401);
+ await success(await call("admin/helper-access",{...openCategory,confirmRestricted:true},owner));
+ assert.equal(one("SELECT restricted FROM categories WHERE id=7").restricted,0);
+ assert.equal(one("SELECT free_allowed FROM service_access_rules WHERE category=7").free_allowed,1);
+ assert.equal((await call("admin/helper-access",{...openCategory,active:false},owner)).status,400);
+ await success(await call("admin/helper-access",{...openCategory,active:false,free:false},owner));
+ assert.equal(one("SELECT restricted FROM categories WHERE id=7").restricted,1);
+ assert.equal((await call("admin/helper-access",{...openCategory,category:13,paid:true},owner)).status,400);
  await success(await call("admin/helper-access",{action:"rule",category:3,free:false,paid:false},owner));
  assert.ok(!(await (await call("search",{...next,start:start+21600000,end:start+25200000},buyer)).json()).some(x=>x.user===me.id));
 });

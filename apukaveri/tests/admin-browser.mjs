@@ -45,6 +45,15 @@ try{
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,"overflow "+width);
  }
  await page.setViewportSize({width:390,height:844});
+ await page.goto(base+"/admin#services");
+ const service=page.locator('[data-service-rule="7"]');await service.waitFor();
+ const active=service.locator('[data-rule-field="active"]'),free=service.locator('[data-rule-field="free"]'),save=service.locator(".service-rule-save");
+ assert.equal(await active.isChecked(),false);assert.ok(await free.isDisabled());assert.ok(await save.isDisabled());
+ await active.check();await free.check();page.once("dialog",d=>d.accept());await save.click();
+ await page.waitForFunction(()=>document.querySelector('[data-service-rule="7"] .service-rule-save')?.disabled===true);
+ for(const width of [320,390,768,1440]){await page.setViewportSize({width,height:900});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));assert.equal(await free.evaluate(el=>getComputedStyle(el.parentElement).display),"flex");}
+ await page.setViewportSize({width:390,height:844});await page.reload();await service.waitFor();assert.ok(await active.isChecked());assert.ok(await free.isChecked());
+ await active.uncheck();await save.click();await page.waitForFunction(()=>document.querySelector('[data-service-rule="7"] .service-rule-save')?.disabled===true);await page.reload();await service.waitFor();assert.equal(await active.isChecked(),false);
  await page.goto(base+"/admin#business");
  const review=page.locator('.business-review-card[data-business-id="101"]');
  await review.waitFor();assert.equal(await review.locator("input.business-number").inputValue(),"1234567-1");assert.equal(await review.locator("a").getAttribute("href"),"https://www.ytj.fi/index.html");assert.equal(await review.locator("a").getAttribute("target"),"_blank");await page.evaluate(()=>{Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:async v=>{window.__qaCopied=v;}}});});await review.locator("[data-copy-ytj]").click();assert.equal(await page.evaluate(()=>window.__qaCopied),"1234567-1");await review.locator(".business-copy-status").filter({hasText:"Y-tunnus скопирован"}).waitFor();assert.match(await review.innerText(),/Synthetic Review QA/);
@@ -62,14 +71,14 @@ try{
  await page.goto(base+"/admin#users");
  const card=page.locator('[data-admin-screen="users"] .user-card').filter({has:page.locator(".user-names strong").filter({hasText:/^Browser QA$/})});
  await card.getByRole("button",{name:"Управление"}).click();
- await card.locator('select').selectOption("moderator");
- await card.locator('textarea').fill("Browser role test");
+ await card.locator('div.user-action-form > select').selectOption("moderator");
+ await card.locator('div.user-action-form > textarea').fill("Browser role test");
  page.once("dialog",d=>d.accept());
  await card.getByRole("button",{name:"Подтвердить",exact:true}).click();
  await card.locator('.user-role').filter({hasText:"Модератор"}).waitFor();
  await card.getByRole("button",{name:"Управление"}).click();
- await card.locator('select').selectOption("block");
- await card.locator('textarea').fill("Browser block test");
+ await card.locator('div.user-action-form > select').selectOption("block");
+ await card.locator('div.user-action-form > textarea').fill("Browser block test");
  page.once("dialog",d=>d.accept());
  await card.getByRole("button",{name:"Подтвердить",exact:true}).click();
  await card.locator('.user-state.blocked').waitFor();

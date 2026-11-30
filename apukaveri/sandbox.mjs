@@ -648,7 +648,7 @@ const catalogueCopy={
 };
 let orderHelpMode="paid",catalogueView="tiles",lastPaidAmounts={labour:"",expenses:""};
 try{if(localStorage.getItem("apukaveri-catalogue-view")==="list")catalogueView="list";}catch{}
-function catalogueCategories(){return cats.filter(c=>orderHelpMode==="free"?!!c.free_allowed&&!c.restricted:c.id!==13).sort((a,b)=>Number(a.id===13)-Number(b.id===13));}
+function catalogueCategories(){return cats.filter(c=>!c.restricted&&(orderHelpMode==="free"?!!c.free_allowed:c.id!==13)).sort((a,b)=>Number(a.id===13)-Number(b.id===13));}
 function catalogueAllowed(c){return c&&!c.restricted&&(orderHelpMode==="free"?!!c.free_allowed:!!c.business_paid&&c.id!==13);}
 function catalogueMarkup(){
  const w=catalogueCopy[locale];
