@@ -393,7 +393,40 @@ setInterval(()=>{if(!document.hidden&&isOwner()){refreshSupport().catch(()=>{});
 if("serviceWorker" in navigator)navigator.serviceWorker.addEventListener("message",event=>{if(isOwner()&&event.data?.type==="apukaveri-changed")refreshSupport().catch(()=>{});if(event.data?.type==="apukaveri-admin-open")goAdmin("disputes")});
 const adminNavWords={"ru":["Обзор","Пользователи","Заказы","Споры и поддержка","Финансы","Услуги и категории","Статистика","Журнал событий","Настройки","Ещё","Администратор","Требуют внимания","Активные заказы","Срок истёк","Ожидает исполнителя","Согласован","Выполнен","Отменён","Спор решён","Просмотр аккаунтов. Проверка личности и блокировки — следующий этап.","Обновить данные","Сначала сохраните изменения.","Имя","Роль","Заказчик","Исполнитель","Обе роли"],"fi":["Yleiskatsaus","Käyttäjät","Tilaukset","Riidat ja tuki","Talous","Palvelut ja luokat","Tilastot","Tapahtumaloki","Asetukset","Lisää","Ylläpito","Vaatii huomiota","Aktiiviset tilaukset","Aika päättyi","Odottaa auttajaa","Sovittu","Valmis","Peruttu","Riita ratkaistu","Tilien katselu. Henkilöllisyyden tarkistus ja estot myöhemmin.","Päivitä tiedot","Tallenna muutokset ensin.","Nimi","Rooli","Tilaaja","Auttaja","Molemmat"],"en":["Overview","Users","Orders","Disputes and support","Finance","Services and categories","Analytics","Event log","Settings","More","Administrator","Needs attention","Active orders","Expired","Waiting for helper","Agreed","Completed","Cancelled","Dispute resolved","View accounts. Identity checks and blocking will follow.","Refresh data","Save changes first.","Name","Role","Customer","Helper","Both roles"]};
 const adminPages=["overview","users","orders","disputes","finance","services","analytics","logs","settings","business"],adminGlyph=["⌂","♙","▣","⚖","€","▤","▥","≡","⚙","☰"];
-let adminPage=adminPages.includes(location.hash.slice(1))?location.hash.slice(1):"overview",adminMore=false;
+const settingsTopics=["update","notifications","translation","jessica","account"];
+const settingsCopy={
+ fi:{intro:"Valitse asetusten aihe.",back:"Kaikki asetukset",update:["Sivuston päivitys","Versio ja tietojen päivitys"],notifications:["Ilmoitukset","Ylläpidon push-ilmoitukset"],translation:["Käännökset","Kieli, tekstirajat ja AI-kiintiöt"],jessica:["Jessica","Avustaja, käyttörajat ja tukiposti"],account:["Istunto","Kirjaudu ulos"],services:["Palvelut ja kategoriat","Palvelujen saatavuus ja säännöt"],finance:["Maksut ja palkkiot","Maksutavat ja provisiot"],invites:"Testikutsut",filter:"Suodattimet",orders:"Tilausluettelo",events:"Tapahtumaluettelo",helpers:"Avustajatilastot"},
+ en:{intro:"Choose a settings topic.",back:"All settings",update:["Site update","Version and data refresh"],notifications:["Notifications","Administrator push notifications"],translation:["Translation","Languages, text limits and AI quotas"],jessica:["Jessica","Assistant, usage limits and support email"],account:["Session","Sign out"],services:["Services and categories","Availability and service rules"],finance:["Payments and commissions","Payment methods and fees"],invites:"Test invitations",filter:"Filters",orders:"Order list",events:"Event list",helpers:"Helper statistics"},
+ ru:{intro:"Выберите тему настроек.",back:"Все настройки",update:["Обновление сайта","Версия и обновление данных"],notifications:["Уведомления","Push-уведомления администратора"],translation:["Перевод","Языки, лимиты текста и ИИ"],jessica:["Джессика","Помощник, лимиты и почта поддержки"],account:["Сеанс","Выход из админки"],services:["Услуги и категории","Доступность услуг и правила"],finance:["Оплата и комиссии","Способы оплаты и комиссии"],invites:"Приглашения тестировщиков",filter:"Фильтры",orders:"Список заказов",events:"Журнал событий",helpers:"Статистика помощников"}
+};
+const isSettingsTopic=k=>settingsTopics.some(t=>k==="settings-"+t);
+const validAdminPage=k=>adminPages.includes(k)||isSettingsTopic(k);
+let adminPage=validAdminPage(location.hash.slice(1))?location.hash.slice(1):"overview",adminMore=false;
+const expandedAdminGroups=new Set();
+function foldAdminSection(section,key,title){
+ if(!section)return;
+ const d=document.createElement("details"),summary=document.createElement("summary");
+ d.className="admin-fold";d.dataset.adminFold=key;
+ summary.textContent=title||section.querySelector("h2")?.textContent||key;
+ d.open=expandedAdminGroups.has(key);
+ d.addEventListener("toggle",()=>{if(d.open)expandedAdminGroups.add(key);else expandedAdminGroups.delete(key);});
+ section.before(d);d.append(summary,section);
+ const heading=section.querySelector(":scope > h2");if(heading)heading.classList.add("admin-fold-inner-heading");
+}
+function organizeSettings(page,panels){
+ const w=settingsCopy[lang],intro=document.createElement("p"),menu=document.createElement("div");
+ intro.className="admin-subtitle";intro.textContent=w.intro;menu.className="admin-topic-grid";menu.dataset.settingsHome="true";menu.append(intro);
+ for(const key of [...settingsTopics,"services","finance"]){
+  const button=document.createElement("button"),title=document.createElement("strong"),sub=document.createElement("span"),arrow=document.createElement("span");
+  button.type="button";button.className="admin-topic-card";button.dataset.settingsTopic=key;title.textContent=w[key][0];sub.textContent=w[key][1];arrow.className="admin-topic-arrow";arrow.textContent="›";arrow.setAttribute("aria-hidden","true");button.append(title,sub,arrow);
+  button.onclick=()=>goAdmin(settingsTopics.includes(key)?"settings-"+key:key);menu.append(button);
+ }
+ page.append(menu);
+ for(const key of settingsTopics){
+  const topic=document.createElement("div"),back=document.createElement("button"),heading=document.createElement("h2");
+  topic.dataset.settingsPanel=key;topic.hidden=true;back.type="button";back.className="admin-topic-back";back.textContent="‹ "+w.back;back.onclick=()=>goAdmin("settings");heading.textContent=w[key][0];heading.className="admin-topic-heading";topic.append(back,heading,panels[key]);page.append(topic);
+ }
+}
 const adminTheme=initTheme({select:el("adminTheme")});
 const compactCopy={
   fi:{language:"Kieli",theme:"Ulkoasu",auto:"Automaattinen",light:"Vaalea",dark:"Tumma"},
@@ -527,9 +560,12 @@ function renderStaff(users){
 }
 
 function goAdmin(key,changeHash=true){
- if(!isOwner()&&!["users","settings"].includes(key))key="users";if(!adminPages.includes(key))key="overview";adminPage=key;adminMore=false;el("adminMore").hidden=true;
- for(const page of document.querySelectorAll("[data-admin-screen]"))page.hidden=page.dataset.adminScreen!==key;
- for(const b of document.querySelectorAll("[data-admin-page]")){if(b.dataset.adminPage===key)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current");if(b.dataset.adminPage==="more")b.setAttribute("aria-expanded","false");}
+ if(!isOwner()&&!["users","settings"].includes(key))key="users";if(!validAdminPage(key))key="overview";adminPage=key;adminMore=false;el("adminMore").hidden=true;
+ const mainKey=isSettingsTopic(key)?"settings":key;
+ for(const page of document.querySelectorAll("[data-admin-screen]"))page.hidden=page.dataset.adminScreen!==mainKey;
+ for(const menu of document.querySelectorAll("[data-settings-home]"))menu.hidden=key!=="settings";
+ for(const topic of document.querySelectorAll("[data-settings-panel]"))topic.hidden=key!=="settings-"+topic.dataset.settingsPanel;
+ for(const b of document.querySelectorAll("[data-admin-page]")){if(b.dataset.adminPage===mainKey)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current");if(b.dataset.adminPage==="more")b.setAttribute("aria-expanded","false");}
  if(changeHash&&location.hash!=="#"+key)history.pushState(null,"","#"+key);window.scrollTo(0,0);
 }
 function adminSupportCount(items){
@@ -811,7 +847,19 @@ function organizeAdmin(r,review){
  const note=document.createElement("p");note.textContent=paymentStatus[lang];sections.finance.append(note);
  const settings=document.createElement("section"),push=document.createElement("button");push.type="button";push.id="adminPush";paintAdminPush(push);push.onclick=async()=>{push.disabled=true;try{if(!await syncAdminPush(true))supportNotice(supportWords[lang].error);}catch{supportNotice(supportWords[lang].error);}finally{push.disabled=false;}};
  const logout=document.createElement("button");logout.type="button";logout.textContent=supportWords[lang].logout;logout.onclick=async()=>{try{await api("admin/logout",{});location.replace("/admin");}catch{supportNotice(supportWords[lang].error);}};
- const refresh=document.createElement("button");refresh.type="button";refresh.textContent=w[20];refresh.onclick=()=>{if(hasAdminDraft()){supportNotice(adminReviewWords[lang].draft);return;}render().catch(()=>supportNotice(supportWords[lang].error));};const release=document.createElement("button");release.type="button";release.textContent=adminReviewWords[lang].update;release.onclick=()=>checkAdminRelease(release);const version=document.createElement("p");version.textContent=adminReviewWords[lang].version+": "+adminInstalledVersion();settings.append(push,refresh,release,version,logout);sections.settings.append(settings);if(isOwner())sections.settings.append(translationAdminPanel(),jessicaAdminPanel());
+ const refresh=document.createElement("button");refresh.type="button";refresh.textContent=w[20];refresh.onclick=()=>{if(hasAdminDraft()){supportNotice(adminReviewWords[lang].draft);return;}render().catch(()=>supportNotice(supportWords[lang].error));};const release=document.createElement("button");release.type="button";release.textContent=adminReviewWords[lang].update;release.onclick=()=>checkAdminRelease(release);const version=document.createElement("p");version.textContent=adminReviewWords[lang].version+": "+adminInstalledVersion();const notifications=document.createElement("section"),account=document.createElement("section");
+ settings.className=notifications.className=account.className="admin-topic-actions";settings.append(release,version,refresh);notifications.append(push);account.append(logout);
+ organizeSettings(sections.settings,{update:settings,notifications,account,translation:translationAdminPanel(),jessica:jessicaAdminPanel()});
+ const sw=settingsCopy[lang];
+ foldAdminSection(sections.orders.querySelector("section"),"order-filter",sw.filter);
+ foldAdminSection([...sections.orders.children].find(n=>n.tagName==="SECTION"),"order-list",sw.orders);
+ for(const [id,key] of [["rate","payment-policy"],["customer-fee-result","customer-fee"],["who","helper-fee"],["order","finance-entry"],["ledger","ledger"],["invoices","invoices"]])foldAdminSection(sections.finance.querySelector("#"+id)?.closest("section"),key);
+ if(review.parentElement===sections.finance)foldAdminSection(review,"payment-review");
+ foldAdminSection(sections.services.querySelector("#cat")?.closest("section"),"category-edit");
+ foldAdminSection(sections.services.querySelector("#helperAccessPanel"),"service-rules");
+ foldAdminSection(sections.users.querySelector("#pilotInvitations"),"invitations",sw.invites);
+ foldAdminSection(sections.analytics.querySelector("#helpers")?.closest("section"),"helper-stats",sw.helpers);
+ foldAdminSection(sections.logs.querySelector("#events")?.closest("section"),"events",sw.events);
  const output=el("status");panel.replaceChildren(...adminPages.map(k=>sections[k]),output);drawAdminNavigation();goAdmin(adminPage,false);syncAdminPush().catch(()=>{});
 }
 window.addEventListener("hashchange",()=>goAdmin(location.hash.slice(1),false));
