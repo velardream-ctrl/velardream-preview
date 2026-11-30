@@ -7,7 +7,7 @@ import { termsVersion, privacyVersion, registrationCopy } from "./registration-t
 import { showLanguageChoices, readLanguageChoices } from "./profile-languages.mjs";
 import { setLocationSelects } from "./location-select.mjs";
 import { resolveHelsinki, helsinkiDate } from "./helsinki.mjs";
-import { uploadThumbnail, displayThumbnail, hasAvatar, avatarPreviewButton } from "./profile-tools.mjs";
+import { uploadAvatarPhoto, displayThumbnail, hasAvatar, avatarPreviewButton } from "./profile-tools.mjs";
 const words = [
   [
     "Apua lähellä, kun sitä tarvitset.",
@@ -1115,7 +1115,7 @@ function buildDirectoryCard(h,selected=null,requested=false,full=false){
  const w=directoryWords[locale],n=(tag,text)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;return e;};
    const card=n("section");card.className="directory-card";card.dataset.helperId=String(h.user);
    const head=n("div");head.className="directory-person";let open=null;if(!full){head.setAttribute("aria-expanded",String(!!requested));open=n("button");open.type="button";open.className="directory-person-open";open.setAttribute("aria-label",h.alias+" · "+w.view);open.setAttribute("aria-expanded",String(!!requested));}
-   const avatar=n(hasAvatar(h.avatar)?"button":"span");avatar.className="directory-avatar";if(hasAvatar(h.avatar)){avatarPreviewButton(avatar,()=>h.avatar,()=>h.alias,()=>locale);const canvas=n("canvas");canvas.width=canvas.height=48;displayThumbnail(canvas,h.avatar);avatar.append(canvas);}else{avatar.innerHTML=uiIcon("person");}
+   const avatar=n(hasAvatar(h.avatar)?"button":"span");avatar.className="directory-avatar";if(hasAvatar(h.avatar)){avatarPreviewButton(avatar,()=>h.avatar,()=>h.alias,()=>locale,()=>api('helpers/directory?id='+h.user+'&photo=1'));const canvas=n("canvas");canvas.width=canvas.height=48;displayThumbnail(canvas,h.avatar);avatar.append(canvas);}else{avatar.innerHTML=uiIcon("person");}
    const identity=n("span"),title=n("strong",h.alias),city=n("small",h.city);identity.className="directory-identity";city.className="directory-city";identity.append(title,city,directoryRating(h));
    head.append(avatar,identity);if(!full){const arrow=n("span","›");arrow.className="directory-chevron";arrow.setAttribute("aria-hidden","true");head.append(arrow,open);}
    const status=n("p",h.available?w.available:w.unavailable);status.className="directory-availability";
@@ -1382,12 +1382,12 @@ function render() {
     el("date").onchange = showIntervals;
     showIntervals();
     displayThumbnail(el("avatar"), pixels);
-    const syncAvatarPreview=avatarPreviewButton(el("ownAvatarPreview"),()=>pixels,()=>me?.alias||"",()=>locale);
+    const syncAvatarPreview=avatarPreviewButton(el("ownAvatarPreview"),()=>pixels,()=>me?.alias||"",()=>locale,()=>api("avatar?photo=1"));
     el("photo").onchange = async (e) => {
       try {
-        const value = await uploadThumbnail(e.target.files[0]);
-        await api("avatar", { pixels: value });
-        pixels = value;
+        const value = await uploadAvatarPhoto(e.target.files[0]);
+        await api("avatar", value);
+        pixels = value.pixels;
         displayThumbnail(el("avatar"), pixels);syncAvatarPreview();
         noticeToast(personalCopy[locale].saved,{dest:"profile"});
       } catch (err) {
