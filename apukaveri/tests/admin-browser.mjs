@@ -59,6 +59,23 @@ try{
   }
  }
  await page.setViewportSize({width:390,height:844});
+ const ticket=run("INSERT INTO events(actor,kind,detail) VALUES(101,'site_feedback_created',?)",JSON.stringify({type:"idea",text:"Synthetic support inbox example"})).meta.last_row_id;
+ run("INSERT INTO events(actor,kind,detail) VALUES(101,'site_feedback_closed',?)",JSON.stringify({ticket:Number(ticket),text:""}));
+ await page.goto(base+"/admin#disputes");
+ const feedback=page.locator('[data-feedback-ticket="'+ticket+'"]');
+ await feedback.waitFor();assert.equal(await feedback.getAttribute("open"),null);
+ assert.equal(await feedback.locator(".messenger-history").count(),0);
+ await page.locator('[data-inbox-filter="type"]').selectOption("bug");await feedback.waitFor({state:"detached"});
+ await page.locator('[data-inbox-filter="type"]').selectOption("idea");await feedback.waitFor();
+ await feedback.locator("summary").click();await feedback.locator(".messenger-history").waitFor();
+ page.once("dialog",d=>d.accept());await feedback.getByRole("button",{name:"В архив",exact:true}).click();await feedback.waitFor({state:"detached"});
+ await page.locator('[data-inbox-box="archive"]').click();await feedback.waitFor();assert.equal(await feedback.getAttribute("open"),null);
+ await feedback.locator("summary").click();await feedback.locator(".messenger-history").waitFor();
+ page.once("dialog",d=>d.accept());await feedback.getByRole("button",{name:"Удалить в корзину",exact:true}).click();await feedback.waitFor({state:"detached"});
+ await page.locator('[data-inbox-box="trash"]').click();await feedback.waitFor();await feedback.locator("summary").click();
+ await feedback.getByRole("button",{name:"Вернуть во входящие",exact:true}).click();await feedback.waitFor({state:"detached"});
+ await page.locator("#disputesTab").click();await page.locator("#supportCenter").waitFor();assert.equal(await page.locator("#feedbackAdmin").isVisible(),false);
+ await page.locator("#supportTab").click();await page.locator("#feedbackAdmin").waitFor();
  await page.goto(base+"/admin#settings");
  await page.locator('[data-settings-home]').waitFor();
  assert.equal(await page.locator('[data-settings-topic]').count(),7);
