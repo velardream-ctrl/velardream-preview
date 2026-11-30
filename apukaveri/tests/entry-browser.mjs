@@ -134,8 +134,16 @@ try{
    const changed=await (await context.request.get(base+"/api/me")).json();assert.deepEqual(JSON.parse(changed.schedule).overrides[date],[]);
    const ownerContext=await browser.newContext({ignoreHTTPSErrors:true,serviceWorkers:"block"});
    const ownerAuth=await ownerContext.request.post(base+"/api/admin/login",{headers:{Origin:base},data:{password:secret}});assert.equal(ownerAuth.status(),200);
-   const generated=await ownerContext.request.post(base+"/api/admin/invitations",{headers:{Origin:base},data:{action:"create"}});assert.equal(generated.status(),201);
-   const {token}=await generated.json();
+   await ownerContext.addInitScript(()=>localStorage.setItem("apukaveri-demo-language","ru"));
+   const ownerPage=await ownerContext.newPage();await ownerPage.goto(base+"/admin#users");
+   const create=ownerPage.locator("#createPilotInvitation");await create.waitFor({state:"visible"});
+   const [generated]=await Promise.all([ownerPage.waitForResponse(r=>r.url().endsWith("/api/admin/invitations")&&r.request().method()==="POST"),create.click()]);
+   assert.equal(generated.status(),201,await generated.text());const {token}=await generated.json();
+   const inviteLink=ownerPage.locator("#pilotInviteLink");await inviteLink.waitFor({state:"visible"});assert.equal(await inviteLink.inputValue(),base+"/#invite="+token);
+   await ownerPage.locator("#pilotInviteStatus").getByText("Приглашение создано.",{exact:false}).waitFor();
+   await ownerPage.evaluate(()=>{Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:async v=>{window.__inviteCopied=v;}}});});
+   await ownerPage.locator("#copyPilotInvitation").click();assert.equal(await ownerPage.evaluate(()=>window.__inviteCopied),base+"/#invite="+token);
+   assert.equal(await ownerPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
    const newcomer=await browser.newContext({...devices["iPhone 13"],viewport:{width:390,height:844},ignoreHTTPSErrors:true,serviceWorkers:"block"});
    await newcomer.addInitScript(()=>localStorage.setItem("apukaveri-demo-language","ru"));
    const signup=await newcomer.newPage();await signup.goto(base+"/#invite="+token);

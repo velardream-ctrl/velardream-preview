@@ -668,15 +668,30 @@ const invitationCopy={
  fi:{title:"Kutsu testaaja",note:"Kertakäyttöinen linkki on voimassa 7 päivää. Käyttäjä valitsee roolin, tunnuksen ja salasanan. Oikeaa sähköpostia ei tarvita; vain testimaksut.",create:"Luo kutsu",copy:"Kopioi linkki",copied:"Linkki kopioitu",revoke:"Peru kaikki käyttämättömät kutsut",confirm:"Perutaanko kaikki käyttämättömät kutsut?",revoked:"Kutsut peruttu",manual:"Kopioi linkki käsin. Linkki näkyy vain luomisen jälkeen.",error:"Toiminto epäonnistui."},
  en:{title:"Invite a tester",note:"A single-use link lasts 7 days. The user chooses a role, username and password. No real email is required; payments are simulated.",create:"Create invitation",copy:"Copy link",copied:"Link copied",revoke:"Revoke all unused invitations",confirm:"Revoke all unused invitations?",revoked:"Invitations revoked",manual:"Copy the link manually. It is displayed only after creation.",error:"Action failed."}
 };
+let lastInvitation=null;
 function inviteTesterPanel(){
  const w=invitationCopy[lang],n=(tag,text)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;return e;};
- const section=n("section");section.id="pilotInvitations";const create=n("button",w.create),copy=n("button",w.copy),revoke=n("button",w.revoke),link=n("input"),hint=n("small",w.manual),actions=n("div"),result=n("div");
- link.readOnly=true;link.type="text";link.setAttribute("aria-label",w.copy);link.style.width="100%";result.hidden=true;actions.className="row";
- for(const b of [create,copy,revoke])b.type="button";
- actions.append(create,revoke);result.append(link,copy,hint);section.append(n("h2",w.title),n("p",w.note),actions,result);
- create.onclick=async()=>{create.disabled=revoke.disabled=true;try{const r=await api("admin/invitations",{action:"create"});link.value=location.origin+"/#invite="+r.token;result.hidden=false;}catch{supportNotice(w.error);}finally{create.disabled=revoke.disabled=false;}};
- copy.onclick=async()=>{try{await navigator.clipboard.writeText(link.value);supportNotice(w.copied);}catch{link.focus();link.select();supportNotice(w.manual);}};
- revoke.onclick=async()=>{if(!confirm(w.confirm))return;create.disabled=revoke.disabled=true;try{await api("admin/invitations",{action:"revoke"});link.value="";result.hidden=true;supportNotice(w.revoked);}catch{supportNotice(w.error);}finally{create.disabled=revoke.disabled=false;}};
+ const extra={
+ ru:{ready:"Приглашение создано. Скопируйте ссылку или поделитесь ею.",pending:"Создаём приглашение…",expires:"Действует до",count:"Неиспользованные приглашения",share:"Поделиться",failed:"Не удалось создать приглашение",session:"Войдите в админку заново",reload:"Обновите сайт и попробуйте снова",network:"Проверьте соединение и повторите попытку",select:"Выделена ссылка. Скопируйте её вручную."},
+ fi:{ready:"Kutsu luotu. Kopioi tai jaa linkki.",pending:"Luodaan kutsua…",expires:"Voimassa asti",count:"Käyttämättömät kutsut",share:"Jaa",failed:"Kutsun luominen epäonnistui",session:"Kirjaudu uudelleen ylläpitoon",reload:"Päivitä sivu ja yritä uudelleen",network:"Tarkista yhteys ja yritä uudelleen",select:"Linkki valittu. Kopioi se käsin."},
+ en:{ready:"Invitation created. Copy or share the link.",pending:"Creating invitation…",expires:"Valid until",count:"Unused invitations",share:"Share",failed:"Could not create invitation",session:"Sign in to admin again",reload:"Refresh the site and try again",network:"Check your connection and retry",select:"Link selected. Copy it manually."}
+ }[lang];
+ const section=n("section");section.id="pilotInvitations";const create=n("button",w.create),copy=n("button",w.copy),share=n("button",extra.share),revoke=n("button",w.revoke),link=n("input"),hint=n("small",w.manual),actions=n("div"),result=n("div"),status=n("p"),expiry=n("small"),count=n("p"),links=n("div");
+ create.id="createPilotInvitation";link.id="pilotInviteLink";copy.id="copyPilotInvitation";share.id="sharePilotInvitation";status.id="pilotInviteStatus";count.id="pilotInviteCount";status.setAttribute("role","status");status.setAttribute("aria-live","polite");
+ link.readOnly=true;link.type="text";link.setAttribute("aria-label",w.copy);link.setAttribute("autocomplete","off");result.hidden=true;result.className="pilot-invite-result";actions.className="pilot-invite-actions";links.className="pilot-invite-actions";
+ for(const b of [create,copy,share,revoke])b.type="button";
+ share.hidden=typeof navigator.share!=="function";
+ const show=(message,error=false)=>{status.textContent=message;status.classList.toggle("invite-error",error);};
+ const paint=()=>{const valid=lastInvitation&&lastInvitation.expires>Date.now();result.hidden=!valid;if(valid){link.value=location.origin+"/#invite="+lastInvitation.token;expiry.textContent=extra.expires+": "+new Date(lastInvitation.expires).toLocaleString(lang,{timeZone:"Europe/Helsinki"});}else link.value="";};
+ const updateCount=async()=>{try{const r=await api("admin/invitations");count.textContent=extra.count+": "+r.pending;}catch{count.textContent="";}};
+ const describe=e=>{const code=e.message;return extra.failed+" — "+(["401","403"].includes(code)?extra.session:code==="404"?extra.reload:/^\d{3}$/.test(code)?"HTTP "+code+". "+extra.reload:extra.network);};
+ actions.append(create,revoke);links.append(copy,share);result.append(link,expiry,links,hint);section.append(n("h2",w.title),n("p",w.note),actions,status,result,count);
+ paint();if(!result.hidden)show(extra.ready);updateCount();
+ create.onclick=async()=>{create.disabled=revoke.disabled=true;show(extra.pending);try{const r=await api("admin/invitations",{action:"create"});if(typeof r.token!=="string"||!/^[a-f0-9-]{36}$/.test(r.token)||!Number.isFinite(r.expires)||r.expires<=Date.now())throw Error("502");lastInvitation=r;paint();show(extra.ready);await updateCount();}catch(e){show(describe(e),true);}finally{create.disabled=revoke.disabled=false;}};
+ copy.onclick=async()=>{try{await navigator.clipboard.writeText(link.value);show(w.copied);}catch{link.focus();link.select();link.setSelectionRange(0,link.value.length);show(extra.select);}};
+ share.onclick=async()=>{try{await navigator.share({title:"Apukaveri",url:link.value});}catch(e){if(e.name!=="AbortError"){link.focus();link.select();show(extra.select);}}};
+ revoke.onclick=async()=>{if(!confirm(w.confirm))return;create.disabled=revoke.disabled=true;try{await api("admin/invitations",{action:"revoke"});lastInvitation=null;paint();show(w.revoked);await updateCount();}catch(e){show(describe(e),true);}finally{create.disabled=revoke.disabled=false;}};
+
  return section;
 }
 const feedbackWords={

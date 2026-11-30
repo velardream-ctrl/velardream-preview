@@ -167,8 +167,12 @@ export default {
         return code;
       }
       // Owner invitations are one-use pilot credentials, not email verification.
-      if(path==="/api/admin/invitations"&&post){
+      if(path==="/api/admin/invitations"){
         if(!env.invitationPilot||!adminMode||!user?.owner)return json({},403);
+        if(!post){
+          const row=await sql("SELECT count(*) n FROM tokens WHERE user=? AND purpose='pilot_invite' AND expires>?",user.id,now).first();
+          return json({pending:row.n});
+        }
         if(b.action==="create"){
           const token=await issue(user.id,"pilot_invite",7*86400000);
           return json({token,expires:now+7*86400000},201);
