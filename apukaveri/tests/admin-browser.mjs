@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { database } from "../server/local.mjs";
 import worker,{password} from "../server/worker.mjs";
 import {adminIconResponse} from "../server/admin-icons.mjs";
-const db=database(),secret="qa-owner-secret-not-a-real-password-1234",pass="qa-staff-password-1234",env={MODE:"synthetic",DB:db,invitationPilot:true,PILOT_ADMIN_PASSWORD:secret};
+const db=database(),secret="qa-owner-secret-not-a-real-password-1234",pass="qa-staff-password-1234",env={MODE:"synthetic",DB:db,invitationPilot:true,PILOT_ADMIN_PASSWORD:secret,AI:{run:async()=>({response:"0"})},TRANSLATION_FREE_CONFIRMED:"true"};
 const run=(q,...a)=>db.prepare(q).bind(...a).run();
 run("INSERT INTO accounts(id,email,password,verified,pilot_role) VALUES(101,'demo-browserqa@example.invalid',?,1,'helper')",await password(pass,"qa-browser"));
 run("INSERT INTO profiles(user,alias,available,city,helper_bio,helper_experience) VALUES(101,'Browser QA',1,'Joensuu','Synthetic helper introduction for browser and API tests','Synthetic test experience')");
@@ -90,6 +90,16 @@ try{
  }
  await page.goto(base+"/admin#settings-jessica");await page.locator("#jessicaAdmin").waitFor();
  await page.reload();await page.locator("#jessicaAdmin").waitFor();
+ const speed=page.locator("#jessica-speed");await page.waitForFunction(()=>!document.querySelector("#jessica-speed")?.disabled);
+ assert.equal(await speed.getAttribute("type"),"range");assert.equal(await speed.inputValue(),"43");assert.match(await page.locator("#jessica-speed-value").innerText(),/25/);
+ await speed.focus();await speed.press("End");assert.equal(await speed.inputValue(),"60");assert.match(await page.locator("#jessica-speed-value").innerText(),/8/);
+ const saved=await Promise.all([page.waitForResponse(r=>r.url().endsWith("/api/admin/jessica")&&r.request().method()==="POST"),page.locator("#jessicaAdmin").getByRole("button",{name:"Сохранить",exact:true}).click()]);
+ assert.equal(saved[0].status(),200);assert.equal((await saved[0].json()).settings.speed,8);
+ await page.reload();await page.waitForFunction(()=>!document.querySelector("#jessica-speed")?.disabled);assert.equal(await speed.inputValue(),"60");
+ await speed.focus();await speed.press("Home");assert.match(await page.locator("#jessica-speed-value").innerText(),/60/);
+ const slow=await Promise.all([page.waitForResponse(r=>r.url().endsWith("/api/admin/jessica")&&r.request().method()==="POST"),page.locator("#jessicaAdmin").getByRole("button",{name:"Сохранить",exact:true}).click()]);
+ assert.equal(slow[0].status(),200);assert.equal((await slow[0].json()).settings.speed,60);
+
  await page.goto(base+"/admin#services");
  const openRules=async()=>{const group=page.locator('[data-admin-fold="service-rules"]');await group.waitFor();if(await group.getAttribute("open")===null)await group.locator("summary").click();};
  await openRules();
