@@ -154,6 +154,21 @@ try{
    await b.setViewportSize({width:390,height:844});
    await shortChat.click();await b.locator(".chat-person").waitFor();
    assert.match(await b.locator(".chat-person").innerText(),/#101/);
+   // Bottom navigation must return to the complete inbox without losing a composed draft.
+   const draft="Unsent message retained by bottom chat navigation";
+   await b.locator(".chat-compose textarea").fill(draft);
+   const bottomChat=b.locator('#bottomNav button[data-nav="chat"]');
+   await bottomChat.click();await shortChat.waitFor();
+   assert.equal(await b.locator(".chat-thread").count(),0);
+   await b.locator('[data-chat-filter="unread"]').click();
+   await b.locator(".chat-list-search").fill("no matching chat");
+   await bottomChat.click();await shortChat.waitFor();
+   assert.equal(await b.locator('[data-chat-filter="all"]').getAttribute("aria-pressed"),"true");
+   assert.equal(await b.locator(".chat-list-search").inputValue(),"");
+   await shortChat.click();await b.locator(".chat-compose textarea").waitFor();
+   assert.equal(await b.locator(".chat-compose textarea").inputValue(),draft);
+   await b.locator(".chat-compose textarea").fill("");
+   await b.locator(".chat-back").first().click();await shortChat.waitFor();
    await b.unroute("**/api/chat/list");
    assert.deepEqual(errors,[]);
    await buyer.close();await helper.close();
