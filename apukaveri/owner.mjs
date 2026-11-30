@@ -685,7 +685,7 @@ function inviteTesterPanel(){
  const paint=()=>{const valid=lastInvitation&&lastInvitation.expires>Date.now();result.hidden=!valid;if(valid){link.value=location.origin+"/#invite="+lastInvitation.token;expiry.textContent=extra.expires+": "+new Date(lastInvitation.expires).toLocaleString(lang,{timeZone:"Europe/Helsinki"});}else link.value="";};
  const updateCount=async()=>{try{const r=await api("admin/invitations");count.textContent=extra.count+": "+r.pending;}catch{count.textContent="";}};
  const describe=e=>{const code=e.message;return extra.failed+" — "+(["401","403"].includes(code)?extra.session:code==="404"?extra.reload:/^\d{3}$/.test(code)?"HTTP "+code+". "+extra.reload:extra.network);};
- actions.append(create,revoke);links.append(copy,share);result.append(link,expiry,links,hint);section.append(n("h2",w.title),n("p",w.note),actions,status,result,count);
+ actions.append(create,revoke);links.append(copy,share);result.append(link,expiry,links,hint);section.append(n("h2",w.title),n("p",w.note),actions,status,count,result);
  paint();if(!result.hidden)show(extra.ready);updateCount();
  create.onclick=async()=>{create.disabled=revoke.disabled=true;show(extra.pending);try{const r=await api("admin/invitations",{action:"create"});if(typeof r.token!=="string"||!/^[a-f0-9-]{36}$/.test(r.token)||!Number.isFinite(r.expires)||r.expires<=Date.now())throw Error("502");lastInvitation=r;paint();show(extra.ready);await updateCount();}catch(e){show(describe(e),true);}finally{create.disabled=revoke.disabled=false;}};
  copy.onclick=async()=>{try{await navigator.clipboard.writeText(link.value);show(w.copied);}catch{link.focus();link.select();link.setSelectionRange(0,link.value.length);show(extra.select);}};
@@ -751,7 +751,7 @@ function organizeAdmin(r,review){
 }
 window.addEventListener("hashchange",()=>goAdmin(location.hash.slice(1),false));
 window.addEventListener("popstate",()=>goAdmin(location.hash.slice(1),false));
-function recordAdminDraft(event){const node=event.target;if(node.id&&node.matches("input,select,textarea")){dirtyAdminFields.set(node.id,{value:node.value,checked:node.checked});if(node.id==="cat")for(const id of ["name-fi","name-ru","name-en","percent"]){const input=el(id);if(input)dirtyAdminFields.set(id,{value:input.value,checked:input.checked});}}}
+function recordAdminDraft(event){const node=event.target;if(node.id&&!node.readOnly&&node.matches("input,select,textarea")){dirtyAdminFields.set(node.id,{value:node.value,checked:node.checked});if(node.id==="cat")for(const id of ["name-fi","name-ru","name-en","percent"]){const input=el(id);if(input)dirtyAdminFields.set(id,{value:input.value,checked:input.checked});}}}
 el("panel").addEventListener("input",recordAdminDraft);el("panel").addEventListener("change",recordAdminDraft);
 async function render() {
   document.documentElement.lang = lang;
@@ -944,8 +944,11 @@ el("lang").onchange = () => {
 };
 el("panel").onclick = async (e) => {
   if (e.target.tagName !== "BUTTON") return;
-  const id = e.target.id,
-    n = (id) => Number(el(id).value);
+  // Only legacy finance/filter controls belong to this delegated handler.
+  // Modern panels own their buttons; do not re-render or disable them a second time.
+  const id = e.target.id;
+  if (!e.target.dataset.releasePayment && !["customer-fee-preview","filter","policy","savecat","savehelper","entry"].includes(id)) return;
+  const n = (id) => Number(el(id).value);
   e.target.disabled = true;
   try {
     if (e.target.dataset.releasePayment)
