@@ -50,6 +50,13 @@ try{
    const a=await buyer.newPage(),b=await helper.newPage(),errors=[];
    a.on("pageerror",e=>errors.push(String(e)));b.on("pageerror",e=>errors.push(String(e)));
    await a.goto(base+"/");
+   await a.locator('[data-screen-link="helpers"]:visible').first().click();
+   const directory=a.locator(".directory-card").filter({hasText:"#102"});await directory.waitFor();
+   await directory.getByText("Посмотреть анкету",{exact:true}).click();
+   await directory.getByText("Synthetic helper introduction for browser and API tests",{exact:true}).waitFor();
+   await a.locator("#directoryName").fill("no such helper");await a.locator(".directory-filters button").click();
+   await a.getByText("Подходящих анкет нет.",{exact:true}).waitFor();
+   await a.locator('[data-nav="home"]:visible').first().click();
    await a.locator('[data-screen-link="create"]:visible').first().click();
    const field=a.locator("#orderDescription");await field.waitFor({state:"visible"});
    assert.equal(await field.getAttribute("required"),"");
