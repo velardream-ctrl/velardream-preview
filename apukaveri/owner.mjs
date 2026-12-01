@@ -875,13 +875,14 @@ function jessicaAdminPanel(){
  save.onclick=async()=>{save.disabled=true;try{const settings=Object.fromEntries(Object.entries(controls).map(([k,e])=>[k,e.type==="checkbox"?e.checked:k==="speed"?speedInterval(e.value):Number(e.value)]));paint(await api("admin/jessica",{settings}));status.textContent=w.saved+" · "+status.textContent;for(const e of Object.values(controls))dirtyAdminFields.delete(e.id);}catch{status.textContent=w.error;save.disabled=false;}};
  root.append(n("h2",w.title),n("p",w.hint),form,save,status);api("admin/jessica").then(paint).catch(()=>status.textContent=w.error);return root;
 }
+const insuranceSwitchCopy={ru:{label:"Включить страхование",off:"Выключено",on:"Включено",blocked:"Включение доступно после подключения и проверки реального страховщика.",failed:"Не удалось изменить состояние страхования."},fi:{label:"Ota vakuutus käyttöön",off:"Pois käytöstä",on:"Käytössä",blocked:"Käyttöönotto on mahdollista, kun vakuuttajan integraatio on vahvistettu.",failed:"Vakuutuksen tilaa ei voitu muuttaa."},en:{label:"Enable insurance",off:"Disabled",on:"Enabled",blocked:"Activation requires a verified insurer integration.",failed:"Could not change insurance status."}};
 const insuranceCopy={
  ru:{title:"Страхование",subtitle:"Страховые взносы и подключение партнёра",status:"Страхование не подключено",warning:"Это черновик для закрытого тестирования. Полисы не выдаются, страховые взносы не списываются, реального покрытия нет.",partner:"Потенциальный партнёр",none:"Не выбран",tariff:"Модель расчёта",percentage:"Процент от стоимости работы",fixed:"Фиксированная сумма",provider:"Тариф по API страховщика (не подключён)",rate:"Ставка, %",fixedFee:"Фиксированная сумма, €",minimum:"Минимальный взнос, €",save:"Сохранить черновик",saved:"Черновик сохранён",reload:"Загрузить сохранённое",estimate:"Тестовый расчёт заказа",category:"Категория",labour:"Работа, €",expenses:"Возмещение расходов, €",calculate:"Рассчитать",helper:"Исполнителю",platform:"Комиссия Apukaveri",premium:"Расчётный страховой взнос (не взимается)",total:"Условная итоговая стоимость",actual:"Реально начисляемый страховой взнос",unknown:"Требуется ответ страховщика",error:"Не удалось выполнить операцию. Проверьте сумму или загрузите актуальный черновик.",loading:"Загрузка…",later:"До реального запуска",next:"Необходимы подтверждённый страховой продукт, договор с партнёром, отдельные полисы по заказам, правила возврата взносов, страховые заявления и проверка доказательств. Для бесплатной помощи нужна отдельная модель финансирования."},
  fi:{title:"Vakuutukset",subtitle:"Vakuutusmaksut ja kumppanin liittäminen",status:"Vakuutusta ei ole liitetty",warning:"Luonnos suljettuun testiin. Vakuutuksia ei myönnetä, vakuutusmaksuja ei veloiteta eikä vakuutusturvaa ole.",partner:"Mahdollinen kumppani",none:"Ei valittu",tariff:"Laskentatapa",percentage:"Prosentti työn hinnasta",fixed:"Kiinteä summa",provider:"Vakuuttajan API-hinta (ei liitetty)",rate:"Prosentti, %",fixedFee:"Kiinteä summa, €",minimum:"Vähimmäismaksu, €",save:"Tallenna luonnos",saved:"Luonnos tallennettu",reload:"Lataa tallennettu",estimate:"Tilauksen testilaskelma",category:"Palveluluokka",labour:"Työ, €",expenses:"Kulujen korvaus, €",calculate:"Laske",helper:"Auttajalle",platform:"Apukaverin palvelumaksu",premium:"Arvioitu vakuutusmaksu (ei veloiteta)",total:"Laskennallinen kokonaishinta",actual:"Veloitettava vakuutusmaksu",unknown:"Vakuuttajan vastaus tarvitaan",error:"Toiminto epäonnistui. Tarkista summa tai lataa ajantasainen luonnos.",loading:"Ladataan…",later:"Ennen käyttöönottoa",next:"Tarvitaan vahvistettu vakuutustuote, kumppanisopimus, tilauskohtaiset vakuutukset, palautussäännöt, vahinkoilmoitukset ja todisteiden tarkistus. Maksuton apu tarvitsee oman rahoitusmallin."},
  en:{title:"Insurance",subtitle:"Premium estimates and partner integration",status:"Insurance not connected",warning:"Closed-pilot draft only. No policies are issued, no premiums are charged and no actual coverage exists.",partner:"Potential partner",none:"Not selected",tariff:"Calculation method",percentage:"Percentage of labour price",fixed:"Fixed amount",provider:"Insurer API price (not connected)",rate:"Rate, %",fixedFee:"Fixed amount, €",minimum:"Minimum premium, €",save:"Save draft",saved:"Draft saved",reload:"Load saved draft",estimate:"Order test estimate",category:"Category",labour:"Labour, €",expenses:"Reimbursement, €",calculate:"Calculate",helper:"Helper receives",platform:"Apukaveri service fee",premium:"Estimated premium (not charged)",total:"Illustrative total",actual:"Actual premium charged",unknown:"Insurer response required",error:"Operation failed. Check the amount or reload the current draft.",loading:"Loading…",later:"Before live launch",next:"A confirmed product, partner agreement, per-order policies, premium refund rules, claim submission and evidence review are required. Free assistance needs its own funding model."}
 };
 function insuranceAdminPanel(){
- const w=insuranceCopy[lang],n=(tag,text)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;return e;};
+ const w=insuranceCopy[lang],sw=insuranceSwitchCopy[lang],n=(tag,text)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;return e;};
  const root=n("section"),status=n("p",w.loading),warning=n("p",w.warning),head=n("h2",w.status),controls=n("div"),quote=n("section"),result=n("output");
  root.id="insuranceAdmin";status.setAttribute("role","status");result.setAttribute("aria-live","polite");warning.className="notice";
  const field=(title,input)=>{const l=n("label",title);l.append(input);return l;};
@@ -891,22 +892,30 @@ function insuranceAdminPanel(){
  const mode=select(["percentage","fixed","provider"].map(x=>[x,w[x]]),"insurance-mode");
  const rate=number("insurance-rate",100,0),fixed=number("insurance-fixed",100000,0),minimum=number("insurance-minimum",100000,0);
  const config=[provider,mode,rate,fixed,minimum];
+ const activation=n("div"),toggle=n("input"),toggleLabel=n("label"),toggleState=n("strong",sw.off),toggleHint=n("p",sw.blocked);
+ activation.className="insurance-activation";toggle.type="checkbox";toggle.id="insurance-enabled";toggle.setAttribute("role","switch");toggle.disabled=true;
+ toggleHint.id="insurance-switch-hint";toggle.setAttribute("aria-describedby",toggleHint.id);
+ toggleLabel.append(toggle,n("span",sw.label));activation.append(toggleLabel,toggleState,toggleHint);
  const save=n("button",w.save),reload=n("button",w.reload),calc=n("button",w.calculate);
  for(const b of [save,reload,calc])b.type="button";
  const category=select(cats.map(c=>[c.id,c[lang]])),labour=number(null,100000,50),expenses=number(null,100000,0);
  controls.append(field(w.partner,provider),field(w.tariff,mode),field(w.rate,rate),field(w.fixedFee,fixed),field(w.minimum,minimum),save,reload);
  quote.append(n("h2",w.estimate),field(w.category,category),field(w.labour,labour),field(w.expenses,expenses),calc,result);
- root.append(head,warning,controls,status,quote,n("h2",w.later),n("p",w.next));
- let version=null,busy=false;
+ root.append(head,activation,warning,controls,status,quote,n("h2",w.later),n("p",w.next));
+ let version=null,busy=false,integrationReady=false,enabled=false;
  const cents=e=>{if(!e.value||!e.checkValidity())throw Error("invalid");return Math.round(Number(e.value)*100);};
  const readDraft=()=>({provider:provider.value,mode:mode.value,bps:cents(rate),fixed_cents:cents(fixed),min_cents:cents(minimum),version});
  const clearDraft=()=>{for(const e of config)dirtyAdminFields.delete(e.id);};
- const lock=()=>{for(const e of config)e.disabled=busy||version===null;save.disabled=calc.disabled=busy||version===null;reload.disabled=busy;};
- const paint=data=>{const d=data.draft;version=d.version;provider.value=d.provider;mode.value=d.mode;rate.value=d.bps/100;fixed.value=d.fixed_cents/100;minimum.value=d.min_cents/100;};
+ const lock=()=>{for(const e of config)e.disabled=busy||version===null;save.disabled=calc.disabled=busy||version===null;reload.disabled=busy;toggle.disabled=busy||version===null||(!integrationReady&&!enabled);};
+ const paint=data=>{const d=data.draft;version=d.version;integrationReady=data.integration_ready===true;enabled=data.enabled===true;toggle.checked=enabled;toggleState.textContent=enabled?sw.on:sw.off;toggleHint.hidden=integrationReady;provider.value=d.provider;mode.value=d.mode;rate.value=d.bps/100;fixed.value=d.fixed_cents/100;minimum.value=d.min_cents/100;};
  const load=async()=>{if(busy)return;busy=true;lock();try{paint(await api("admin/insurance"));clearDraft();status.textContent=w.status;result.replaceChildren();}catch{status.textContent=w.error;}finally{busy=false;lock();}};
  const clearQuote=()=>result.replaceChildren();
  for(const e of [...config,category,labour,expenses])e.addEventListener("input",clearQuote);
  reload.onclick=load;
+ toggle.onchange=async()=>{if(busy)return;const requested=toggle.checked;busy=true;lock();
+ try{paint(await api("admin/insurance/enabled",{enabled:requested,version}));status.textContent=enabled?sw.on:sw.off;clearQuote();}
+ catch{toggle.checked=enabled;status.textContent=sw.failed;}
+ finally{dirtyAdminFields.delete(toggle.id);busy=false;lock();}};
  save.onclick=async()=>{if(busy)return;busy=true;lock();try{paint(await api("admin/insurance",readDraft()));clearDraft();status.textContent=w.saved;clearQuote();}catch{status.textContent=w.error;}finally{busy=false;lock();}};
  calc.onclick=async()=>{if(busy)return;busy=true;lock();try{
    const a=cents(labour),r=cents(expenses),draft=readDraft(),cat=Number(category.value);
