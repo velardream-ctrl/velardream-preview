@@ -1,0 +1,11 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {precheckBusiness,validBusinessId,PRH_SOURCE} from "../server/prh-precheck.mjs";
+const id="1234567-1",name="Synthetic QA Oy",now=new Date("2026-12-01T12:00:00Z");
+const company={businessId:{value:id},names:[{name,version:1}],tradeRegisterStatus:"fixture",status:"fixture",companyForms:[{type:"OY",version:1}],registeredEntries:[]};
+const mock=(companies,status=200)=>async url=>{assert.equal(new URL(url).origin,new URL(PRH_SOURCE).origin);assert.equal(new URL(url).searchParams.get("businessId"),id);return Response.json({totalResults:companies.length,companies},{status});};
+const check=(companies,entered=name,status=200)=>precheckBusiness(id,entered,{fetcher:mock(companies,status),now});
+test("checksum, synthetic sentinel, no request for invalid ID",async()=>{assert.equal(validBusinessId(id),true);assert.equal(validBusinessId("1234567-8"),false);assert.equal(validBusinessId("0000000-0"),false);assert.equal((await precheckBusiness("bad",name,{fetcher:()=>{throw Error("unexpected request")},now})).outcome,"invalid_id");});
+test("exact ID and current name matching does not authorize",async()=>{const r=await check([company]," synthetic qa oy ");assert.equal(r.outcome,"registry_name_match");assert.equal(r.requiresManualReview,true);assert.equal(r.nameMatches,true);});
+test("different name, historical name, absent ID and duplicate matches",async()=>{assert.equal((await check([company],"Other")).outcome,"name_mismatch");assert.equal((await check([{...company,names:[{name,version:2}]}])).outcome,"manual_lookup_required");assert.equal((await check([])).outcome,"manual_lookup_required");assert.equal((await check([company,company])).outcome,"manual_lookup_required");assert.equal((await check([{...company,businessId:{value:"other"}}])).outcome,"manual_lookup_required");});
+test("dissolved, unavailable and malformed registry",async()=>{assert.equal((await check([{...company,endDate:"2020-01-01"}])).outcome,"dissolution_recorded");assert.equal((await check([],name,429)).outcome,"registry_unavailable");assert.equal((await precheckBusiness(id,name,{fetcher:async()=>Response.json({}),now})).outcome,"registry_unavailable");assert.equal((await precheckBusiness(id,name,{fetcher:async()=>{throw Error("network")},now})).outcome,"registry_unavailable");});
