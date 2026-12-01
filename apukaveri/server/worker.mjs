@@ -13,6 +13,7 @@ import { finance } from "./finance.mjs";
 import { insuranceApi } from "./insurance.mjs";
 import { contractsApi } from "./order-contracts.mjs";
 import { insuranceDemoAdmin } from "./insurance-demo.mjs";
+import {teamReady,namedOwner,teamAuth,teamApi} from "./admin-team.mjs";
 import {
   intervalsForDate,
   normalizeIntervals,
@@ -150,6 +151,7 @@ export default {
       const adminRoute=path==="/api/admin"||path.startsWith("/api/admin/")||path.startsWith("/api/chat/support-");
       const adminMode=!!env.invitationPilot&&adminRoute;
       const adminSecret=env.PILOT_ADMIN_PASSWORD;
+      const teamAvailable=adminMode&&!!await teamReady(sql);
       const adminEnabled=typeof adminSecret==="string"&&adminSecret.length>=32&&adminSecret.length<=128;
       const cookie = adminMode?"ak_admin_session":"ak_session";
       const secret =
@@ -159,7 +161,7 @@ export default {
       const session = await digest(adminMode?secret+"."+adminSecret:secret);
       const pilot = env.pilotAccount;
       const user = adminMode
-        ? (adminEnabled&&secret?await sql("SELECT a.id,a.owner,a.pilot_role,a.staff_role FROM accounts a JOIN tokens t ON a.id=t.user WHERE t.hash=? AND t.purpose='admin_session' AND t.expires>? AND a.account_state='active' AND ((a.owner=1 AND a.pilot_role IS NULL) OR (a.owner=0 AND a.staff_role IN ('admin','moderator') AND a.verified=1 AND a.pilot_role IS NOT NULL))",session,now).first():null)
+        ? (adminEnabled&&secret?await sql("SELECT a.id,a.owner,a.pilot_role,a.staff_role FROM accounts a JOIN tokens t ON a.id=t.user WHERE t.hash=? AND t.purpose='admin_session' AND t.expires>? AND a.account_state='active' AND ((a.owner=1 AND a.pilot_role IS NULL) OR (a.owner=0 AND a.staff_role IN ('admin','moderator') AND a.verified=1 AND (a.pilot_role IS NOT NULL"+(teamAvailable?" OR EXISTS(SELECT 1 FROM admin_team_credentials c WHERE c.account_id=a.id AND c.enabled=1)":"")+")))",session,now).first():null)
         : pilot
         ? await sql("SELECT id,owner,pilot_role,staff_role FROM accounts WHERE email=? AND pilot_role=? AND account_state='active'", pilot.email, pilot.role).first()
         : await sql(
@@ -286,7 +288,10 @@ export default {
         const result=await sql("SELECT a.id FROM same_person_accounts s JOIN accounts a ON a.id=s.related_id WHERE s.account_id=? AND a.pilot_role=? AND a.account_state='active' AND a.verified=1",account.id,role).first();
         return result?.id??null;
       }
+      const teamContext={path,post,b,user,env,sql,json,now,password,digest,url,adminSecret,adminEnabled};
+      if(adminMode){const auth=await teamAuth(teamContext);if(auth)return auth;}
       if(adminMode&&path==="/api/admin/login"&&post){
+        if(teamAvailable&&await namedOwner(sql))return json({error:"named_owner_required"},401);
         if(!adminEnabled)return json({error:"owner_not_configured"},503);
         if(typeof b.password!=="string"||b.password.length<32||b.password.length>128)return json({},401);
         const [provided,expected]=await Promise.all([digest(b.password),digest(adminSecret)]);
@@ -450,6 +455,7 @@ export default {
       if (!user) return json({}, 401);
       // Explicit route allowlist: delegated roles cannot reach finance, policy, dispute decisions or owner secrets.
       const staff=adminMode&&user.owner!==1&&["admin","moderator"].includes(user.staff_role);
+      if(adminMode){const team=await teamApi(teamContext);if(team)return team;}
       if(staff&&!["/api/admin","/api/admin/access","/api/admin/users","/api/admin/users/manage"].includes(path))return json({},403);
       const insuranceDemo=await insuranceDemoAdmin({path,post,b,user,env,sql,json});if(insuranceDemo)return insuranceDemo;
       const contract = await contractsApi({path,post,b,user,sql,json,now,env,url});
@@ -652,7 +658,7 @@ export default {
       }
       if(path==="/api/admin/users"&&!post){
         if(!user.owner&&!staff)return json({},403);
-        return json((await sql("SELECT a.id,a.pilot_role,a.verified,a.staff_role,a.account_state,a.moderation_reason,a.moderation_at,(SELECT related_id FROM same_person_accounts WHERE account_id=a.id) linked_account,p.alias,p.city,p.available,(SELECT COUNT(*) FROM orders o WHERE o.deleted_at IS NULL AND (o.customer=a.id OR o.provider=a.id)) orders_count,(SELECT COUNT(*) FROM orders o WHERE o.deleted_at IS NULL AND (o.customer=a.id OR o.provider=a.id) AND (EXISTS(SELECT 1 FROM order_disputes d WHERE d.order_id=o.id AND d.status='open') OR (o.cancelled=0 AND NOT EXISTS(SELECT 1 FROM events e WHERE e.order_id=o.id AND e.kind='completion_confirmed')))) active_orders FROM accounts a LEFT JOIN profiles p ON p.user=a.id WHERE a.owner=0 ORDER BY a.id DESC LIMIT 500").all()).results);
+        return json((await sql("SELECT a.id,a.pilot_role,a.verified,a.staff_role,a.account_state,a.moderation_reason,a.moderation_at,(SELECT related_id FROM same_person_accounts WHERE account_id=a.id) linked_account,p.alias,p.city,p.available,(SELECT COUNT(*) FROM orders o WHERE o.deleted_at IS NULL AND (o.customer=a.id OR o.provider=a.id)) orders_count,(SELECT COUNT(*) FROM orders o WHERE o.deleted_at IS NULL AND (o.customer=a.id OR o.provider=a.id) AND (EXISTS(SELECT 1 FROM order_disputes d WHERE d.order_id=o.id AND d.status='open') OR (o.cancelled=0 AND NOT EXISTS(SELECT 1 FROM events e WHERE e.order_id=o.id AND e.kind='completion_confirmed')))) active_orders FROM accounts a LEFT JOIN profiles p ON p.user=a.id WHERE a.owner=0 AND a.pilot_role IS NOT NULL ORDER BY a.id DESC LIMIT 500").all()).results);
       }
       if(path==="/api/admin/business-reviews"&&!post){
         if(!adminMode||!user.owner)return json({},403);
