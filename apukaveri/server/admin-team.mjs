@@ -47,7 +47,25 @@ export async function teamAuth(ctx){
   return issueSession(ctx,a.id,b.remember===true);
  }
  if(!validToken(b.token)||!validPassword(b.password))return json({},400);
- const tokenHash=await digest(b.token),i=await sql("SELECT * FROM admin_team_invites WHERE token_hash=? AND used_at IS NULL AND revoked_at IS NULL AND expires>?",tokenHash,now).first();
+ const tokenHash=await digest(b.token);
+ const resetTable=await sql("SELECT 1 FROM sqlite_master WHERE type='table' AND name='admin_team_resets'").first();
+ if(resetTable){
+  const reset=await sql("SELECT r.account_id FROM admin_team_resets r JOIN accounts a ON a.id=r.account_id JOIN admin_team_credentials c ON c.account_id=a.id WHERE r.token_hash=? AND r.used_at IS NULL AND r.revoked_at IS NULL AND r.expires>? AND a.owner=0 AND a.staff_role='admin' AND a.account_state='active' AND c.enabled=0",tokenHash,now).first();
+  if(reset){
+   const hash=await password(b.password,crypto.randomUUID());
+   const guard="EXISTS(SELECT 1 FROM admin_team_resets WHERE account_id=? AND token_hash=? AND used_at IS NULL AND revoked_at IS NULL AND expires>?) AND EXISTS(SELECT 1 FROM accounts WHERE id=? AND owner=0 AND staff_role='admin' AND account_state='active')";
+   const args=[reset.account_id,tokenHash,now,reset.account_id];
+   const r=await env.DB.batch([
+    sql("UPDATE admin_team_credentials SET password_hash=?,enabled=1 WHERE account_id=? AND enabled=0 AND "+guard,hash,reset.account_id,...args),
+    sql("DELETE FROM tokens WHERE user=? AND purpose='admin_session' AND "+guard,reset.account_id,...args),
+    sql("INSERT INTO events(actor,kind,detail) SELECT ?,'admin_team_reset_completed','personal password replaced' WHERE "+guard,reset.account_id,...args),
+    sql("UPDATE admin_team_resets SET used_at=? WHERE account_id=? AND token_hash=? AND used_at IS NULL AND revoked_at IS NULL AND expires>? AND EXISTS(SELECT 1 FROM admin_team_credentials c JOIN accounts a ON a.id=c.account_id WHERE c.account_id=? AND c.enabled=1 AND a.owner=0 AND a.staff_role='admin' AND a.account_state='active')",now,reset.account_id,tokenHash,now,reset.account_id)
+   ]);
+   if(!r[0].meta.changes||!r[3].meta.changes)return json({},403);
+   return issueSession(ctx,reset.account_id);
+  }
+ }
+ const i=await sql("SELECT * FROM admin_team_invites WHERE token_hash=? AND used_at IS NULL AND revoked_at IS NULL AND expires>?",tokenHash,now).first();
  if(!i)return json({},403);
  const email="team-"+crypto.randomUUID()+"@example.invalid",hash=await password(b.password,crypto.randomUUID());
  try{
@@ -109,9 +127,28 @@ export async function teamApi(ctx){
   await sql("INSERT INTO events(actor,kind,detail) VALUES(?,'admin_team_invite',?)",user.id,b.login).run();
   return json({token,expires:now+86400000},201);
  }
+ if(path==="/api/admin/team/reset"&&post){
+  if(!owner)return json({},403);
+  if(!validLogin(b.login)||!validPassword(b.password)||b.confirm!==true)return json({},400);
+  if(!await sql("SELECT 1 FROM sqlite_master WHERE type='table' AND name='admin_team_resets'").first())return json({},503);
+  const own=await sql("SELECT password_hash FROM admin_team_credentials WHERE account_id=? AND enabled=1",user.id).first();
+  if(!own||await password(b.password,own.password_hash.split(".")[0])!==own.password_hash)return json({},401);
+  const a=await sql("SELECT a.id FROM accounts a JOIN admin_team_credentials c ON c.account_id=a.id WHERE c.login=? AND a.owner=0 AND a.staff_role='admin' AND a.account_state='active'",b.login).first();
+  if(!a)return json({},404);
+  const token=randomToken(),hash=await digest(token),expires=now+3600000;
+  await env.DB.batch([
+   sql("UPDATE admin_team_credentials SET enabled=0 WHERE account_id=? AND EXISTS(SELECT 1 FROM accounts WHERE id=? AND owner=0 AND staff_role='admin')",a.id,a.id),
+   sql("DELETE FROM tokens WHERE user=? AND purpose='admin_session'",a.id),
+   sql("INSERT INTO admin_team_resets(account_id,token_hash,created_by,created,expires) VALUES(?,?,?,?,?) ON CONFLICT(account_id) DO UPDATE SET token_hash=excluded.token_hash,created_by=excluded.created_by,created=excluded.created,expires=excluded.expires,used_at=NULL,revoked_at=NULL",a.id,hash,user.id,now,expires),
+   sql("INSERT INTO events(actor,kind,detail) VALUES(?,'admin_team_reset_requested',?)",user.id,b.login)
+  ]);
+  return json({token,expires},201);
+ }
  if(path==="/api/admin/team/revoke"&&post){
   if(!owner||!validLogin(b.login))return json({},403);
+  const resetTable=await sql("SELECT 1 FROM sqlite_master WHERE type='table' AND name='admin_team_resets'").first();
   await env.DB.batch([
+   ...(resetTable?[sql("UPDATE admin_team_resets SET revoked_at=? WHERE used_at IS NULL AND revoked_at IS NULL AND account_id IN(SELECT c.account_id FROM admin_team_credentials c JOIN accounts a ON a.id=c.account_id WHERE c.login=? AND a.owner=0)",now,b.login)]:[]),
    sql("UPDATE admin_team_invites SET revoked_at=? WHERE login=? AND used_at IS NULL AND revoked_at IS NULL",now,b.login),
    sql("UPDATE admin_team_credentials SET enabled=0 WHERE login=? AND account_id IN(SELECT id FROM accounts WHERE owner=0)",b.login),
    sql("DELETE FROM tokens WHERE purpose='admin_session' AND user IN(SELECT c.account_id FROM admin_team_credentials c JOIN accounts a ON a.id=c.account_id WHERE c.login=? AND a.owner=0)",b.login),
