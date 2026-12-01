@@ -614,6 +614,11 @@ const contractWords={
  en:{admin:"Agreements",pilot:"Pilot document – no real work or payment obligation.",refresh:"Refresh",empty:"No assigned orders.",more:"Show more",review:"Review document",revision:"Order revision",template:"Terms version",customer:"Customer",provider:"Helper",city:"City",time:"Time",task:"Task",labour:"Labour",expenses:"Expenses",fee:"Service fee",total:"Total (test)",hash:"Document checksum",accepted:"Accepted",pending:"Awaiting consent",completed:"Completed",cancelled:"Cancelled",disputed:"Open dispute",consent:"I have read and accept this version of the pilot document.",accept:"Accept this version",history:"Previous versions",none:"No previous versions.",error:"Could not load data, or the document changed. Refresh and review again.",print:"Print / save PDF",back:"Back",search:"Search by order number",find:"Search",loading:"Loading…",unavailable:"Acceptance is unavailable.",draft:"Draft",mode:"Payment method",specialty:"Specialty"},
  ru:{admin:"Договоры",pilot:"Тестовый документ — без обязательства выполнять реальную работу или платить настоящие деньги.",refresh:"Обновить",empty:"Нет назначенных заказов.",more:"Показать ещё",review:"Ознакомиться с документом",revision:"Редакция заказа",template:"Версия условий",customer:"Заказчик",provider:"Исполнитель",city:"Город",time:"Время",task:"Задача",labour:"Работа",expenses:"Возмещение расходов",fee:"Комиссия",total:"Итого (тест)",hash:"Контрольная сумма документа",accepted:"Согласие получено",pending:"Ожидает согласия",completed:"Завершён",cancelled:"Отменён",disputed:"Открыт спор",consent:"Я ознакомился и принимаю именно эту редакцию тестового документа.",accept:"Принять редакцию",history:"Предыдущие редакции",none:"Предыдущих редакций нет.",error:"Не удалось загрузить данные или редакция изменилась. Обновите и ознакомьтесь заново.",print:"Печать / сохранить PDF",back:"Назад",search:"Поиск по номеру заказа",find:"Найти",loading:"Загрузка…",unavailable:"Согласие недоступно.",draft:"Черновик",mode:"Способ оплаты",specialty:"Специализация"}
 };
+const insuranceExerciseWords={
+ ru:{title:"Учебное страхование заказа",notice:"СИМУЛЯЦИЯ. Не является страховкой. Реальные деньги не списываются, покрытие отсутствует.",premium:"Условный взнос",limit:"Учебный лимит",deductible:"Учебная франшиза",status:"Статус упражнения",awaiting_consent:"Ожидает согласия обеих сторон",awaiting_simulated_payment:"Ожидает имитации оплаты",simulated_issued:"Учебный документ оформлен",archived:"Предыдущая редакция",cancelled:"Заказ отменён",consent:"Я ознакомился и принимаю условия учебного страхования.",accept:"Принять условия",pay:"Имитировать оплату взноса",paid:"Имитация оплаты зарегистрирована",number:"Номер учебного документа",confirm:"Подтверждаю имитацию оплаты. Реальные деньги не списываются."},
+ fi:{title:"Tilauksen vakuutusharjoitus",notice:"SIMULAATIO. Ei vakuutusturvaa eikä oikeaa veloitusta.",premium:"Kuvitteellinen vakuutusmaksu",limit:"Harjoitusraja",deductible:"Harjoitusomavastuu",status:"Harjoituksen tila",awaiting_consent:"Odottaa molempien hyväksyntää",awaiting_simulated_payment:"Odottaa simuloitua maksua",simulated_issued:"Harjoitusasiakirja valmis",archived:"Aiempi versio",cancelled:"Tilaus peruutettu",consent:"Olen lukenut ja hyväksyn vakuutusharjoituksen ehdot.",accept:"Hyväksy ehdot",pay:"Simuloi maksu",paid:"Simuloitu maksu kirjattu",number:"Harjoitusasiakirjan numero",confirm:"Vahvistan simulaation. Oikeaa rahaa ei veloiteta."},
+ en:{title:"Order insurance exercise",notice:"SIMULATION. No insurance coverage or actual charge.",premium:"Fictional premium",limit:"Exercise limit",deductible:"Exercise deductible",status:"Exercise status",awaiting_consent:"Awaiting both parties' consent",awaiting_simulated_payment:"Awaiting simulated payment",simulated_issued:"Exercise document issued",archived:"Previous revision",cancelled:"Order cancelled",consent:"I have read and accept the insurance exercise terms.",accept:"Accept terms",pay:"Simulate premium payment",paid:"Simulated payment recorded",number:"Exercise document number",confirm:"Confirm simulated payment. No real money is charged."}
+};
 export function contractAdminTitle(locale){return contractWords[locale].admin;}
 // Documents are displayed from authoritative snapshots; all untrusted text is textContent.
 export function contractsPanel({api,locale,admin=false,orderId=null}){
@@ -639,6 +644,19 @@ export function contractsPanel({api,locale,admin=false,orderId=null}){
   const consent=n("section");for(const role of ["customer","provider"]){const a=v.acceptances.find(x=>x.role===role);consent.append(n("p",w[role]+": "+(a?w.accepted+" · "+fmt(a.accepted_at)+" · "+a.language.toUpperCase():w.pending)));}consent.append(n("p",w.hash+": "+v.hash));doc.append(consent);return doc;
  }
  function versionView(v){const group=n("div",null,"contract-version"),doc=docView(v);group.append(doc,action(w.print,()=>printDoc(doc)));return group;}
+ function insuranceView(q,id){
+  if(!q)return n("div");
+  const x=insuranceExerciseWords[locale],box=n("section",null,"contract-version"),doc=n("section",null,"contract-document"),v=q.snapshot;
+  doc.append(n("h2",x.title),n("p",x.notice,"notice"),n("p",x.status+": "+x[q.status]),n("p",x.premium+": "+money(v.premium_cents)),n("p",x.limit+": "+money(v.limit_cents)),n("p",x.deductible+": "+money(v.deductible_cents)));
+  if(q.number)doc.append(n("p",x.number+": "+q.number));
+  for(const [i,t] of v.terms[locale].entries())doc.append(n("p",(i+1)+". "+t));
+  for(const [role,actor] of [["customer",v.customer],["provider",v.provider]]){const c=q.consents.find(y=>y.actor===actor);doc.append(n("p",w[role]+": "+(c?w.accepted+" · "+fmt(c.accepted_at)+" · "+c.language.toUpperCase():w.pending)));}
+  if(q.payment)doc.append(n("p",x.paid+" · "+money(q.payment.cents)+" · "+fmt(q.payment.paid_at)));
+  doc.append(n("p",w.hash+": "+q.hash));box.append(doc,action(w.print,()=>printDoc(doc)));
+  if(q.can_accept||q.can_pay){const check=n("input");check.type="checkbox";const label=n("label",null,"contract-consent");label.append(check,n("span",q.can_pay?x.confirm:x.consent));
+   const b=action(q.can_pay?x.pay:x.accept,async()=>{if(!check.checked)return;await api("contracts/insurance",{id,action:q.can_pay?"pay":"accept",hash:q.hash,language:locale,accepted:true});await show(id);});b.disabled=true;check.onchange=()=>b.disabled=!check.checked;box.append(label,b);}
+  return box;
+ }
  async function show(id){
   const req=++request;status.textContent=w.loading;const d=await api(path+"?id="+encodeURIComponent(id));if(req!==request||!root.isConnected)return;
   status.textContent="";body.replaceChildren();
@@ -649,8 +667,9 @@ export function contractsPanel({api,locale,admin=false,orderId=null}){
    const b=action(w.accept,async()=>{if(!check.checked)return;await api(path,{id,hash:d.current.hash,language:locale,accepted:true});await show(id);});
    b.disabled=true;check.onchange=()=>{b.disabled=!check.checked;};body.append(label,b);
   }else if(!admin&&d.status==="pending")body.append(n("p",w.unavailable));
+  if(d.insurance_demo)body.append(insuranceView(d.insurance_demo,id));
   const history=n("details");history.append(n("summary",w.history+" ("+d.history.length+")"));if(!d.history.length)history.append(n("p",w.none));
-  for(const v of d.history){const part=n("details");part.append(n("summary",w.revision+" "+v.snapshot.order.revision+" · "+(v.created?fmt(v.created):w.draft)),versionView(v));history.append(part);}body.append(history);
+  for(const v of d.history){const part=n("details");part.append(n("summary",w.revision+" "+v.snapshot.order.revision+" · "+(v.created?fmt(v.created):w.draft)),versionView(v));if(v.insurance_demo)part.append(insuranceView(v.insurance_demo,id));history.append(part);}body.append(history);
  }
  async function list(before=null){
   const req=++request;status.textContent=w.loading;const r=await api(path+(before?"?before="+encodeURIComponent(before):""));if(req!==request||!root.isConnected)return;

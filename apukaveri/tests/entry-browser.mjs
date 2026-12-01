@@ -45,6 +45,7 @@ try{
    await context.addInitScript(()=>localStorage.setItem("apukaveri-demo-language","ru"));
    const page=await context.newPage();await page.goto(base+"/");
    await page.locator('[data-entry-role="customer"]').waitFor();
+   assert.match(await page.locator(".entry-test").innerText(),/Ранний доступ/);assert.match(await page.locator(".entry-test").innerText(),/платежи условные/);
    const how=page.locator("#entryHow");await how.locator("summary").click();assert.equal(await how.evaluate(n=>n.open),true);assert.equal(await how.locator(".entry-role-box").count(),2);assert.match(await how.innerText(),/Второй кабинет необязателен/);
    for(const width of [320,390,768]){await page.setViewportSize({width,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));}
    await how.locator("summary").click();assert.equal(await how.evaluate(n=>n.open),false);
@@ -73,6 +74,7 @@ try{
      assert.ok(layout.profile<=layout.nav+1&&layout.role<=90&&layout.search<=80&&layout.scroll<=layout.viewport+1,JSON.stringify(layout));
    }
    await page.locator('[data-catalogue-open="paid"]').click();
+   assert.match(await page.locator("[data-early-access-order]").innerText(),/не создаёт реального заказа/);
    const categories=(await (await context.request.get(base+"/api/categories")).json());
    assert.equal(await page.locator(".catalogue-choice").count(),categories.filter(c=>c.id!==13&&!c.restricted).length);
    assert.equal(await page.locator('[data-catalogue-category="21"]').isDisabled(),true);
@@ -180,6 +182,7 @@ try{
    await signup.locator('[data-entry-role="customer"]').click();
    await signup.getByRole("heading",{name:"Регистрация по приглашению"}).waitFor();
    const username="test"+kind.toLowerCase();
+   assert.match(await signup.locator("[data-early-access-notice]").innerText(),/не выполняйте реальные услуги/);
    await signup.locator("#inviteLogin").fill(username);await signup.locator("#invitePassword").fill(pass);await signup.locator("#inviteRepeat").fill(pass);
    await signup.locator("#acceptTerms").check();await signup.locator("#ackPrivacy").check();
    const [created]=await Promise.all([signup.waitForResponse(r=>r.url().endsWith("/api/pilot/register")),signup.locator("#registerInvite").click()]);assert.equal(created.status(),201,await created.text());

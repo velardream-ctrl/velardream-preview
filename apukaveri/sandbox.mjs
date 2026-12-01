@@ -14,17 +14,17 @@ const words = [
     "Помощь рядом, когда она нужна.",
     "Help nearby, when you need it.",
   ],
-  ["Testitili", "Тестовая учётная запись", "Test account"],
+  ["Oma tili", "Личный кабинет", "My account"],
   [
     "Käytä vain keksittyjä testitietoja. Vahvistuskoodi näkyy paikallisen palvelimen päätteessä.",
     "Используйте только вымышленные данные. Код подтверждения появится в терминале локального сервера.",
     "Use invented test details only. The verification code appears in the local server terminal.",
   ],
-  ["Testisähköposti", "Тестовый email", "Test email"],
+  ["Sähköposti", "Электронная почта", "Email"],
   [
-    "Testisalasana (12+ merkkiä)",
-    "Тестовый пароль (от 12 символов)",
-    "Test password (12+ characters)",
+    "Salasana (12+ merkkiä)",
+    "Пароль (от 12 символов)",
+    "Password (12+ characters)",
   ],
   ["Muista minut", "Запомнить меня", "Remember me"],
   ["Rekisteröidy", "Регистрация", "Register"],
@@ -36,10 +36,10 @@ const words = [
   ["Oma profiili", "Моя анкета", "My profile"],
   ["Kaupunki", "Город", "City"],
   ["Palvelu", "Услуга", "Service"],
-  ["Ota testipyyntöjä", "Принимать тестовые заявки", "Accept test requests"],
+  ["Ota pyyntöjä", "Принимать заявки", "Accept requests"],
   ["Tallenna", "Сохранить", "Save"],
   ["Tilaukset", "Заказы", "Orders"],
-  ["Luo testipyyntö", "Создать тестовую заявку", "Create test request"],
+  ["Luo pyyntö", "Создать заявку", "Create request"],
   ["Päivitä", "Обновить", "Refresh"],
   ["Hyväksy", "Принять", "Accept"],
   ["Kirjaudu ulos", "Выйти", "Sign out"],
@@ -84,7 +84,7 @@ const words = [
   ["Verkkomaksu", "Полностью через сайт", "Online"],
   ["Jaettu maksu", "Комиссия через сайт", "Split payment"],
   ["Käteinen ja lasku", "Наличные со счётом", "Cash and invoice"],
-  ["Testikuva", "Тестовое фото", "Test photo"],
+  ["Profiilikuva", "Фото профиля", "Profile photo"],
   ["Poista kuva", "Удалить фото", "Remove photo"],
   [
     "Viikko / päivämäärä",
@@ -610,8 +610,8 @@ async function refreshWallet() {
   }));
 }
 const pilotRegistration = {
-  fi: ["Luo tilaajan testitili", "Luo tekijän testitili"],
-  en: ["Create a customer test account", "Create a helper test account"],
+  fi: ["Luo tilaajan tili", "Luo tekijän tili"],
+  en: ["Create a customer account", "Create a helper account"],
   ru: ["Зарегистрироваться как заказчик", "Зарегистрироваться как исполнитель"],
 };
 const workflow = {
@@ -746,9 +746,9 @@ function showServiceChoices(){
   updateServiceCount();renderProfileSpecialties();
 }
 const personalCopy={
- ru:{title:"Личные данные",name:"Отображаемое имя",hint:"В тестовом режиме используйте псевдоним и вымышленные данные.",save:"Сохранить профиль",saved:"Профиль сохранён",photo:"Фото профиля",error:"Проверьте имя, город и языки. Имя должно содержать от 2 до 40 символов.",edit:"Редактировать профиль",close:"Закрыть редактирование",services:"Услуги и расписание"},
- fi:{title:"Henkilötiedot",name:"Näyttönimi",hint:"Käytä testitilassa nimimerkkiä ja kuvitteellisia tietoja.",save:"Tallenna profiili",saved:"Profiili tallennettu",photo:"Profiilikuva",error:"Tarkista nimi, kaupunki ja kielet. Nimen pituus on 2–40 merkkiä.",edit:"Muokkaa profiilia",close:"Sulje muokkaus",services:"Palvelut ja aikataulu"},
- en:{title:"Personal details",name:"Display name",hint:"Use a nickname and fictional details in this test environment.",save:"Save profile",saved:"Profile saved",photo:"Profile picture",error:"Check your name, city and languages. Use 2–40 characters for your name.",edit:"Edit profile",close:"Close editing",services:"Services and schedule"}
+ ru:{title:"Личные данные",name:"Отображаемое имя",hint:"Используйте псевдоним и вымышленные данные.",save:"Сохранить профиль",saved:"Профиль сохранён",photo:"Фото профиля",error:"Проверьте имя, город и языки. Имя должно содержать от 2 до 40 символов.",edit:"Редактировать профиль",close:"Закрыть редактирование",services:"Услуги и расписание"},
+ fi:{title:"Henkilötiedot",name:"Näyttönimi",hint:"Käytä nimimerkkiä ja kuvitteellisia tietoja.",save:"Tallenna profiili",saved:"Profiili tallennettu",photo:"Profiilikuva",error:"Tarkista nimi, kaupunki ja kielet. Nimen pituus on 2–40 merkkiä.",edit:"Muokkaa profiilia",close:"Sulje muokkaus",services:"Palvelut ja aikataulu"},
+ en:{title:"Personal details",name:"Display name",hint:"Use a nickname and fictional details.",save:"Save profile",saved:"Profile saved",photo:"Profile picture",error:"Check your name, city and languages. Use 2–40 characters for your name.",edit:"Edit profile",close:"Close editing",services:"Services and schedule"}
 };
 function showSavedServices(){
   showCurrentRole();
@@ -1169,7 +1169,7 @@ function organizeScreens(){
   const pages=Object.fromEntries(screenKeys.map((key,i)=>[key,wrap(key,key==="create"?w.create:key==="calendar"?calendarTitle(locale):key==="support"?feedbackWords[locale].title:key==="helpers"?directoryWords[locale].title:key==="helper-profile"?directoryCompactWords[locale].profile:key==="contracts"?contractTitle[locale]:n[i])]));
   pages.home.innerHTML=homeMarkup();
   if(me.pilot_role==="customer"){if(pilotRole){const button=document.createElement("button");button.type="button";button.dataset.screenLink="helpers";button.className="home-primary role-directory-link";button.textContent=directoryWords[locale].title;pages.home.prepend(button);}pages.helpers.append(makeHelperDirectory());const profileRoot=document.createElement("div");profileRoot.id="directoryProfile";pages["helper-profile"].append(profileRoot);}
-  if(me.pilot_role){if(pilotRole)pages.home.append(feedbackLink());pages.profile.append(feedbackLink(),translationPreference(locale,"user-"+me.id));pages.support.append(makeJessica(),makeFeedbackPage());if(!pilotRole){const link=document.createElement("button");link.type="button";link.dataset.screenLink="contracts";link.textContent=contractTitle[locale]+" ›";pages.profile.prepend(link);pages.contracts.append(contractsPanel({api,locale}));}}
+  if(me.pilot_role){if(pilotRole)pages.home.append(feedbackLink());pages.profile.append(feedbackLink(),translationPreference(locale,"user-"+me.id),earlyAccessInfo());pages.support.append(makeJessica(),makeFeedbackPage());if(!pilotRole){const link=document.createElement("button");link.type="button";link.dataset.screenLink="contracts";link.textContent=contractTitle[locale]+" ›";pages.profile.prepend(link);pages.contracts.append(contractsPanel({api,locale}));}}
   if(offer)pages.home.append(offer);
   const orderArticle=document.createElement("article");orderArticle.id="orderListPanel";
   const tabs=document.createElement("div");tabs.id="orderTabs";tabs.setAttribute("role","tablist");orderArticle.append(tabs);
@@ -1213,15 +1213,24 @@ function navMarkup(){
 }
 const chatUI=createOrderChat({api,getLocale:()=>locale,getUser:()=>me,getOwnAvatar:()=>pixels,getCategories:()=>cats,onViewHelper:id=>openHelperDirectory(id),resolveHelsinki,helsinkiDate,onChanged:()=>orders(),onNotice:(message,error=false)=>noticeToast(message,{error,dest:"chat"}),onList:observeChats,onUnread:count=>{chatUnread=count;updateHomeCounts();const badge=el("navChatBadge");if(badge){badge.hidden=!count;badge.textContent=count>99?"99+":String(count);}}});
 const themeController = initTheme();
+// Presentation only: one source for pilot notices. Never use these labels to authorize payments or real services.
+const earlyAccessCopy={
+ ru:{title:"Ранний доступ",short:"Закрытый доступ по приглашениям. Заявки и платежи условные.",notice:"Вы участвуете в закрытом раннем доступе Apukaveri. Все заявки, договоры и платежи служат для проверки приложения: не выполняйте реальные услуги по этим заявкам, не переводите деньги и не используйте настоящие персональные или платёжные данные. Страховое покрытие не подключено.",order:"Ранний доступ: заявка не создаёт реального заказа или обязанности платить.",feedback:"Нашли ошибку или есть предложение? Сообщите администрации."},
+ fi:{title:"Ennakkokäyttö",short:"Suljettu käyttö kutsulla. Tilaukset ja maksut ovat simuloituja.",notice:"Osallistut Apukaverin suljettuun ennakkokäyttöön. Tilaukset, sopimukset ja maksut ovat sovelluksen kokeilua varten: älä suorita oikeita palveluja näiden tilausten perusteella, siirrä rahaa tai käytä oikeita henkilö- tai maksutietoja. Vakuutusturvaa ei ole kytketty.",order:"Ennakkokäyttö: pyyntö ei luo oikeaa toimeksiantoa eikä maksuvelvollisuutta.",feedback:"Löysitkö virheen tai onko sinulla ehdotus? Ota yhteyttä ylläpitoon."},
+ en:{title:"Early access",short:"Private access by invitation. Requests and payments are simulated.",notice:"You are participating in Apukaveri private early access. Requests, agreements and payments are for evaluating the application: do not perform real services for these requests, transfer money or use real personal or payment details. Insurance coverage is not connected.",order:"Early access: a request does not create a real booking or payment obligation.",feedback:"Found an error or have a suggestion? Contact the administration."}
+};
+function earlyAccessInfo(){
+ const w=earlyAccessCopy[locale],section=document.createElement("details");section.id="earlyAccessInfo";section.className="entry-legal";const title=document.createElement("summary");title.textContent=w.title;const p=document.createElement("p");p.textContent=w.notice;const q=document.createElement("p");q.textContent=w.feedback;section.append(title,p,q);return section;
+}
 const entryCopy={
-ru:{headline:"Помощь ближе, чем кажется",intro:"Найдите помощника или предложите свою помощь.",customer:"Мне нужна помощь",helper:"Я готов помочь",customerHint:"Заказывайте услуги и находите исполнителей.",helperHint:"Находите задания и предлагайте свои услуги.",customerLogin:"Вход заказчика",helperLogin:"Вход исполнителя",back:"Назад к выбору роли",switch:"Перейти в другой кабинет",switchHint:"Для перехода войдите в другой аккаунт. Текущая сессия будет завершена.",invite:"Закрытое тестирование. Вход по приглашению.",wrong:"Не удалось войти. Проверьте email, пароль и выбранную роль.",documents:"Условия тестирования и конфиденциальность",tag:"Одна платформа. Две возможности."},
-fi:{headline:"Apu on lähempänä kuin luulet",intro:"Löydä auttaja tai tarjoa omaa apuasi.",customer:"Tarvitsen apua",helper:"Haluan auttaa",customerHint:"Tilaa palveluja ja löydä tekijöitä.",helperHint:"Löydä tehtäviä ja tarjoa palvelujasi.",customerLogin:"Tilaajan kirjautuminen",helperLogin:"Auttajan kirjautuminen",back:"Takaisin roolin valintaan",switch:"Vaihda toiseen näkymään",switchHint:"Kirjaudu toiselle tilille. Nykyinen istunto päättyy.",invite:"Suljettu testaus. Kirjautuminen kutsulla.",wrong:"Kirjautuminen epäonnistui. Tarkista sähköposti, salasana ja rooli.",documents:"Testikäytön ehdot ja tietosuoja",tag:"Yksi alusta. Kaksi mahdollisuutta."},
-en:{headline:"Help is closer than you think",intro:"Find a helper or offer your own help.",customer:"I need help",helper:"I can help",customerHint:"Request services and find helpers.",helperHint:"Find tasks and offer your services.",customerLogin:"Customer sign-in",helperLogin:"Helper sign-in",back:"Back to role selection",switch:"Switch to the other workspace",switchHint:"Sign in to the other account. Your current session will end.",invite:"Closed pilot. Sign-in by invitation.",wrong:"Sign-in failed. Check your email, password and selected role.",documents:"Test terms and privacy",tag:"One platform. Two possibilities."}
+ru:{headline:"Помощь ближе, чем кажется",intro:"Найдите помощника или предложите свою помощь.",customer:"Мне нужна помощь",helper:"Я готов помочь",customerHint:"Заказывайте услуги и находите исполнителей.",helperHint:"Находите задания и предлагайте свои услуги.",customerLogin:"Вход заказчика",helperLogin:"Вход исполнителя",back:"Назад к выбору роли",switch:"Перейти в другой кабинет",switchHint:"Для перехода войдите в другой аккаунт. Текущая сессия будет завершена.",invite:"Войдите в личный кабинет. Регистрация по приглашению.",wrong:"Не удалось войти. Проверьте email, пароль и выбранную роль.",documents:"Условия участия и конфиденциальность",tag:"Одна платформа. Две возможности."},
+fi:{headline:"Apu on lähempänä kuin luulet",intro:"Löydä auttaja tai tarjoa omaa apuasi.",customer:"Tarvitsen apua",helper:"Haluan auttaa",customerHint:"Tilaa palveluja ja löydä tekijöitä.",helperHint:"Löydä tehtäviä ja tarjoa palvelujasi.",customerLogin:"Tilaajan kirjautuminen",helperLogin:"Auttajan kirjautuminen",back:"Takaisin roolin valintaan",switch:"Vaihda toiseen näkymään",switchHint:"Kirjaudu toiselle tilille. Nykyinen istunto päättyy.",invite:"Kirjaudu omalle tilillesi. Rekisteröityminen kutsulla.",wrong:"Kirjautuminen epäonnistui. Tarkista sähköposti, salasana ja rooli.",documents:"Osallistumisehdot ja tietosuoja",tag:"Yksi alusta. Kaksi mahdollisuutta."},
+en:{headline:"Help is closer than you think",intro:"Find a helper or offer your own help.",customer:"I need help",helper:"I can help",customerHint:"Request services and find helpers.",helperHint:"Find tasks and offer your services.",customerLogin:"Customer sign-in",helperLogin:"Helper sign-in",back:"Back to role selection",switch:"Switch to the other workspace",switchHint:"Sign in to the other account. Your current session will end.",invite:"Sign in to your account. Registration by invitation.",wrong:"Sign-in failed. Check your email, password and selected role.",documents:"Participation terms and privacy",tag:"One platform. Two possibilities."}
 };
 const entryExplain={
- ru:{title:"Как это работает?",intro:"Один человек — один или два кабинета по желанию.",identity:"Один человек",future:"Один личный логин и пароль",customer:"Кабинет заказчика",helper:"Кабинет исполнителя",customerList:["Создать заявку","Найти помощника","Мои заказы","Сообщения","Оплата","Профиль"],helperList:["Новые заявки","Рабочий график","Мои задания","Сообщения","Заработок","Моя анкета"],optional:"Вы можете пользоваться только кабинетом заказчика или только кабинетом исполнителя. Второй кабинет необязателен.",protect:"Связанные кабинеты одного человека не получают предложения по его собственным заявкам и не могут принять их.",testTitle:"Тестовый режим",test:"Вход по существующему личному логину. Регистрация пока закрыта. Второй кабинет можно подключить по желанию.",switchNote:"Переключайтесь между кабинетами без повторного ввода пароля."},
- fi:{title:"Miten tämä toimii?",intro:"Yksi henkilö – yksi tai kaksi näkymää tarpeen mukaan.",identity:"Yksi henkilö",future:"Yksi henkilökohtainen tunnus ja salasana",customer:"Tilaajan näkymä",helper:"Auttajan näkymä",customerList:["Luo pyyntö","Etsi auttaja","Omat tilaukset","Viestit","Maksut","Profiili"],helperList:["Uudet pyynnöt","Työaikataulu","Omat tehtävät","Viestit","Ansiot","Oma profiili"],optional:"Voit käyttää vain tilaajan tai vain auttajan näkymää. Toinen näkymä on vapaaehtoinen.",protect:"Saman henkilön yhdistetyt tilit eivät saa tarjouksia omista pyynnöistään eivätkä voi hyväksyä niitä.",testTitle:"Testitila",test:"Kirjaudu omalla testitunnuksella. Rekisteröinti on suljettu. Toinen näkymä on vapaaehtoinen.",switchNote:"Vaihda näkymää ilman uutta kirjautumista."},
- en:{title:"How does it work?",intro:"One person — one or two workspaces, as needed.",identity:"One person",future:"One personal login and password",customer:"Customer workspace",helper:"Helper workspace",customerList:["Create request","Find a helper","My orders","Messages","Payments","Profile"],helperList:["New requests","Work schedule","My tasks","Messages","Earnings","My profile"],optional:"You can use only the customer or only the helper workspace. The second workspace is optional.",protect:"Linked accounts belonging to one person do not receive or accept offers for their own requests.",testTitle:"Test mode",test:"Sign in with your existing personal test login. Registration is closed. The second workspace is optional.",switchNote:"Switch workspaces without signing in again."}
+ ru:{title:"Как это работает?",intro:"Один человек — один или два кабинета по желанию.",identity:"Один человек",future:"Один личный логин и пароль",customer:"Кабинет заказчика",helper:"Кабинет исполнителя",customerList:["Создать заявку","Найти помощника","Мои заказы","Сообщения","Оплата","Профиль"],helperList:["Новые заявки","Рабочий график","Мои задания","Сообщения","Заработок","Моя анкета"],optional:"Вы можете пользоваться только кабинетом заказчика или только кабинетом исполнителя. Второй кабинет необязателен.",protect:"Связанные кабинеты одного человека не получают предложения по его собственным заявкам и не могут принять их.",testTitle:"Ранний доступ",test:"Вход по существующему личному логину. Регистрация пока закрыта. Второй кабинет можно подключить по желанию.",switchNote:"Переключайтесь между кабинетами без повторного ввода пароля."},
+ fi:{title:"Miten tämä toimii?",intro:"Yksi henkilö – yksi tai kaksi näkymää tarpeen mukaan.",identity:"Yksi henkilö",future:"Yksi henkilökohtainen tunnus ja salasana",customer:"Tilaajan näkymä",helper:"Auttajan näkymä",customerList:["Luo pyyntö","Etsi auttaja","Omat tilaukset","Viestit","Maksut","Profiili"],helperList:["Uudet pyynnöt","Työaikataulu","Omat tehtävät","Viestit","Ansiot","Oma profiili"],optional:"Voit käyttää vain tilaajan tai vain auttajan näkymää. Toinen näkymä on vapaaehtoinen.",protect:"Saman henkilön yhdistetyt tilit eivät saa tarjouksia omista pyynnöistään eivätkä voi hyväksyä niitä.",testTitle:"Ennakkokäyttö",test:"Kirjaudu omalla testitunnuksella. Rekisteröinti on suljettu. Toinen näkymä on vapaaehtoinen.",switchNote:"Vaihda näkymää ilman uutta kirjautumista."},
+ en:{title:"How does it work?",intro:"One person — one or two workspaces, as needed.",identity:"One person",future:"One personal login and password",customer:"Customer workspace",helper:"Helper workspace",customerList:["Create request","Find a helper","My orders","Messages","Payments","Profile"],helperList:["New requests","Work schedule","My tasks","Messages","Earnings","My profile"],optional:"You can use only the customer or only the helper workspace. The second workspace is optional.",protect:"Linked accounts belonging to one person do not receive or accept offers for their own requests.",testTitle:"Early access",test:"Sign in with your existing personal test login. Registration is closed. The second workspace is optional.",switchNote:"Switch workspaces without signing in again."}
 };
 function entryExplanation(){
  const w=entryExplain[locale];
@@ -1231,20 +1240,20 @@ function entryExplanation(){
 let entryRole=null;
 let registrationInvite=/^#invite=([a-f0-9-]{36})$/.exec(location.hash)?.[1]||null;
 const inviteWords={
- ru:{title:"Регистрация по приглашению",intro:"Создайте тестовый аккаунт. Используйте вымышленные данные — настоящий email не требуется.",login:"Логин (3–24 латинские буквы или цифры)",password:"Пароль (от 12 символов)",repeat:"Повторите пароль",submit:"Создать аккаунт",bad:"Проверьте логин, пароль и согласие с условиями.",mismatch:"Пароли не совпадают.",invalid:"Приглашение недействительно, истекло или уже использовано. Запросите новое у владельца.",taken:"Этот логин уже занят. Выберите другой.",error:"Не удалось зарегистрироваться. Попробуйте снова или обратитесь к владельцу.",signed:"Аккаунт создан. Входите с выбранным логином и паролем.",entry:"Логин или тестовый email",test:"Закрытый пилот. Регистрация по одноразовой ссылке от владельца. Все платежи тестовые."},
- fi:{title:"Rekisteröityminen kutsulla",intro:"Luo testitili. Käytä keksittyjä tietoja; oikeaa sähköpostiosoitetta ei tarvita.",login:"Tunnus (3–24 latinalaista kirjainta tai numeroa)",password:"Salasana (vähintään 12 merkkiä)",repeat:"Toista salasana",submit:"Luo tili",bad:"Tarkista tunnus, salasana ja ehtojen hyväksyntä.",mismatch:"Salasanat eivät täsmää.",invalid:"Kutsu on virheellinen, vanhentunut tai käytetty. Pyydä uusi omistajalta.",taken:"Tunnus on jo käytössä. Valitse toinen.",error:"Rekisteröinti epäonnistui. Yritä uudelleen tai ota yhteys omistajaan.",signed:"Tili luotu. Kirjaudu valitsemallasi tunnuksella ja salasanalla.",entry:"Tunnus tai testisähköposti",test:"Suljettu pilotti. Rekisteröinti omistajan kertakäyttöisellä kutsulla. Kaikki maksut ovat testimaksuja."},
- en:{title:"Register by invitation",intro:"Create a test account. Use invented details; a real email is not required.",login:"Username (3–24 Latin letters or digits)",password:"Password (at least 12 characters)",repeat:"Repeat password",submit:"Create account",bad:"Check the username, password and acceptance of terms.",mismatch:"Passwords do not match.",invalid:"Invitation is invalid, expired or used. Ask the owner for another.",taken:"Username is taken. Choose another.",error:"Registration failed. Try again or contact the owner.",signed:"Account created. Sign in with your chosen username and password.",entry:"Username or test email",test:"Closed pilot. Register with a one-time invitation from the owner. All payments are simulated."}
+ ru:{title:"Регистрация по приглашению",intro:"Создайте личный кабинет по приглашению. Используйте вымышленные данные — настоящий email не требуется.",login:"Логин (3–24 латинские буквы или цифры)",password:"Пароль (от 12 символов)",repeat:"Повторите пароль",submit:"Создать аккаунт",bad:"Проверьте логин, пароль и согласие с условиями.",mismatch:"Пароли не совпадают.",invalid:"Приглашение недействительно, истекло или уже использовано. Запросите новое у владельца.",taken:"Этот логин уже занят. Выберите другой.",error:"Не удалось зарегистрироваться. Попробуйте снова или обратитесь к владельцу.",signed:"Аккаунт создан. Входите с выбранным логином и паролем.",entry:"Логин или email",test:earlyAccessCopy.ru.short},
+ fi:{title:"Rekisteröityminen kutsulla",intro:"Luo oma tili kutsulla. Käytä keksittyjä tietoja; oikeaa sähköpostiosoitetta ei tarvita.",login:"Tunnus (3–24 latinalaista kirjainta tai numeroa)",password:"Salasana (vähintään 12 merkkiä)",repeat:"Toista salasana",submit:"Luo tili",bad:"Tarkista tunnus, salasana ja ehtojen hyväksyntä.",mismatch:"Salasanat eivät täsmää.",invalid:"Kutsu on virheellinen, vanhentunut tai käytetty. Pyydä uusi omistajalta.",taken:"Tunnus on jo käytössä. Valitse toinen.",error:"Rekisteröinti epäonnistui. Yritä uudelleen tai ota yhteys omistajaan.",signed:"Tili luotu. Kirjaudu valitsemallasi tunnuksella ja salasanalla.",entry:"Tunnus tai sähköposti",test:earlyAccessCopy.fi.short},
+ en:{title:"Register by invitation",intro:"Create your account by invitation. Use invented details; a real email is not required.",login:"Username (3–24 Latin letters or digits)",password:"Password (at least 12 characters)",repeat:"Repeat password",submit:"Create account",bad:"Check the username, password and acceptance of terms.",mismatch:"Passwords do not match.",invalid:"Invitation is invalid, expired or used. Ask the owner for another.",taken:"Username is taken. Choose another.",error:"Registration failed. Try again or contact the owner.",signed:"Account created. Sign in with your chosen username and password.",entry:"Username or email",test:earlyAccessCopy.en.short}
 };
 function inviteRegistrationMarkup(){
  const w=inviteWords[locale],c=entryCopy[locale];
- return '<button type="button" class="entry-back" data-entry-role="back">‹ '+c.back+'</button><article class="entry-login '+entryRole+'"><h1>'+w.title+'</h1><p>'+w.intro+'</p><strong>'+c[entryRole]+'</strong><label>'+w.login+'<input id="inviteLogin" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" minlength="3" maxlength="24" pattern="[a-zA-Z0-9]{3,24}" required></label><label>'+w.password+'<input id="invitePassword" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label><label>'+w.repeat+'<input id="inviteRepeat" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>'+registrationTerms()+'<button type="button" id="registerInvite" class="entry-submit">'+w.submit+'</button></article>';
+ return '<button type="button" class="entry-back" data-entry-role="back">‹ '+c.back+'</button><article class="entry-login '+entryRole+'"><h1>'+w.title+'</h1><p>'+w.intro+'</p><p class="pilot-policy-note" data-early-access-notice>'+earlyAccessCopy[locale].notice+'</p><strong>'+c[entryRole]+'</strong><label>'+w.login+'<input id="inviteLogin" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" minlength="3" maxlength="24" pattern="[a-zA-Z0-9]{3,24}" required></label><label>'+w.password+'<input id="invitePassword" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label><label>'+w.repeat+'<input id="inviteRepeat" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>'+registrationTerms()+'<button type="button" id="registerInvite" class="entry-submit">'+w.submit+'</button></article>';
 }
 function entryMarkup(){
  const c=entryCopy[locale],docs=registrationCopy[locale];
  if(registrationInvite&&entryRole)return inviteRegistrationMarkup();
  const legal='<details class="entry-legal"><summary>'+c.documents+'</summary><h3>'+docs.termsTitle+' · '+termsVersion+'</h3><ul>'+docs.terms.map(x=>'<li>'+x+'</li>').join('')+'</ul><h3>'+docs.privacyTitle+' · '+privacyVersion+'</h3><p>'+docs.privacy+'</p></details>';
  if(!entryRole)return '<section class="entry-welcome"><h1>'+c.headline+'</h1><p>'+c.intro+'</p></section><div class="entry-choices">'+["customer","helper"].map(role=>'<button type="button" class="entry-choice '+role+'" data-entry-role="'+role+'">'+uiIcon(role==="customer"?"taskList":"helpingHand")+'<span><strong>'+c[role]+'</strong><small>'+c[role+"Hint"]+'</small></span><span aria-hidden="true" class="entry-chevron">›</span></button>').join('')+'</div>'+entryExplanation()+'<p class="entry-tag">'+c.tag+'</p>'+legal;
- return '<button type="button" class="entry-back" data-entry-role="back">‹ '+c.back+'</button><article class="entry-login '+entryRole+'"><div class="entry-login-heading">'+uiIcon(entryRole==="customer"?"taskList":"helpingHand")+'<h1>'+c[entryRole+"Login"]+'</h1></div><p>'+c.invite+'</p>'+'<label>'+inviteWords[locale].entry+'<input id="email" type="text" required autocomplete="username" autocapitalize="none" spellcheck="false"></label>'+field(4,'<input id="pwd" type="password" required autocomplete="current-password">')+'<label class="entry-remember"><input id="remember" type="checkbox" checked><span>'+t(5)+'</span></label><button type="button" data-action="7" class="entry-submit">'+t(7)+'</button></article>'+legal;
+ return '<button type="button" class="entry-back" data-entry-role="back">‹ '+c.back+'</button><article class="entry-login '+entryRole+'"><div class="entry-login-heading">'+uiIcon(entryRole==="customer"?"taskList":"helpingHand")+'<h1>'+c[entryRole+"Login"]+'</h1></div><p>'+c.invite+'</p><p class="pilot-policy-note">'+earlyAccessCopy[locale].short+'</p>'+'<label>'+inviteWords[locale].entry+'<input id="email" type="text" required autocomplete="username" autocapitalize="none" spellcheck="false"></label>'+field(4,'<input id="pwd" type="password" required autocomplete="current-password">')+'<label class="entry-remember"><input id="remember" type="checkbox" checked><span>'+t(5)+'</span></label><button type="button" data-action="7" class="entry-submit">'+t(7)+'</button></article>'+legal;
 }
 function render() {
   const stepAccount=me?.pilot_role==="helper"?me.id:null;
@@ -1321,7 +1330,7 @@ function render() {
       button(16) + '</div>' + (me.pilot_role==="helper"?"</section></div></div>":"")+
       '</div></article><article id="customerOrders"><h2>' +
       (me.pilot_role === "helper" ? w[3] : w[2]) +
-      '</h2><div id="createOrderFields"'  + (me.pilot_role === 'helper' ? ' hidden' : '') + '>'+catalogueMarkup()+'<p>' + w[9] + '</p><label><span id="orderMunicipalityLabel">' + orderMunicipality + '</span><select id="orderMunicipality" required></select></label>' +
+      '</h2><div id="createOrderFields"'  + (me.pilot_role === 'helper' ? ' hidden' : '') + '>'+catalogueMarkup()+'<p class="pilot-policy-note" data-early-access-order>'+earlyAccessCopy[locale].order+'</p><p>' + w[9] + '</p><label><span id="orderMunicipalityLabel">' + orderMunicipality + '</span><select id="orderMunicipality" required></select></label>' +
       field(13, '<select id="orderCity" required></select>') +
       '<div id="orderSpecialty" hidden></div>' +
       '<label class="task-description-field"><strong>'+taskCopy[locale].title+'</strong><textarea id="orderDescription" required minlength="10" maxlength="2000" rows="4" aria-describedby="orderDescriptionHint" placeholder="'+taskCopy[locale].placeholder+'"></textarea><small id="orderDescriptionHint">'+taskCopy[locale].hint+'</small></label>' +
