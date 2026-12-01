@@ -1,3 +1,4 @@
+import {insuranceDemoForContract} from "./insurance-demo.mjs";
 // RUN-024 pilot foundation. These documents record simulated terms, not real contracts.
 export const CONTRACT_TEMPLATE_VERSION="pilot-order-2026-12-01.1";
 const fields=["id","revision","customer","provider","category","city","start","end","labour","reimbursement","fee","percent","model","specialty","task_description"];
@@ -28,8 +29,9 @@ function publicVersion(row,acceptances){
  return {id:row.id,hash:row.document_hash,created:row.created,snapshot:JSON.parse(row.snapshot),acceptances:acceptances.filter(a=>a.contract_id===row.id).map(({actor,role,language,accepted_at})=>({actor,role,language,accepted_at}))};
 }
 export async function contractsApi({path,post,b,user,sql,json,now,env,url}){
- const admin=path==="/api/admin/contracts";
- if(!admin&&path!=="/api/contracts")return;
+ const admin=path==="/api/admin/contracts",insuranceAction=path==="/api/contracts/insurance";
+ if(!admin&&!insuranceAction&&path!=="/api/contracts")return;
+ if(insuranceAction&&!post)return json({},405);
  if(!env.invitationPilot||admin&&(!user.owner||post)||!admin&&(user.owner||!["customer","helper"].includes(user.pilot_role)))return json({},403);
  if(!await sql("SELECT 1 FROM sqlite_master WHERE type='table' AND name='order_contract_versions'").first())return json({error:"contracts_migration_required"},503);
  const id=post?b.id:url.searchParams.has("id")?Number(url.searchParams.get("id")):null;
@@ -51,6 +53,8 @@ export async function contractsApi({path,post,b,user,sql,json,now,env,url}){
  const materialKey=await hash(material(o));
  const stored=await sql("SELECT * FROM order_contract_versions WHERE order_id=? AND material_key=?",id,materialKey).first();
  const document=stored?JSON.parse(stored.snapshot):snapshot(o),docText=JSON.stringify(document),documentHash=stored?stored.document_hash:await hash(docText);
+ const demoArgs={o,stored,sql,user,now,acceptable:acceptable(o,now),admin,env,guard,guardParams:params(o,now),b,post,json};
+ if(insuranceAction)return insuranceDemoForContract(demoArgs);
  if(post){
   if(Object.keys(b).some(k=>!["id","hash","language","accepted"].includes(k))||b.accepted!==true||!language.includes(b.language)||typeof b.hash!=="string"||!/^[a-f0-9]{64}$/.test(b.hash))return json({error:"invalid_contract_acceptance"},400);
   if(b.hash!==documentHash||!acceptable(o,now))return json({error:"contract_changed"},409);
@@ -64,5 +68,6 @@ export async function contractsApi({path,post,b,user,sql,json,now,env,url}){
  const versions=(await sql("SELECT * FROM order_contract_versions WHERE order_id=? AND (?=1 OR customer=? OR provider=?) ORDER BY id DESC",id,admin?1:0,user.id,user.id).all()).results;
  const acceptances=(await sql("SELECT a.* FROM order_contract_acceptances a JOIN order_contract_versions v ON v.id=a.contract_id WHERE v.order_id=? AND (?=1 OR v.customer=? OR v.provider=?) ORDER BY a.accepted_at",id,admin?1:0,user.id,user.id).all()).results;
  const current=stored?publicVersion(stored,acceptances):{id:null,hash:documentHash,created:null,snapshot:document,acceptances:[]};
- return json({order_id:id,current,history:versions.filter(v=>v.id!==stored?.id).map(v=>publicVersion(v,acceptances)),can_accept:!admin&&acceptable(o,now)&&!current.acceptances.some(a=>a.actor===user.id),status:o.cancelled?"cancelled":o.disputed?"disputed":o.completed?"completed":current.acceptances.length===2?"accepted":"pending"});
+ const insurance_demo=await insuranceDemoForContract(demoArgs);
+ return json({order_id:id,current,insurance_demo,history:versions.filter(v=>v.id!==stored?.id).map(v=>publicVersion(v,acceptances)),can_accept:!admin&&acceptable(o,now)&&!current.acceptances.some(a=>a.actor===user.id),status:o.cancelled?"cancelled":o.disputed?"disputed":o.completed?"completed":current.acceptances.length===2?"accepted":"pending"});
 }
