@@ -499,7 +499,7 @@ Object.assign(managementIcons,{userPlus:'<circle cx="9" cy="7" r="4"/><path d="M
 function adminIcon(key){if(key==="business"||key==="insurance")key="shield";const span=document.createElement("span");span.className="admin-nav-icon";span.setAttribute("aria-hidden","true");span.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">'+(managementIcons[key]||managementIcons.user)+'</svg>';return span;}
 let adminAccess={role:"owner"},userSearch="",userFilter="all",openedUser=null,userAction="",userReason="";
 const isOwner=()=>adminAccess.role==="owner";
-const canManage=u=>u.account_state!=="deleted"&&u.id!==adminAccess.id&&(isOwner()||u.staff_role==="none");
+const canManage=u=>!u.named_team&&u.account_state!=="deleted"&&u.id!==adminAccess.id&&(isOwner()||u.staff_role==="none");
 function userManagement(container,users){
  const w=managementCopy[lang],nav=adminNavWords[lang],node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n;};
  const subtitle=node("p",w.subtitle,"admin-subtitle"),counts=node("div",null,"user-counts"),tools=node("div",null,"user-toolbar"),list=node("div",null,"user-list");
@@ -518,10 +518,10 @@ function userManagement(container,users){
   if(!filtered.length){list.append(node("p",w.empty,"user-empty"));return;}
   for(const u of filtered){
    const card=node("article",null,"user-card"),top=node("div",null,"user-card-top"),avatar=node("div",null,"user-avatar");avatar.append(adminIcon(u.staff_role==="none"?"user":"shield"));
-   const names=node("div",null,"user-names");names.append(node("strong",u.alias||"#"+u.id),node("small","#"+u.id+" · "+(u.city||"—")+" · "+nav[u.pilot_role==="customer"?24:u.pilot_role==="helper"?25:26]));
+   const names=node("div",null,"user-names");names.append(node("strong",u.alias||"#"+u.id),node("small","#"+u.id+" · "+(u.city||"—")+" · "+(u.named_team?teamWords[lang].team:nav[u.pilot_role==="customer"?24:u.pilot_role==="helper"?25:26])));
    const status=node("span",w[u.account_state+"State"],"user-state "+u.account_state);
    top.append(avatar,names,status);card.append(top);
-   const info=node("div",null,"user-meta");info.append(node("span",w[u.staff_role],"user-role "+u.staff_role),node("span",w.orders+" "+u.orders_count),node("span",w.open+" "+u.active_orders));card.append(info);
+   const info=node("div",null,"user-meta");info.append(node("span",(u.staff_role==="owner"?teamWords[lang].owner:w[u.staff_role]),"user-role "+u.staff_role),node("span",w.orders+" "+u.orders_count),node("span",w.open+" "+u.active_orders));card.append(info);
    const identityWords={ru:{linked:"Связанный кабинет",link:"Связать кабинеты",choose:"Выберите аккаунт того же человека",reason:"На каком основании подтверждена принадлежность обоих аккаунтов?",confirm:"Подтверждаете, что оба кабинета принадлежат одному человеку? Связь постоянная в пилоте; существующие взаимные заказы или переписка не допускаются.",fail:"Связь не создана. Проверьте роли, активность аккаунтов и отсутствие взаимных заказов и переписки."},fi:{linked:"Yhdistetty tili",link:"Yhdistä tilit",choose:"Valitse saman henkilön tili",reason:"Miten tilien omistajuus on varmistettu?",confirm:"Vahvistatko, että tilit kuuluvat samalle henkilölle? Pilotissa yhteys on pysyvä; keskinäisiä tilauksia tai viestejä ei sallita.",fail:"Yhdistäminen epäonnistui. Tarkista roolit, tilit ja keskinäiset tilaukset ja viestit."},en:{linked:"Linked workspace",link:"Link workspaces",choose:"Choose the same person's other account",reason:"How was ownership of both accounts verified?",confirm:"Confirm both accounts belong to the same person. The pilot link is permanent; existing mutual orders or messages are not allowed.",fail:"Link failed. Check roles, active accounts and mutual orders or messages."}}[lang];
    if(u.linked_account)card.append(node("p",identityWords.linked+" #"+u.linked_account,"user-reason"));
    else if(isOwner()&&u.account_state==="active"&&u.verified&&["customer","helper"].includes(u.pilot_role)){
