@@ -245,6 +245,15 @@ try{
       await page.locator('.chat-list-item[data-chat-order-id="'+agreementId+'"]').click();await page.locator(".ak-call-actions").waitFor();
      }
      const callEvents=[];for(const [page,label] of [[a,"customer"],[b,"helper"]])page.on("response",response=>{const path=new URL(response.url()).pathname;if(path.startsWith("/api/calls/")&&path!=="/api/calls/current")callEvents.push({label,path,status:response.status()});});
+     // The preliminary request is still open; use its existing authorized chat.
+     for(const page of [a,b]){await page.locator(".chat-back").first().click();await page.locator('.chat-list-item[data-chat-order-id="'+id+'"]').click();await page.locator(".ak-call-actions").waitFor();}
+     const preStarted=a.waitForResponse(r=>new URL(r.url()).pathname==="/api/calls/start"&&r.request().method()==="POST");
+     await a.locator(".ak-call-actions .ak-call-audio").click();const preResponse=await preStarted;assert.equal(preResponse.status(),201);assert.equal(preResponse.request().postDataJSON().helper,102);
+     await b.locator('.ak-call-controls button[aria-label="Принять"]').click();
+     for(const page of [a,b])await page.waitForFunction(()=>/^\d+:\d\d$/.test(document.querySelector(".ak-call-status")?.textContent||""),{},{timeout:30000});
+     const preEnded=a.waitForResponse(r=>new URL(r.url()).pathname==="/api/calls/end"&&r.request().method()==="POST");await a.locator(".ak-call-controls .ak-call-end").click();assert.equal((await preEnded).status(),200);await b.locator(".ak-call-screen").waitFor({state:"detached"});
+     console.log("PASS Chromium: audio call before accepting order");
+     for(const page of [a,b]){await page.locator(".chat-back").first().click();await page.locator('.chat-list-item[data-chat-order-id="'+agreementId+'"]').click();await page.locator(".ak-call-actions").waitFor();}
      await a.locator(".ak-call-actions .ak-call-audio").click();
      await b.locator(".ak-call-screen").waitFor();await b.locator('.ak-call-controls button[aria-label="Принять"]').click();
      for(const page of [a,b]){await page.waitForFunction(()=>/^\d+:\d\d$/.test(document.querySelector(".ak-call-status")?.textContent||""),{},{timeout:30000});assert.equal(await page.locator(".ak-call-avatar canvas").count(),1);}

@@ -253,7 +253,7 @@ function createCallController({api,lang,peerAvatar,onEnabled,onNotice,beforeMedi
    controls.append(action("end",call.state==="ringing"&&call.incoming?w.decline:w.end,()=>end()));
   }
  }
- async function start(order,mode,alias,peer){if(!enabled||!capable()||call||working||ending)return;working=true;const v=++epoch;try{await acquire(mode,v);const result=await api("calls/start",{order,mode});if(v!==epoch){api("calls/end",{id:result.id}).catch(()=>{});return;}call={id:result.id,order_id:order,peer,alias,mode,state:"ringing",incoming:false};show();}catch{if(v===epoch)fail();}finally{if(v===epoch)working=false;}}
+ async function start(order,mode,alias,peer,helper){if(!enabled||!capable()||call||working||ending)return;working=true;const v=++epoch;try{await acquire(mode,v);const result=await api("calls/start",{order,mode,...(helper?{helper}:{})});if(v!==epoch){api("calls/end",{id:result.id}).catch(()=>{});return;}call={id:result.id,order_id:order,peer,alias,mode,state:"ringing",incoming:false};show();}catch{if(v===epoch)fail();}finally{if(v===epoch)working=false;}}
  function ensurePeer(){
   if(pc)return pc;
   pc=new RTCPeerConnection({iceServers:[]});const connection=pc,version=epoch;remoteStream=new MediaStream();
@@ -278,7 +278,7 @@ function createCallController({api,lang,peerAvatar,onEnabled,onNotice,beforeMedi
   }catch{if(v===epoch&&call){if(negotiated&&!started||++failures>=2)fail();}}finally{polling=false;}
  }
  window.addEventListener("pagehide",()=>end());
- return {get enabled(){return enabled;},buttons(info){const row=make("span","ak-call-actions");for(const mode of ["audio","video"])row.append(action(mode,words()[mode],()=>start(info.order,mode,info.alias,info.peer)));return row;},begin(){if(!timer&&capable()){timer=setInterval(tick,1800);tick();}},stop(){if(timer)clearInterval(timer);timer=null;enabled=false;end();},end};
+ return {get enabled(){return enabled;},buttons(info){const row=make("span","ak-call-actions");for(const mode of ["audio","video"])row.append(action(mode,words()[mode],()=>start(info.order,mode,info.alias,info.peer,info.helper)));return row;},begin(){if(!timer&&capable()){timer=setInterval(tick,1800);tick();}},stop(){if(timer)clearInterval(timer);timer=null;enabled=false;end();},end};
 }
 
 export function createOrderChat({api,getLocale,getUser,getOwnAvatar,getCategories,onViewHelper,resolveHelsinki,helsinkiDate,onChanged,onUnread,onList,onNotice}){
@@ -419,7 +419,7 @@ export function createOrderChat({api,getLocale,getUser,getOwnAvatar,getCategorie
     }
     const o=thread.order,heading=shell.querySelector(".chat-person");heading.textContent=party(o)+" · "+o.alias+" (#"+peer(o)+")";const photo=list.find(item=>peer(item)===peer(o)&&hasAvatar(item.avatar))?.avatar;if(photo){const avatar=node("button","chat-thread-avatar"),canvas=node("canvas");canvas.width=canvas.height=48;displayThumbnail(canvas,photo);avatar.append(canvas);avatarPreviewButton(avatar,()=>photo,()=>o.alias,lang,()=>api('chat/list?photo='+peer(o)));heading.prepend(avatar); }
     if(getUser().pilot_role==="customer"&&onViewHelper){const view=btn({ru:"Посмотреть анкету",fi:"Katso esittely",en:"View profile"}[lang()],()=>onViewHelper(peer(o)),"secondary-action chat-profile-link");heading.append(view);}
-    if(calls.enabled&&thread.can_write&&!thread.preliminary&&!thread.dispute)heading.append(calls.buttons({order:o.id,alias:o.alias,peer:peer(o)}));
+    if(calls.enabled&&thread.can_write&&!thread.dispute)heading.append(calls.buttons({order:o.id,alias:o.alias,peer:peer(o),helper:thread.preliminary?o.helper:undefined}));
     shell.querySelector(".chat-order-meta").textContent=category(o.category)+" · #"+o.id+" · "+fmt(o.start)+" – "+fmt(o.end);
     const command=shell.querySelector(".chat-commands");const oldEvidence=command.querySelector(".dispute-evidence-panel");command.replaceChildren();
     const task=node("div","task-description-card");task.append(node("strong","",mw().task),o.task_description?translationText(node("p",""),o.task_description,lang(),"order"):node("p","",mw().legacy));command.append(task,node("p","chat-recipient",mw().you+": "+(o.customer===getUser().id?mw().customer:mw().helper)+" · #"+getUser().id+" → "+mw().to+": "+party(o)+" · #"+peer(o)));

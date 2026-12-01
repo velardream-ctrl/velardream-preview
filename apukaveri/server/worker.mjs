@@ -454,7 +454,7 @@ export default {
         return json({}, result[0].meta.changes ? 200 : 400);
       }
       if (!user) return json({}, 401);
-      const call=await callApi({path,post,b,user,sql,json,now,env,session});if(call)return call;
+      const call=await callApi({path,post,b,user,sql,json,now,env,session,url,covers});if(call)return call;
       // Explicit route allowlist: delegated roles cannot reach finance, policy, dispute decisions or owner secrets.
       const staff=adminMode&&user.owner!==1&&["admin","moderator"].includes(user.staff_role);
       // Backup service is private. Never expose database dumps, signed URLs or export credentials.
