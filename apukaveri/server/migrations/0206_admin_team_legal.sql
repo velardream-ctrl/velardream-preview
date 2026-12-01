@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS admin_team_messages (
 CREATE INDEX IF NOT EXISTS admin_team_messages_parties ON admin_team_messages(sender,recipient,id);
 CREATE TABLE IF NOT EXISTS legal_document_drafts (
  id INTEGER PRIMARY KEY,
- document_key TEXT NOT NULL CHECK(document_key IN('terms','privacy','order','insurance','cancellation','disputes','tester_terms','tester_benefit')),
+ document_key TEXT NOT NULL CHECK(document_key IN('terms','privacy','order','insurance','cancellation','disputes','tester_terms','tester_benefit','order_animal','order_home','order_restricted','order_free','insurance_payment')),
  language TEXT NOT NULL CHECK(language IN('fi','en','ru')),
  revision INTEGER NOT NULL CHECK(revision>0),
  title TEXT NOT NULL CHECK(length(title) BETWEEN 1 AND 200),
