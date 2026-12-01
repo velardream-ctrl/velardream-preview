@@ -1,7 +1,9 @@
 import {FIELD_CAPS,DEFAULT_POLICY,validPolicy} from "./translation-policy.mjs";
 import {reviewReasons,reviewReason,reviewReasonText} from "./business-review-reasons.mjs";
 import {initTheme} from "./theme.mjs";
+import {resolveHelsinki,helsinkiDate} from "./helsinki.mjs";
 import {disputeAmountLines,disputeEvidencePanel,messengerBubble,messengerSend,translationPreference,setTextPolicy,characterCounter,contractsPanel,contractAdminTitle} from "./order-chat-ui.mjs";
+const qaAdminCopy={ru:{clear:"Сбросить",city:"Начните вводить город",filter:"Проверьте даты и ID исполнителя. Начальная дата не может быть позже конечной.",entry:"Укажите положительный номер заказа, сумму в центах больше нуля и основание (до 120 символов).",conflict:"Операция недоступна: проверьте статус заказа и допустимый остаток."},fi:{clear:"Tyhjennä",city:"Kirjoita kaupungin nimi",filter:"Tarkista päivät ja auttajan ID. Alkupäivä ei voi olla loppupäivän jälkeen.",entry:"Anna positiivinen tilausnumero, positiivinen summa sentteinä ja peruste (enintään 120 merkkiä).",conflict:"Tapahtuma ei ole sallittu. Tarkista tilauksen tila ja jäljellä oleva summa."},en:{clear:"Clear",city:"Start typing city",filter:"Check dates and helper ID. The start date cannot follow the end date.",entry:"Enter a positive order ID, a positive amount in cents and a reason (up to 120 characters).",conflict:"Operation unavailable. Check order status and remaining allowed amount."}};
 const words = [
   ["Omistajan näkymä", "Панель владельца", "Owner dashboard"],
   ["Rekisteröityneet", "Зарегистрированы", "Registered"],
@@ -1025,11 +1027,11 @@ async function render() {
     t(37) +
     '</p><section class="row">' +
     field(19, "city") +
-    field(20, "category", "number") +
+    '<label>'+t(20)+'<select id="category"></select></label>' +
     field(21, "helper", "number") +
     field(38, "from", "date") +
     field(39, "to", "date") +
-    btn(22, "filter") +
+    btn(22, "filter") + '<button id="clearFilters" type="button">'+qaAdminCopy[lang].clear+'</button><output id="filterStatus" role="status"></output>' +
     '</section><div class="cards">' +
     cards
       .map(
@@ -1068,7 +1070,7 @@ async function render() {
     '<select id="kind"></select>' +
     field(33, "amount", "number") +
     field(34, "reason") +
-    btn(15, "entry") +
+    btn(15, "entry") + '<output id="entryStatus" role="status"></output>' +
     "</div></section><section><h2>" +
     t(17) +
     '</h2><a id="csv">' +
@@ -1103,15 +1105,13 @@ async function render() {
   const supportSection=document.createElement("section");supportSection.id="supportCenter";el("panel").prepend(supportSection);
   await refreshSupport(true);
   el("csv").href = "/api/admin/export?" + filters;
-  for (const f of ["city", "category", "helper"])
-    el(f).value = filters.get(f) || "";
+  el("category").add(new Option(t(27),""));for(const c of cats)el("category").add(new Option(c[lang],c.id));
+  for(const id of ["helper","order","amount"]){const input=el(id);input.min="1";input.step="1";}el("reason").maxLength=120;
+  el("city").placeholder=qaAdminCopy[lang].city;
+  for (const f of ["city", "category", "helper"]) el(f).value = filters.get(f) || "";
   for (const f of ["from", "to"])
     if (filters.has(f))
-      el(f).value = new Date(
-        Number(filters.get(f)) - (f === "to" ? 86400000 : 0),
-      )
-        .toISOString()
-        .slice(0, 10);
+      el(f).value = helsinkiDate(Number(filters.get(f))-(f==="to"?1:0));
   el("rate").value = r.policy.rate;
   el("cash").checked = !!r.policy.allow_cash;
   el("split").checked = !!r.policy.allow_split;
@@ -1177,7 +1177,7 @@ el("panel").onclick = async (e) => {
   // Only legacy finance/filter controls belong to this delegated handler.
   // Modern panels own their buttons; do not re-render or disable them a second time.
   const id = e.target.id;
-  if (!e.target.dataset.releasePayment && !["customer-fee-preview","filter","policy","savecat","savehelper","entry"].includes(id)) return;
+  if (!e.target.dataset.releasePayment && !["customer-fee-preview","filter","clearFilters","policy","savecat","savehelper","entry"].includes(id)) return;
   const n = (id) => Number(el(id).value);
   e.target.disabled = true;
   try {
@@ -1202,16 +1202,14 @@ el("panel").onclick = async (e) => {
       e.target.disabled = false;
       return;
     }
-    if (id === "filter") {
-      filters = new URLSearchParams();
-      for (const f of ["city", "category", "helper", "from", "to"])
-        if (el(f).value)
-          filters.set(
-            f,
-            ["from", "to"].includes(f)
-              ? Date.parse(el(f).value) + (f === "to" ? 86400000 : 0)
-              : el(f).value,
-          );
+    if(id==="clearFilters"){filters=new URLSearchParams();for(const k of ["city","category","helper","from","to"])dirtyAdminFields.delete(k);expandedAdminGroups.add("order-list");await render();return;}
+    if(id==="filter"){
+      const w=qaAdminCopy[lang],next=new URLSearchParams(),from=el("from").value,to=el("to").value;
+      if(["helper","category"].some(k=>el(k).value&&(!Number.isSafeInteger(n(k))||n(k)<1))||from&&to&&from>to){el("filterStatus").textContent=w.filter;e.target.disabled=false;return;}
+      for(const k of ["city","category","helper"]){const value=el(k).value.trim();if(value)next.set(k,value);}
+      if(from){const start=resolveHelsinki(from,"00:00");if(start===null||start<0){el("filterStatus").textContent=w.filter;e.target.disabled=false;return;}next.set("from",String(start));}
+      if(to){const d=new Date(to+"T12:00:00Z");d.setUTCDate(d.getUTCDate()+1);const end=resolveHelsinki(d.toISOString().slice(0,10),"00:00");if(end===null||end<=0){el("filterStatus").textContent=w.filter;e.target.disabled=false;return;}next.set("to",String(end));}
+      filters=next;expandedAdminGroups.add("order-list");
     }
     if (id === "policy")
       await api("admin/policy", {
@@ -1231,19 +1229,24 @@ el("panel").onclick = async (e) => {
         subject: n("who"),
         rate: el("custom").value === "" ? null : n("custom"),
       });
-    if (id === "entry")
+    if (id === "entry"){
+      const w=qaAdminCopy[lang];
+      if(!Number.isSafeInteger(n("order"))||n("order")<=0||!Number.isSafeInteger(n("amount"))||n("amount")<=0||!el("reason").value.trim()||el("reason").value.trim().length>120){el("entryStatus").textContent=w.entry;e.target.disabled=false;return;}
       await api("admin/entry", {
         id: n("order"),
         kind: el("kind").value,
         cents: n("amount"),
-        reason: el("reason").value,
+        reason: el("reason").value.trim(),
         ref: crypto.randomUUID(),
       });
+    }
     for(const field of ({filter:["city","category","helper","from","to"],policy:["rate","cash","split"],savecat:["cat","name-fi","name-en","name-ru","percent"],savehelper:["who","custom"],entry:["order","kind","amount","reason"]}[id]||[]))dirtyAdminFields.delete(field);
     await render();
-    if (id !== "filter") el("status").textContent = t(25);
+    el("status").textContent = id==="filter"?"":t(25);if(id==="entry")el("entryStatus").textContent=t(25);
   } catch (err) {
-    el("status").textContent = t(26) + " " + err.message;
+    if(id==="entry")el("entryStatus").textContent=err.message==="409"?qaAdminCopy[lang].conflict:qaAdminCopy[lang].entry;
+    else if(id==="filter"||id==="clearFilters")el("filterStatus").textContent=qaAdminCopy[lang].filter;
+    else el("status").textContent = t(26) + " " + err.message;
     e.target.disabled = false;
   }
 };
