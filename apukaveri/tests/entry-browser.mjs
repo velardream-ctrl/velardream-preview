@@ -149,7 +149,8 @@ try{
    assert.equal(await paidChoice.isChecked(),false);
    assert.match(await page.locator("#businessForm .cv-status").textContent(),/Подтвержд/);
    await paidChoice.check();
-   const revoke=await approvalContext.request.post(base+"/api/admin/helper-access",{headers:{Origin:base},data:{...decision,status:"rejected",reasonCode:"other_rejected",reason:"Synthetic QA revocation",expectedStatus:"approved"}});assert.equal(revoke.status(),200,await revoke.text());
+   const approvedBusiness=(await (await context.request.get(base+"/api/me")).json()).business;
+   const revoke=await approvalContext.request.post(base+"/api/admin/helper-access",{headers:{Origin:base},data:{...decision,status:"rejected",reasonCode:"other_rejected",reason:"Synthetic QA revocation",expectedStatus:"approved",expectedReason:approvedBusiness.review_reason}});assert.equal(revoke.status(),200,await revoke.text());
    await page.waitForFunction(id=>document.querySelector('#serviceChoices input[value="'+id+'"]').disabled,furniture.id,{timeout:35000});
    assert.equal(await paidChoice.isChecked(),false);assert.equal(await page.locator('#serviceChoices input[value="13"]').isChecked(),true);
    await approvalContext.close();
