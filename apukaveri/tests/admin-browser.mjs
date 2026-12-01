@@ -45,6 +45,30 @@ try{
   await page.setViewportSize({width,height:900});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,"overflow "+width);
  }
+ // Desktop sidebar stays independently scrollable even in a short browser window.
+ for(const height of [540,720]){
+  await page.setViewportSize({width:1280,height});
+  const sidebar=page.locator("#adminSidebar"),last=sidebar.locator('button[data-admin-page="backups"]');
+  await last.waitFor({state:"visible"});
+  await sidebar.evaluate(e=>{e.scrollTop=0;});
+  const metrics=await sidebar.evaluate(e=>({height:e.clientHeight,total:e.scrollHeight,overflow:getComputedStyle(e).overflowY}));
+  assert.equal(metrics.overflow,"auto");assert.ok(metrics.total>metrics.height,"sidebar must overflow at short height");
+  const bounds=await sidebar.boundingBox();await page.mouse.move(bounds.x+bounds.width/2,bounds.y+bounds.height/2);
+  const oldY=await page.evaluate(()=>scrollY);await page.mouse.wheel(0,1200);
+  await page.waitForFunction(()=>{const e=document.getElementById("adminSidebar");return e.scrollTop>0&&e.scrollTop+e.clientHeight>=e.scrollHeight-2;});
+  assert.equal(await page.evaluate(()=>scrollY),oldY,"sidebar scrolling must not move page");
+  const bottom=await last.boundingBox();assert.ok(bottom.y>=0&&bottom.y+bottom.height<=height+1,"last menu button must be visible");
+  await last.click();await page.waitForURL(/#backups$/);
+  // Clicking last leaves it focused; focus another item first to test a real focus transition.
+  await sidebar.locator("button").first().focus();
+  await sidebar.evaluate(e=>{e.scrollTop=0;});
+  await last.focus();
+  await page.waitForFunction(()=>{const e=document.getElementById("adminSidebar"),b=e.querySelector('[data-admin-page="backups"]');const r=b.getBoundingClientRect();return document.activeElement===b&&e.scrollTop>0&&r.top>=0&&r.bottom<=innerHeight+1;},{},{timeout:5000});
+  await sidebar.locator('[data-admin-page="settings"]').click();await page.waitForURL(/#settings$/);
+  await page.evaluate(()=>{location.hash="settings-update";});
+  await page.locator('[data-settings-panel="update"]').waitFor({state:"visible"});
+  console.log("PASS desktop sidebar wheel, keyboard and update settings at height "+height);
+ }
  // Every screen uses the same compact tokens and fits narrow and desktop viewports.
  for(const mode of ["dark","light"]){
   await page.evaluate(m=>document.documentElement.dataset.theme=m,mode);
