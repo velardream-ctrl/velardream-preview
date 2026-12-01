@@ -37,6 +37,12 @@ test("owner-only draft survives reads; stale revisions and insurance activation 
  assert.ok([401,403].includes((await call("admin/insurance",undefined,customer)).status));
  const initial=await (await ok(await call("admin/insurance",undefined,owner))).json();
  assert.equal(initial.charges_enabled,false);
+ assert.equal(initial.enabled,false);
+ assert.equal(initial.integration_ready,false);
+ assert.equal(initial.draft.enabled,0);
+ assert.equal((await call("admin/insurance/enabled",{enabled:true,version:initial.draft.version},owner)).status,409);
+ assert.ok([401,403].includes((await call("admin/insurance/enabled",{enabled:false,version:initial.draft.version},customer)).status));
+ assert.equal((await call("admin/insurance/enabled",{enabled:false,version:initial.draft.version,integration_ready:true},owner)).status,400);
  const write={...draft,version:initial.draft.version};
  const saved=await (await ok(await call("admin/insurance",write,owner))).json();
  assert.equal(saved.draft.version,initial.draft.version+1);
@@ -46,6 +52,13 @@ test("owner-only draft survives reads; stale revisions and insurance activation 
  assert.equal((await call("admin/insurance",{...write,version:saved.draft.version,coverage_confirmed:true},owner)).status,400);
  const reread=await (await ok(await call("admin/insurance",undefined,owner))).json();
  assert.equal(reread.draft.provider,"qover");
+ assert.equal(reread.enabled,false);
+ assert.equal((await call("admin/insurance/enabled",{enabled:true,version:reread.draft.version},owner)).status,409);
+ const off=await (await ok(await call("admin/insurance/enabled",{enabled:false,version:reread.draft.version},owner))).json();
+ assert.equal(off.enabled,false);
+ assert.equal(off.draft.enabled,0);
+ assert.equal(off.draft.version,reread.draft.version+1);
+ assert.equal((await call("admin/insurance/enabled",{enabled:false,version:reread.draft.version},owner)).status,409);
  const q=await (await ok(await call("admin/insurance/estimate",{category:1,labour:5000,reimbursement:0},owner))).json();
  assert.equal(q.estimated_cents,150);
  assert.equal(q.charged_cents,0);
