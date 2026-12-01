@@ -52,11 +52,13 @@ test("pilot agreement is bilateral, access-controlled, immutable and revision-sp
  assert.throws(()=>run("UPDATE order_contract_versions SET snapshot='{}' WHERE id=?",both.current.id),/immutable_contract/);
  assert.throws(()=>run("DELETE FROM order_contract_acceptances WHERE contract_id=?",both.current.id),/immutable_contract/);
  assert.throws(()=>run("INSERT INTO order_contract_acceptances(contract_id,actor,role,language,document_hash,accepted_at) VALUES(?,103,'customer','ru',?,?)",both.current.id,both.current.hash,Date.now()),/invalid_contract_acceptance/);
- run("UPDATE orders SET start=?,end=?,revision=revision+1,task_description='Revised synthetic dog walking agreement' WHERE id=901",start+7200000,start+10800000);
+ const move=await call("chat/propose",{id:901,kind:"move",reason:"Synthetic agreed time change",revision:one("SELECT revision FROM orders WHERE id=901").revision,start:start+7200000,end:start+10800000},customer);assert.equal(move.status,201,await move.clone().text());
+ await ok(await call("chat/decide",{id:901,proposal:one("SELECT id FROM order_proposals WHERE order_id=901 AND status='pending'").id,decision:"accepted"},helper));
  const changed=await detail(customer);assert.notEqual(changed.current.hash,both.current.hash);assert.equal(changed.current.acceptances.length,0);assert.equal(changed.history.length,1);assert.equal(changed.history[0].hash,both.current.hash);
  assert.equal((await call("contracts",approval,helper)).status,409);
  await ok(await call("contracts",{...approval,hash:changed.current.hash},customer));
- run("UPDATE orders SET cancelled=1 WHERE id=901");
+ const cancel=await call("chat/propose",{id:901,kind:"cancel",reason:"Synthetic cancellation",revision:one("SELECT revision FROM orders WHERE id=901").revision},customer);assert.equal(cancel.status,201,await cancel.clone().text());
+ await ok(await call("chat/decide",{id:901,proposal:one("SELECT id FROM order_proposals WHERE order_id=901 AND status='pending'").id,decision:"accepted"},helper));
  const cancelled=await detail(helper);assert.equal(cancelled.status,"cancelled");assert.equal(cancelled.can_accept,false);assert.equal((await call("contracts",{...approval,hash:changed.current.hash},helper)).status,409);
  assert.equal(one("SELECT COUNT(*) n FROM order_contract_acceptances").n,3);
  assert.equal(one("SELECT COUNT(*) n FROM test_wallet_entries").n,0);
