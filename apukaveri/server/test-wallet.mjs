@@ -62,6 +62,7 @@ export async function testWallet(path, post, body, user, sql, json, requireRatin
       typeof body.ref !== "string" || !/^[a-f0-9-]{36}$/.test(body.ref)) {
     return json({}, 400);
   }
+  if(requireRating&&path.endsWith("/topup")&&user.pilot_role!=="customer")return json({},403);
   const kind = path.endsWith("/topup") ? "topup" : "withdrawal";
   const cents = kind === "topup" ? body.cents : -body.cents;
   const ref = user.id + "-" + body.ref;
