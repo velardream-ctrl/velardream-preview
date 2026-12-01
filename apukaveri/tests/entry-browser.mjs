@@ -115,7 +115,9 @@ try{
    await page.locator("#cv-experience").fill("Several years of helping neighbours.");
    await page.locator("#saveHelperCv").click();
    await page.locator("#cvStatus.ready").waitFor();
-   const stepIds=["helperCv","serviceFieldset","businessForm","helperReview"];
+   const stepIds=["helperCv","businessForm","serviceFieldset","helperReview"];
+   assert.deepEqual(await page.locator(".helper-steps button").evaluateAll(nodes=>nodes.map(n=>n.dataset.helperStep)),stepIds);
+   assert.deepEqual(await page.locator(".helper-steps button small").allTextContents(),["О себе","Статус","Услуги","Проверка"]);
    const checkStep=async id=>{for(const key of stepIds)assert.equal(await page.locator("#"+key).isVisible(),key===id,key);assert.equal(await page.locator('[data-helper-step="'+id+'"]').getAttribute("aria-current"),"step");assert.equal(await page.locator(".helper-steps button").count(),4);};
    await checkStep("helperCv");
    const savedBio=await page.locator("#cv-bio").inputValue(),savedExperience=await page.locator("#cv-experience").inputValue();
