@@ -18,9 +18,27 @@ async function issueSession({sql,digest,adminSecret,now,json},id,remember=false)
 }
 export async function teamAuth(ctx){
  const {path,post,b,sql,json,env,adminEnabled,password,digest,now}=ctx;
- if(!["/api/admin/team-login","/api/admin/team-activate"].includes(path))return;
+ if(!["/api/admin/team-login","/api/admin/team-activate","/api/admin/team-recover"].includes(path))return;
  if(!env.invitationPilot||!adminEnabled||!await teamReady(sql))return json({},503);
  if(!post)return json({},405);
+ if(path.endsWith("team-recover")){
+  if(!validLogin(b.login)||!validPassword(b.password)||!validToken(b.code)||!validToken(b.new_code)||b.code===b.new_code||typeof b.bootstrap!=="string"||b.bootstrap.length>128||b.password===ctx.adminSecret)return json({},400);
+  const old=await digest(b.bootstrap),expected=await digest(ctx.adminSecret);
+  let different=0;for(let i=0;i<expected.length;i++)different|=old.charCodeAt(i)^expected.charCodeAt(i);
+  if(different)return json({},401);
+  const codeHash=await digest(b.code),nextHash=await digest(b.new_code);
+  const a=await sql("SELECT a.id FROM accounts a JOIN admin_team_credentials c ON c.account_id=a.id JOIN admin_owner_recovery r ON r.account_id=a.id WHERE a.owner=1 AND a.account_state='active' AND c.login=? AND c.enabled=1 AND r.code_hash=?",b.login,codeHash).first();
+  if(!a)return json({},401);
+  const hash=await password(b.password,crypto.randomUUID());
+  const result=await env.DB.batch([
+   sql("UPDATE admin_team_credentials SET password_hash=? WHERE account_id=? AND EXISTS(SELECT 1 FROM admin_owner_recovery WHERE account_id=? AND code_hash=?)",hash,a.id,a.id,codeHash),
+   sql("DELETE FROM tokens WHERE user=? AND purpose='admin_session' AND EXISTS(SELECT 1 FROM admin_owner_recovery WHERE account_id=? AND code_hash=?)",a.id,a.id,codeHash),
+   sql("INSERT INTO events(actor,kind,detail) SELECT ?,'admin_owner_recovered','password and recovery code rotated' WHERE EXISTS(SELECT 1 FROM admin_owner_recovery WHERE account_id=? AND code_hash=?)",a.id,a.id,codeHash),
+   sql("UPDATE admin_owner_recovery SET code_hash=?,updated=? WHERE account_id=? AND code_hash=?",nextHash,now,a.id,codeHash)
+  ]);
+  if(!result[3].meta.changes)return json({},401);
+  return json({ok:true});
+ }
  if(path.endsWith("team-login")){
   if(!validLogin(b.login)||!validPassword(b.password))return json({},401);
   const a=await sql("SELECT a.id,c.password_hash FROM admin_team_credentials c JOIN accounts a ON a.id=c.account_id WHERE c.login=? AND c.enabled=1 AND "+active,b.login).first();
@@ -55,20 +73,30 @@ export async function teamApi(ctx){
   const members=(await sql("SELECT a.id,CASE WHEN a.owner=1 THEN 'owner' ELSE 'admin' END role,COALESCE(c.display_name,p.alias,'Owner') display_name,c.login,COALESCE(c.enabled,1) enabled FROM accounts a LEFT JOIN admin_team_credentials c ON c.account_id=a.id LEFT JOIN profiles p ON p.user=a.id WHERE a.owner=1 OR c.account_id IS NOT NULL ORDER BY a.owner DESC,a.id").all()).results;
   const invites=owner?(await sql("SELECT login,display_name,expires,used_at,revoked_at FROM admin_team_invites ORDER BY created DESC LIMIT 50").all()).results:[];
   const test_pair=await sql("SELECT customer,helper FROM admin_test_pairs WHERE admin_id=?",user.id).first();
-  return json({members,invites,self:user.id,named_owner:!!await namedOwner(sql),test_pair:test_pair??null,test_terms:{termsVersion,privacyVersion,registrationCopy}});
+  return json({members,invites,self:user.id,named_owner:!!await namedOwner(sql),recovery_configured:owner?!!await sql("SELECT 1 FROM admin_owner_recovery WHERE account_id=?",user.id).first():false,test_pair:test_pair??null,test_terms:{termsVersion,privacyVersion,registrationCopy}});
  }
  if(path==="/api/admin/team/owner"&&post){
   if(!owner)return json({},403);
   if(await namedOwner(sql))return json({error:"owner_already_named"},409);
-  if(!validLogin(b.login)||!validName(b.display_name)||!validPassword(b.password)||b.password===ctx.adminSecret||b.confirm!==true)return json({},400);
+  if(!validLogin(b.login)||!validName(b.display_name)||!validPassword(b.password)||b.password===ctx.adminSecret||b.confirm!==true||!validToken(b.recovery_code)||b.recovery_saved!==true)return json({error:"recovery_code_required"},400);
   const hash=await password(b.password,crypto.randomUUID()),token=crypto.randomUUID(),ttl=86400000;
   try{await env.DB.batch([
    sql("INSERT INTO admin_team_credentials(account_id,login,password_hash,display_name,created) VALUES(?,?,?,?,?)",user.id,b.login,hash,b.display_name,now),
+   sql("INSERT INTO admin_owner_recovery(account_id,code_hash,updated) VALUES(?,?,?)",user.id,await digest(b.recovery_code),now),
    sql("DELETE FROM tokens WHERE user=? AND purpose='admin_session'",user.id),
    sql("INSERT INTO tokens VALUES(?,?,?,?)",await digest(token+"."+ctx.adminSecret),user.id,"admin_session",now+ttl),
    sql("INSERT INTO events(actor,kind,detail) VALUES(?,'admin_team_owner_setup','named owner activated; previous owner sessions revoked')",user.id)
   ]);}catch{return json({},409);}
   return json({ok:true},200,{"Set-Cookie":"ak_admin_session="+token+"; HttpOnly; SameSite=Strict; Path=/; Secure; Max-Age=86400"});
+ }
+ if(path==="/api/admin/team/recovery"&&post){
+  if(!owner||!validPassword(b.password)||!validToken(b.recovery_code)||b.recovery_saved!==true)return json({},403);
+  const a=await sql("SELECT password_hash FROM admin_team_credentials WHERE account_id=? AND enabled=1",user.id).first();
+  if(!a||await password(b.password,a.password_hash.split(".")[0])!==a.password_hash)return json({},401);
+  await env.DB.batch([
+   sql("INSERT INTO admin_owner_recovery(account_id,code_hash,updated) VALUES(?,?,?) ON CONFLICT(account_id) DO UPDATE SET code_hash=excluded.code_hash,updated=excluded.updated",user.id,await digest(b.recovery_code),now),
+   sql("INSERT INTO events(actor,kind,detail) VALUES(?,'admin_owner_recovery_setup','offline recovery credential rotated')",user.id)
+  ]);return json({ok:true});
  }
  if(path==="/api/admin/team/invite"&&post){
   if(!owner)return json({},403);
