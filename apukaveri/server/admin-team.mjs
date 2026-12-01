@@ -1,0 +1,119 @@
+import {registrationCopy,termsVersion,privacyVersion} from "../registration-terms.mjs";
+const keys=["terms","privacy","order","insurance","cancellation","disputes","tester_terms","tester_benefit"],langs=["fi","en","ru"];
+const validLogin=x=>typeof x==="string"&&/^[a-z0-9][a-z0-9._-]{2,39}$/.test(x);
+const validName=x=>typeof x==="string"&&x===x.trim()&&x.length>=2&&x.length<=60&&!/[\u0000-\u001f]/.test(x);
+const validPassword=x=>typeof x==="string"&&x.length>=16&&x.length<=128;
+const randomToken=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),v=>v.toString(16).padStart(2,"0")).join("");
+const validToken=x=>typeof x==="string"&&/^[a-f0-9]{64}$/.test(x);
+const active="a.account_state='active' AND a.verified=1 AND (a.owner=1 OR (a.staff_role='admin' AND a.pilot_role IS NULL AND c.enabled=1))";
+export const teamReady=sql=>sql("SELECT 1 FROM sqlite_master WHERE type='table' AND name='admin_team_credentials'").first();
+export const namedOwner=sql=>sql("SELECT 1 FROM admin_team_credentials c JOIN accounts a ON a.id=c.account_id WHERE a.owner=1").first();
+export async function teamMember(sql,user){return !!user&&(user.owner===1||!!await sql("SELECT 1 FROM admin_team_credentials WHERE account_id=? AND enabled=1",user.id).first());}
+async function issueSession({sql,digest,adminSecret,now,json},id,remember=false){
+ const token=crypto.randomUUID(),ttl=(remember?30:1)*86400000;
+ await sql("INSERT INTO tokens VALUES(?,?,?,?)",await digest(token+"."+adminSecret),id,"admin_session",now+ttl).run();
+ return json({ok:true},200,{"Set-Cookie":"ak_admin_session="+token+"; HttpOnly; SameSite=Strict; Path=/; Secure; Max-Age="+ttl/1000});
+}
+export async function teamAuth(ctx){
+ const {path,post,b,sql,json,env,adminEnabled,password,digest,now}=ctx;
+ if(!["/api/admin/team-login","/api/admin/team-activate"].includes(path))return;
+ if(!env.invitationPilot||!adminEnabled||!await teamReady(sql))return json({},503);
+ if(!post)return json({},405);
+ if(path.endsWith("team-login")){
+  if(!validLogin(b.login)||!validPassword(b.password))return json({},401);
+  const a=await sql("SELECT a.id,c.password_hash FROM admin_team_credentials c JOIN accounts a ON a.id=c.account_id WHERE c.login=? AND c.enabled=1 AND "+active,b.login).first();
+  const hash=await password(b.password,a?.password_hash.split(".")[0]||"invalid-team-account");
+  if(!a||hash!==a.password_hash)return json({},401);
+  return issueSession(ctx,a.id,b.remember===true);
+ }
+ if(!validToken(b.token)||!validPassword(b.password))return json({},400);
+ const tokenHash=await digest(b.token),i=await sql("SELECT * FROM admin_team_invites WHERE token_hash=? AND used_at IS NULL AND revoked_at IS NULL AND expires>?",tokenHash,now).first();
+ if(!i)return json({},403);
+ const email="team-"+crypto.randomUUID()+"@example.invalid",hash=await password(b.password,crypto.randomUUID());
+ try{
+  await env.DB.batch([
+   sql("INSERT INTO accounts(email,password,verified,owner,pilot_role,staff_role) SELECT ?,?,1,0,NULL,'admin' WHERE EXISTS(SELECT 1 FROM admin_team_invites WHERE token_hash=? AND used_at IS NULL AND revoked_at IS NULL AND expires>?)",email,"disabled-team-"+crypto.randomUUID(),tokenHash,now),
+   sql("INSERT INTO profiles(user,alias) SELECT id,? FROM accounts WHERE email=?",i.display_name,email),
+   sql("INSERT INTO admin_team_credentials(account_id,login,password_hash,display_name,created) SELECT id,?,?,?,? FROM accounts WHERE email=?",i.login,hash,i.display_name,now,email),
+   sql("UPDATE admin_team_invites SET used_at=? WHERE token_hash=? AND used_at IS NULL AND revoked_at IS NULL AND expires>? AND EXISTS(SELECT 1 FROM accounts WHERE email=?)",now,tokenHash,now,email)
+  ]);
+ }catch{return json({},409);}
+ const account=await sql("SELECT id FROM accounts WHERE email=?",email).first();
+ if(!account)return json({},403);
+ return issueSession(ctx,account.id);
+}
+const isTeamPath=path=>path.startsWith("/api/admin/team/")||path==="/api/admin/legal-drafts";
+export async function teamApi(ctx){
+ const {path,post,b,user,env,sql,json,now,password,digest,url}=ctx;
+ if(!isTeamPath(path))return;
+ if(!env.invitationPilot||!await teamReady(sql))return json({},503);
+ if(!await teamMember(sql,user))return json({},403);
+ const owner=user.owner===1;
+ if(path==="/api/admin/team/list"&&!post){
+  const members=(await sql("SELECT a.id,CASE WHEN a.owner=1 THEN 'owner' ELSE 'admin' END role,COALESCE(c.display_name,p.alias,'Owner') display_name,c.login,COALESCE(c.enabled,1) enabled FROM accounts a LEFT JOIN admin_team_credentials c ON c.account_id=a.id LEFT JOIN profiles p ON p.user=a.id WHERE a.owner=1 OR c.account_id IS NOT NULL ORDER BY a.owner DESC,a.id").all()).results;
+  const invites=owner?(await sql("SELECT login,display_name,expires,used_at,revoked_at FROM admin_team_invites ORDER BY created DESC LIMIT 50").all()).results:[];
+  return json({members,invites,self:user.id,named_owner:!!await namedOwner(sql)});
+ }
+ if(path==="/api/admin/team/owner"&&post){
+  if(!owner)return json({},403);
+  if(await namedOwner(sql))return json({error:"owner_already_named"},409);
+  if(!validLogin(b.login)||!validName(b.display_name)||!validPassword(b.password)||b.password===ctx.adminSecret||b.confirm!==true)return json({},400);
+  const hash=await password(b.password,crypto.randomUUID()),token=crypto.randomUUID(),ttl=86400000;
+  try{await env.DB.batch([
+   sql("INSERT INTO admin_team_credentials(account_id,login,password_hash,display_name,created) VALUES(?,?,?,?,?)",user.id,b.login,hash,b.display_name,now),
+   sql("DELETE FROM tokens WHERE user=? AND purpose='admin_session'",user.id),
+   sql("INSERT INTO tokens VALUES(?,?,?,?)",await digest(token+"."+ctx.adminSecret),user.id,"admin_session",now+ttl),
+   sql("INSERT INTO events(actor,kind,detail) VALUES(?,'admin_team_owner_setup','named owner activated; previous owner sessions revoked')",user.id)
+  ]);}catch{return json({},409);}
+  return json({ok:true},200,{"Set-Cookie":"ak_admin_session="+token+"; HttpOnly; SameSite=Strict; Path=/; Secure; Max-Age=86400"});
+ }
+ if(path==="/api/admin/team/invite"&&post){
+  if(!owner)return json({},403);
+  if(!await namedOwner(sql))return json({error:"name_owner_first"},409);
+  if(!validLogin(b.login)||!validName(b.display_name))return json({},400);
+  const token=randomToken(),hash=await digest(token);
+  if(await sql("SELECT 1 FROM admin_team_credentials WHERE login=?",b.login).first())return json({},409);
+  const r=await sql("INSERT INTO admin_team_invites(token_hash,login,display_name,created_by,created,expires) VALUES(?,?,?,?,?,?) ON CONFLICT(login) DO UPDATE SET token_hash=excluded.token_hash,display_name=excluded.display_name,created_by=excluded.created_by,created=excluded.created,expires=excluded.expires,revoked_at=NULL WHERE used_at IS NULL AND (revoked_at IS NOT NULL OR expires<=?)",hash,b.login,b.display_name,user.id,now,now+86400000,now).run();
+  if(!r.meta.changes)return json({},409);
+  await sql("INSERT INTO events(actor,kind,detail) VALUES(?,'admin_team_invite',?)",user.id,b.login).run();
+  return json({token,expires:now+86400000},201);
+ }
+ if(path==="/api/admin/team/revoke"&&post){
+  if(!owner||!validLogin(b.login))return json({},403);
+  await env.DB.batch([
+   sql("UPDATE admin_team_invites SET revoked_at=? WHERE login=? AND used_at IS NULL AND revoked_at IS NULL",now,b.login),
+   sql("UPDATE admin_team_credentials SET enabled=0 WHERE login=? AND account_id IN(SELECT id FROM accounts WHERE owner=0)",b.login),
+   sql("DELETE FROM tokens WHERE purpose='admin_session' AND user IN(SELECT c.account_id FROM admin_team_credentials c JOIN accounts a ON a.id=c.account_id WHERE c.login=? AND a.owner=0)",b.login),
+   sql("INSERT INTO events(actor,kind,detail) VALUES(?,'admin_team_revoke',?)",user.id,b.login)
+  ]);return json({ok:true});
+ }
+ if(path==="/api/admin/team/messages"){
+  const other=post?b.recipient:Number(url.searchParams.get("recipient")),before=Number(url.searchParams.get("before")||Number.MAX_SAFE_INTEGER);
+  if(!Number.isSafeInteger(other)||other===user.id||other<=0||!Number.isSafeInteger(before)||before<=0)return json({},400);
+  const recipient=await sql("SELECT a.id FROM accounts a LEFT JOIN admin_team_credentials c ON c.account_id=a.id WHERE a.id=? AND "+active,other).first();
+  if(!recipient)return json({},404);
+  if(post){
+   const body=typeof b.body==="string"?b.body.trim():"";
+   if(!body||body.length>2000)return json({},400);
+   const r=await sql("INSERT INTO admin_team_messages(sender,recipient,body,created) VALUES(?,?,?,?)",user.id,other,body,now).run();
+   return json({id:r.meta.last_row_id},201);
+  }
+  return json({items:(await sql("SELECT id,sender,recipient,body,created FROM admin_team_messages WHERE id<? AND ((sender=? AND recipient=?) OR (sender=? AND recipient=?)) ORDER BY id DESC LIMIT 50",before,user.id,other,other,user.id).all()).results.reverse()});
+ }
+ if(path==="/api/admin/legal-drafts"){
+  const key=post?b.key:url.searchParams.get("key"),language=post?b.language:url.searchParams.get("language");
+  if(!keys.includes(key)||!langs.includes(language))return json({},400);
+  const rows=(await sql("SELECT id,revision,title,body,consent_label,document_hash,author,created FROM legal_document_drafts WHERE document_key=? AND language=? ORDER BY revision DESC LIMIT 30",key,language).all()).results;
+  if(post){
+   if(!Number.isSafeInteger(b.expected)||b.expected!==(rows[0]?.revision??0)||typeof b.title!=="string"||!b.title.trim()||b.title.trim().length>200||typeof b.body!=="string"||!b.body.trim()||b.body.trim().length>12000||typeof b.consent_label!=="string"||b.consent_label.length>500)return json({error:"invalid_or_stale_draft"},409);
+   const title=b.title.trim(),body=b.body.trim(),label=b.consent_label.trim(),revision=b.expected+1,hash=await digest(JSON.stringify({key,language,revision,title,body,label}));
+   try{await sql("INSERT INTO legal_document_drafts(document_key,language,revision,title,body,consent_label,document_hash,author,created) VALUES(?,?,?,?,?,?,?,?,?)",key,language,revision,title,body,label,hash,user.id,now).run();}
+   catch{return json({error:"draft_changed"},409);}
+   await sql("INSERT INTO events(actor,kind,detail) VALUES(?,'legal_draft_saved',?)",user.id,JSON.stringify({key,language,revision,hash})).run();
+   return json({revision,hash,published:false},201);
+  }
+  const r=registrationCopy[language],source=key==="terms"?{title:r.termsTitle,body:r.terms.join("\n\n"),consent_label:r.accept,version:termsVersion}:key==="privacy"?{title:r.privacyTitle,body:r.privacy,consent_label:r.acknowledge,version:privacyVersion}:null;
+  return json({key,language,drafts:rows,source,published:false});
+ }
+ return json({},405);
+}
