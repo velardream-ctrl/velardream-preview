@@ -888,6 +888,14 @@ html[data-theme=dark] .chat-voice-cancel,html[data-theme=dark] .chat-voice-recor
 .voice-bubble .messenger-meta{min-height:18px}
 html[data-theme=dark] .chat-voice-play-wave i.played{color:#9ce5b5}
 html[data-theme=dark] .chat-voice-lane:after{background:#9ce5b5}
+
+/* RUN-031: preserve right-hand avatar, real waveform and all original voice controls. */
+.chat-bubble.voice-bubble,.chat-bubble.own.voice-bubble{border-radius:22px;border:1px solid rgba(69,117,91,.25);background:#e2eee5;color:#244a38}
+html[data-theme=dark] .chat-bubble.voice-bubble,html[data-theme=dark] .chat-bubble.own.voice-bubble{background:rgba(42,57,49,.86);color:#e1eee5;border-color:rgba(145,184,158,.22)}
+.chat-voice-play-wave i{opacity:.55}
+html[data-theme=dark] .chat-voice-play-wave i{color:#92ab9b}
+html[data-theme=dark] .chat-voice-play-wave i.played{color:#94edb2;opacity:1}
+
 @media(max-width:360px){.chat-voice-message{gap:5px}.chat-voice-message .chat-voice-play{flex-basis:36px;width:36px}.chat-voice-sender{flex-basis:40px;width:40px;height:40px}.chat-voice-play-wave{gap:1px}}
 
 .dispute-amount-summary{border:1px solid #aabeb0;border-radius:10px;padding:8px 10px;margin:6px 0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.dispute-amount-summary p{margin:4px 0}.dispute-amount-summary p:nth-child(2){font-weight:650}html[data-theme=dark] .dispute-amount-summary{border-color:#53685a}
@@ -909,6 +917,28 @@ html[data-theme=dark] .chat-voice-lane:after{background:#9ce5b5}
 .contracts-panel details{min-width:0;overflow-wrap:anywhere}.contracts-panel summary{cursor:pointer;white-space:normal;padding:8px 0}
 .contracts-panel button{max-width:100%;white-space:normal;overflow-wrap:anywhere}
 @media(max-width:360px){.contract-document{padding:10px}.contract-document dl{grid-template-columns:minmax(0,1fr);gap:4px}.contract-document dd{margin-bottom:6px}.contract-search{grid-template-columns:minmax(0,1fr)}}
+
+
+/* RUN-031: audio avatar and full-screen video call overlay. */
+.ak-call-actions{display:inline-flex;gap:6px;align-items:center;margin-left:auto}
+.ak-call-action{display:inline-grid;place-items:center;flex:0 0 44px;width:44px;height:44px;min-height:44px;padding:0!important;border-radius:50%!important;background:#285c45!important;color:#d4f1de!important;border:1px solid #47755d!important;cursor:pointer}
+.ak-call-action svg{width:24px;height:24px}
+.ak-call-screen{position:fixed;inset:0;z-index:10000;background:#182b23;color:#f1faf3;display:flex;flex-direction:column;justify-content:center;align-items:center;isolation:isolate;padding:calc(18px + env(safe-area-inset-top)) 16px calc(22px + env(safe-area-inset-bottom))}
+.ak-call-screen [hidden]{display:none!important}
+.ak-call-identity{position:relative;z-index:2;display:grid;justify-items:center;gap:12px;text-align:center;max-width:100%;overflow-wrap:anywhere}
+.ak-call-title,.ak-call-status{margin:0;color:#d5e8dc}
+.ak-call-name{font-size:clamp(20px,5vw,32px)}
+.ak-call-avatar{display:grid;place-items:center;border-radius:50%;width:clamp(115px,36vw,190px);aspect-ratio:1;overflow:hidden;background:#365d48;color:#e5f5e9;font-size:3rem}
+.ak-call-avatar canvas{width:100%;height:100%;border-radius:50%}
+.ak-call-remote{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#111b17;z-index:0}
+.ak-call-local{position:absolute;right:16px;top:calc(16px + env(safe-area-inset-top));width:min(28vw,150px);aspect-ratio:3/4;object-fit:cover;border:1px solid #a9cab5;border-radius:14px;z-index:3;transform:scaleX(-1)}
+.ak-call-video-active .ak-call-identity{position:absolute;top:calc(14px + env(safe-area-inset-top));left:16px;right:32%;text-shadow:0 1px 6px #000}
+.ak-call-video-active .ak-call-avatar{display:none}
+.ak-call-controls{position:absolute;bottom:calc(26px + env(safe-area-inset-bottom));display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;max-width:calc(100% - 24px);z-index:4}
+.ak-call-controls .ak-call-action{width:56px;height:56px;flex-basis:56px}
+.ak-call-controls .ak-call-end{background:#b83e39!important;border-color:#df7772!important;color:white!important}
+.ak-call-controls .ak-call-action[aria-pressed=true]{background:#e5e9e6!important;color:#244333!important}
+.ak-call-sound{background:#365d48!important;color:#fff!important;border-radius:99px!important;font-size:.8rem}
 
 </style>
 <header><div class="brand-menu-wrap"><button type="button" id="brandMenuButton" class="brand-link" aria-expanded="false" aria-controls="brandMenu" disabled><img src="logo.svg" alt="" width="54" height="54"><span class="brand-title-stack"><span>Apukaveri</span><span class="role-line"><span id="currentRole" class="current-role" hidden></span><span id="offlineIndicator" class="offline-indicator" role="status" hidden></span></span></span><svg class="brand-chevron" aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m4 6 4 4 4-4"/></svg></button><nav id="brandMenu" class="brand-menu" hidden></nav></div><div class="header-settings"><div class="compact-setting"><button type="button" id="themeButton" class="header-icon-button" aria-controls="themeMenu" aria-expanded="false" aria-label="Ulkoasu"><svg class="theme-icon theme-auto" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v2M3 12h2M5.6 5.6 7 7M5.6 18.4 7 17M12 19v2M12 7a5 5 0 0 0 0 10"/><path d="M15 3a9 9 0 1 0 6 14A8 8 0 0 1 15 3Z"/></svg><svg class="theme-icon theme-light" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M19 5l-1.5 1.5m-11 11L5 19"/></svg><svg class="theme-icon theme-dark" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 14.2A9 9 0 0 1 9.8 3.2a9 9 0 1 0 11 11Z"/></svg></button><div id="themeMenu" class="compact-menu" hidden></div></div><div class="compact-setting"><button type="button" id="languageButton" class="header-icon-button language-code" aria-controls="languageMenu" aria-expanded="false" aria-label="Kieli">FI</button><div id="languageMenu" class="compact-menu" hidden></div></div><select id="themeMode" hidden aria-hidden="true" tabindex="-1"><option value="auto">Automaattinen</option><option value="light">Vaalea</option><option value="dark">Tumma</option></select><select id="lang" hidden aria-hidden="true" tabindex="-1"><option value="fi">Suomi</option><option value="en">English</option><option value="ru">Русский</option></select></div></header><main id="app"></main><output id="status" hidden></output><div id="toastArea"></div><script type="module" src="sandbox.mjs"></script></html>
