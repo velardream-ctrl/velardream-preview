@@ -145,11 +145,36 @@ test("required task, correct recipient, author-only revisions and promotion",asy
  assert.deepEqual(await (await call(linkedPath,undefined,helper)).json(),{note:"Synthetic scanned receipt and video reference",link});
  assert.equal((await call(linkedPath,undefined,outsider)).status,404);
  assert.ok(!(await (await call(evidenceQuery,undefined,helper)).json()).some(x=>Object.hasOwn(x,"link")));
+ // Upload original bytes, not a public URL. Use two chunks to exercise reassembly and integrity.
+ const pdf=Buffer.concat([Buffer.from("%PDF-1.7\nSynthetic receipt\n"),Buffer.alloc(400000,65)]);
+ const original={name:"receipt.pdf",mime:"application/pdf",base64:pdf.toString("base64")};
+ for(const bad of [{...original,mime:"text/html"},{...original,name:"../receipt.pdf"},{...original,base64:Buffer.from("<html>wrong format</html>").toString("base64")},{...original,base64:Buffer.alloc(2097153,65).toString("base64")},null]){
+  assert.equal((await call(evidencePath,{id,note,file:bad},buyer)).status,400);
+ }
+ assert.equal((await call(evidencePath,{id,note,file:original},outsider)).status,404);
+ const uploaded=await call(evidencePath,{id,note,file:original},buyer);assert.equal(uploaded.status,201,await uploaded.clone().text());const fileId=(await uploaded.json()).id;
+ const fileQuery=evidenceQuery+"&evidence="+fileId;
+ const meta=await (await call(fileQuery,undefined,helper)).json();
+ assert.equal(meta.file.name,"receipt.pdf");assert.equal(meta.file.size,pdf.length);assert.match(meta.file.sha256,/^[a-f0-9]{64}$/);assert.equal(meta.file.base64,undefined);
+ assert.equal(one("SELECT parts FROM dispute_evidence_files WHERE evidence_id=?",fileId).parts,2);
+ const ciphertext=one("SELECT ciphertext FROM dispute_evidence_file_parts WHERE evidence_id=? AND part=0",fileId).ciphertext;assert.ok(ciphertext.startsWith("v1."));assert.ok(!ciphertext.includes(original.base64.slice(0,100)));
+ const download=await call(fileQuery+"&download=1",undefined,helper);assert.equal(download.status,200);assert.equal(download.headers.get("content-type"),"application/octet-stream");assert.match(download.headers.get("content-disposition"),/attachment/);assert.equal(download.headers.get("cache-control"),"private, no-store");assert.deepEqual(Buffer.from(await download.arrayBuffer()),pdf);
+ assert.equal((await call(fileQuery+"&download=1",undefined,outsider)).status,404);
+ assert.equal((await call(evQuery+"&download=1",undefined,helper)).status,404);
+ // MP4 signature and original bytes; disallow arbitrary active content.
+ const video=Buffer.concat([Buffer.from([0,0,0,24]),Buffer.from("ftypmp42"),Buffer.alloc(80,0)]);
+ const videoResponse=await call(evidencePath,{id,note,file:{name:"video.mp4",mime:"video/mp4",base64:video.toString("base64")}},helper);assert.equal(videoResponse.status,201,await videoResponse.clone().text());
+ const videoId=(await videoResponse.json()).id;const videoDownload=await call(evidenceQuery+"&evidence="+videoId+"&download=1",undefined,buyer);assert.deepEqual(Buffer.from(await videoDownload.arrayBuffer()),video);
+ // Corruption must never return the wrong original.
+ run("UPDATE dispute_evidence_file_parts SET ciphertext=? WHERE evidence_id=? AND part=0","v1.invalid",fileId);
+ assert.equal((await call(fileQuery+"&download=1",undefined,helper)).status,503);
+ run("UPDATE dispute_evidence_file_parts SET ciphertext=? WHERE evidence_id=? AND part=0",ciphertext,fileId);
+
 
  const evidenceSecret=env.CHAT_VOICE_KEY;delete env.CHAT_VOICE_KEY;
  assert.equal((await call(evidencePath,{id,note},buyer)).status,503);
  assert.equal((await call(evQuery,undefined,buyer)).status,503);env.CHAT_VOICE_KEY=evidenceSecret;
- for(let i=2;i<10;i++)assert.equal((await call(evidencePath,{id,note:"Additional statement "+i},buyer)).status,201);
+ for(let i=3;i<10;i++)assert.equal((await call(evidencePath,{id,note:"Additional statement "+i},buyer)).status,201);
  assert.equal((await call(evidencePath,{id,note},buyer)).status,409);
  assert.equal(balances(),beforeEvidence);
 
