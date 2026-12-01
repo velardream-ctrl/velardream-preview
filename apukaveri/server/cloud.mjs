@@ -35,6 +35,7 @@ export default {
       openLive:live?()=>live.fetch("https://live.internal/connect",{headers:{Upgrade:"websocket"}}):null,
       MODE: "synthetic",
       DB: env.DB,
+      BACKUP_SERVICE:env.BACKUP_SERVICE,
       CHAT_VOICE_KEY: env.CHAT_VOICE_KEY,
       AI: env.AI,
       TRANSLATION_FREE_CONFIRMED: env.TRANSLATION_FREE_CONFIRMED,
