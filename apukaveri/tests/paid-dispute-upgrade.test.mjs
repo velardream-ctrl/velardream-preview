@@ -41,3 +41,9 @@ test("upgrade 29 to 30 preserves existing order and applies post-payment decisio
  assert.equal(db.prepare("PRAGMA foreign_key_check").all().length,0);
  db.close();
 });
+
+
+test("dispute amount summary preserves zero and distinguishes absent refunds",async()=>{
+ const {disputeAmountLines}=await import("../order-chat-ui.mjs");
+ for(const locale of ["ru","fi","en"]){const lines=disputeAmountLines(locale,5200,2700,0);const fmt=v=>new Intl.NumberFormat(locale,{style:"currency",currency:"EUR"}).format(v/100);assert.equal(lines.length,3);assert.ok(lines[0].includes(fmt(5200)));assert.ok(lines[1].includes(fmt(2700)));assert.ok(lines[2].includes(fmt(0)));assert.equal(disputeAmountLines(locale,null,null,null).length,2);assert.ok(!disputeAmountLines(locale,null,null,null).join(" ").includes(fmt(0)));}
+});
