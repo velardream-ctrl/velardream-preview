@@ -1,7 +1,7 @@
 // Closed-pilot insurance exercise. No insurer, no real cover, no external payments.
 const version="demo-insurance-2026-12-01.1";
 const languages=["fi","en","ru"];
-const terms={
+export const demoInsuranceTerms={
  fi:["HARJOITUS – ei vakuutus. Tämä asiakirja ei anna vakuutusturvaa eikä oikeutta korvaukseen.","Kuvitteellinen vakuutusmaksu on 3 % työn hinnasta, vähintään 0,50 euroa. Kuvitteellinen korvausraja 1 000 euroa ja omavastuu 50 euroa.","Molemmat osapuolet hyväksyvät tämän version. Tilaaja vahvistaa simuloidun maksun. Mitään rahaa ei veloiteta. Asiakirja on voimassa vain tämän tilausversion harjoituksessa.","Älä tee oikeaa työtä tai ilmoita todellista vahinkoa tämän harjoituksen perusteella."],
  en:["EXERCISE – not insurance. This document gives no insurance coverage or right to compensation.","The fictional premium is 3% of labour, at least EUR 0.50. Fictional limit EUR 1,000 and deductible EUR 50.","Both parties accept this version. The customer confirms a simulated payment. No money is charged. The document applies only to this order revision exercise.","Do not perform actual work or report a real loss based on this exercise."],
  ru:["УЧЕБНЫЙ ДОКУМЕНТ — не страховой полис. Не предоставляет страхового покрытия или права на компенсацию.","Условный взнос — 3% стоимости работы, минимум 0,50 евро. Учебный лимит — 1 000 евро, франшиза — 50 евро.","Обе стороны принимают эту редакцию. Заказчик подтверждает имитацию оплаты. Деньги не списываются. Документ относится только к данной редакции заказа.","Не выполняйте реальные услуги и не заявляйте реальный ущерб на основании этого упражнения."]
@@ -31,7 +31,7 @@ export async function insuranceDemoForContract({o,stored,sql,user,now,acceptable
  const p=await sql("SELECT * FROM insurance_demo_policies WHERE contract_id=?",contractId).first();
  const contractAccepted=await sql("SELECT COUNT(*) n FROM order_contract_acceptances WHERE contract_id=?",contractId).first();
  if(!p&&(historical||!cfg.enabled||contractAccepted.n!==2||o.category===13||o.labour+o.reimbursement<=0))return post?json({error:"demo_unavailable"},409):null;
- const snapshot=p?JSON.parse(p.snapshot):{terms_version:version,contract_hash:stored.document_hash,contract_id:contractId,order_id:o.id,order_revision:o.revision,customer:o.customer,provider:o.provider,premium_cents:Math.max(50,Math.round(o.labour*300/10000)),limit_cents:100000,deductible_cents:5000,terms,simulation:true};
+ const snapshot=p?JSON.parse(p.snapshot):{terms_version:version,contract_hash:stored.document_hash,contract_id:contractId,order_id:o.id,order_revision:o.revision,customer:o.customer,provider:o.provider,premium_cents:Math.max(50,Math.round(o.labour*300/10000)),limit_cents:100000,deductible_cents:5000,terms:demoInsuranceTerms,simulation:true};
  const hash=p?.document_hash??await digest(JSON.stringify(snapshot));
  const readConsents=()=>sql("SELECT actor,language,accepted_at FROM insurance_demo_consents WHERE contract_id=? ORDER BY accepted_at",contractId).all();
  let consents=(await readConsents()).results,payment=await sql("SELECT cents,paid_at FROM insurance_demo_payments WHERE contract_id=?",contractId).first();
