@@ -1,7 +1,7 @@
 import {FIELD_CAPS,DEFAULT_POLICY,validPolicy} from "./translation-policy.mjs";
 import {reviewReasons,reviewReason,reviewReasonText} from "./business-review-reasons.mjs";
 import {initTheme} from "./theme.mjs";
-import {messengerBubble,messengerSend,translationPreference,setTextPolicy,characterCounter} from "./order-chat-ui.mjs";
+import {disputeAmountLines,disputeEvidencePanel,messengerBubble,messengerSend,translationPreference,setTextPolicy,characterCounter} from "./order-chat-ui.mjs";
 const words = [
   ["Omistajan näkymä", "Панель владельца", "Owner dashboard"],
   ["Rekisteröityneet", "Зарегистрированы", "Registered"],
@@ -279,11 +279,12 @@ function disputeControls(item){
  const p=(text)=>{const n=document.createElement("p");n.textContent=text;root.append(n);return n;};
  p(item.paid_amount!=null?(item.paid_kind==="reject"?pr.denied:item.paid_debt>0?pr.pending:pr.done):item.dispute_status==="resolved"?review.resolved:review.open);p(w.reason+": "+w[item.dispute_reason]);p(item.dispute_description);p(w.request+": "+w[item.dispute_requested==="payment"?"paid":item.dispute_requested]);
  const money=c=>new Intl.NumberFormat(lang,{style:"currency",currency:"EUR"}).format(c/100);
- if(item.requested_refund_cents!=null)p(w.requestedAmount+": "+money(item.requested_refund_cents));
+ for(const line of disputeAmountLines(lang,item.requested_refund_cents,item.negotiation_round?item.last_offer_cents:item.requested_refund_cents,item.paid_amount??item.settlement_refund))p(line);
  if(item.negotiation_round)p(w.rounds+": "+item.negotiation_round+"/3");
  if(item.last_offer_cents!=null)p(w.lastAmount+": "+money(item.last_offer_cents));
  if(item.original_payment_total!=null)p(review.payment+": "+money(item.original_payment_total));
  if(item.order_fee!=null)p(w.fee+": "+money(item.order_fee));
+ root.append(disputeEvidencePanel({api,locale:lang,id:item.id,customer:item.customer,provider:item.provider,admin:true}));
  p(review.history);
  let offers=[];try{offers=JSON.parse(item.negotiation_history||"[]");}catch{}
  if(!offers.length)p(review.legacy);
