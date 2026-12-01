@@ -69,5 +69,6 @@ export async function contractsApi({path,post,b,user,sql,json,now,env,url}){
  const acceptances=(await sql("SELECT a.* FROM order_contract_acceptances a JOIN order_contract_versions v ON v.id=a.contract_id WHERE v.order_id=? AND (?=1 OR v.customer=? OR v.provider=?) ORDER BY a.accepted_at",id,admin?1:0,user.id,user.id).all()).results;
  const current=stored?publicVersion(stored,acceptances):{id:null,hash:documentHash,created:null,snapshot:document,acceptances:[]};
  const insurance_demo=await insuranceDemoForContract(demoArgs);
- return json({order_id:id,current,insurance_demo,history:versions.filter(v=>v.id!==stored?.id).map(v=>publicVersion(v,acceptances)),can_accept:!admin&&acceptable(o,now)&&!current.acceptances.some(a=>a.actor===user.id),status:o.cancelled?"cancelled":o.disputed?"disputed":o.completed?"completed":current.acceptances.length===2?"accepted":"pending"});
+ const history=[];for(const v of versions.filter(v=>v.id!==stored?.id)){const old=publicVersion(v,acceptances);old.insurance_demo=await insuranceDemoForContract({...demoArgs,o:old.snapshot.order,stored:v,acceptable:false,post:false,historical:true});history.push(old);}
+ return json({order_id:id,current,insurance_demo,history,can_accept:!admin&&acceptable(o,now)&&!current.acceptances.some(a=>a.actor===user.id),status:o.cancelled?"cancelled":o.disputed?"disputed":o.completed?"completed":current.acceptances.length===2?"accepted":"pending"});
 }
