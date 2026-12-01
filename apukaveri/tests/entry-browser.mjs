@@ -194,6 +194,19 @@ try{
    await signup.locator('.role-choice.customer[aria-pressed="true"]').waitFor();
    assert.equal((await (await newcomer.request.get(base+"/api/me")).json()).pilot_role,"customer");
    assert.ok(!signup.url().includes("invite="));
+   assert.equal((await (await newcomer.request.get(base+"/api/wallet")).json()).balance,20000);
+   await signup.locator('[data-nav="balance"]:visible').first().click();
+   await signup.locator("#walletAmount").fill("10");
+   signup.on("dialog",d=>d.accept());
+   for(const [outcome,expected] of [["declined",20000],["cancelled",20000],["approved",21000]]){
+    await signup.locator("#walletCheckoutOutcome").selectOption(outcome);
+    const attempt=signup.waitForResponse(r=>r.url().endsWith("/api/wallet/topup/checkout")&&r.request().method()==="POST");
+    await signup.locator('[data-wallet="checkout"]').click();const response=await attempt;assert.equal(response.status(),200);
+    assert.equal((await response.json()).real_charge_cents,0);
+    assert.equal((await (await newcomer.request.get(base+"/api/wallet")).json()).balance,expected);
+    await signup.locator('[data-wallet="checkout"]:enabled').waitFor();
+   }
+   await signup.locator('[data-nav="home"]:visible').first().click();
    await signup.locator('[data-app-screen="home"] [data-screen-link="support"]').click();
    await signup.locator("#jessicaSupport").waitFor();
    assert.ok(await signup.locator(".jessica-head img").evaluate(e=>e.complete&&e.naturalWidth>0));
