@@ -275,3 +275,26 @@ test("Jessica matches FAQ topics, shares free quotas, and sends metadata-only al
  assert.equal((await (await call("jessica",{...body,text:"Another question"},one)).json()).status,"disabled");
  assert.equal(calls.length,1);
 });
+
+
+test("invited customer receives a single starter credit and simulated checkout is isolated and idempotent",async()=>{
+ const db=database(),origin="https://pilot.example.invalid",env={MODE:"synthetic",DB:db,invitationPilot:true,PILOT_ADMIN_PASSWORD:"qa-checkout-owner-password-123456"},pass="qa-checkout-password-123456";
+ const call=(path,body,cookie)=>worker.fetch(new Request(origin+"/api/"+path,{method:body===undefined?"GET":"POST",headers:{...(body===undefined?{}:{"Content-Type":"application/json",Origin:origin}),...(cookie?{Cookie:cookie}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})}),env);
+ const ok=async(r,status=200)=>{assert.equal(r.status,status,await r.clone().text());return r;};
+ const cookie=r=>r.headers.get("Set-Cookie").split(";")[0];
+ const owner=cookie(await ok(await call("admin/login",{password:env.PILOT_ADMIN_PASSWORD})));
+ const create=async(role,login)=>{const invite=(await (await ok(await call("admin/invitations",{action:"create"},owner),201)).json()).token;return cookie(await ok(await call("pilot/register",{invite,login,password:pass,role,termsVersion,privacyVersion,locale:"ru",acceptTerms:true,ackPrivacy:true}),201));};
+ const buyer=await create("customer","checkoutbuyer"),helper=await create("helper","checkouthelper");
+ const balance=async(who)=>(await (await ok(await call("wallet",undefined,who))).json()).balance;
+ assert.equal(await balance(buyer),20000);assert.equal(await balance(helper),0);
+ const checked=async(outcome,ref=crypto.randomUUID(),who=buyer)=>call("wallet/topup/checkout",{cents:1000,ref,outcome},who);
+ for(const outcome of ["declined","cancelled"]){const ref=crypto.randomUUID();const r=await (await ok(await checked(outcome,ref))).json();assert.equal(r.credited_cents,0);assert.equal(r.real_charge_cents,0);assert.equal(await balance(buyer),20000);assert.equal((await checked("approved",ref)).status,409);}
+ const ref=crypto.randomUUID();const r=await (await ok(await checked("approved",ref))).json();assert.equal(r.credited_cents,1000);assert.equal(r.real_charge_cents,0);await ok(await checked("approved",ref));assert.equal(await balance(buyer),21000);
+ assert.equal((await checked("approved",crypto.randomUUID(),helper)).status,403);
+ assert.ok([401,403].includes((await checked("approved",crypto.randomUUID(),owner)).status));
+ const login=cookie(await ok(await call("login",{email:"demo-checkoutbuyer@example.invalid",password:pass,role:"customer"})));assert.equal(await balance(login),21000);
+ const linked=cookie(await ok(await call("workspace/switch",{role:"customer",enableRole:true},helper)));assert.equal(await balance(linked),20000);
+ const back=cookie(await ok(await call("workspace/switch",{role:"helper"},linked)));assert.equal(await balance(back),0);
+ const again=cookie(await ok(await call("workspace/switch",{role:"customer"},back)));assert.equal(await balance(again),20000);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM pilot_topup_attempts").bind().first().n,3);
+});
