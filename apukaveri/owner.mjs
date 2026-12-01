@@ -1,7 +1,7 @@
 import {FIELD_CAPS,DEFAULT_POLICY,validPolicy} from "./translation-policy.mjs";
 import {reviewReasons,reviewReason,reviewReasonText} from "./business-review-reasons.mjs";
 import {initTheme} from "./theme.mjs";
-import {disputeAmountLines,messengerBubble,messengerSend,translationPreference,setTextPolicy,characterCounter} from "./order-chat-ui.mjs";
+import {disputeAmountLines,disputeEvidencePanel,messengerBubble,messengerSend,translationPreference,setTextPolicy,characterCounter} from "./order-chat-ui.mjs";
 const words = [
   ["Omistajan näkymä", "Панель владельца", "Owner dashboard"],
   ["Rekisteröityneet", "Зарегистрированы", "Registered"],
@@ -284,6 +284,7 @@ function disputeControls(item){
  if(item.last_offer_cents!=null)p(w.lastAmount+": "+money(item.last_offer_cents));
  if(item.original_payment_total!=null)p(review.payment+": "+money(item.original_payment_total));
  if(item.order_fee!=null)p(w.fee+": "+money(item.order_fee));
+ root.append(disputeEvidencePanel({api,locale:lang,id:item.id,customer:item.customer,provider:item.provider,admin:true}));
  p(review.history);
  let offers=[];try{offers=JSON.parse(item.negotiation_history||"[]");}catch{}
  if(!offers.length)p(review.legacy);
