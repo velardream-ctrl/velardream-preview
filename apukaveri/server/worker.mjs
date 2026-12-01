@@ -128,8 +128,14 @@ export default {
           !req.headers.get("Content-Type")?.startsWith("application/json"))
       )
         return json({}, 403);
-      const raw = post ? await req.text() : "";
-      if (raw.length > (["/api/avatar","/api/chat/dispute/evidence"].includes(path)?290000:["/api/chat/send","/api/chat/pre/send"].includes(path)?250000:16384)) return json({}, 413);
+      const bodyLimit=path==="/api/chat/dispute/evidence"?7100000:path==="/api/avatar"?290000:["/api/chat/send","/api/chat/pre/send"].includes(path)?250000:16384;
+      if(post&&Number(req.headers.get("Content-Length"))>bodyLimit)return json({},413);
+      let raw="";
+      if(post&&req.body){
+        const reader=req.body.getReader(),decoder=new TextDecoder();let size=0;
+        try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>bodyLimit){await reader.cancel();return json({},413);}raw+=decoder.decode(value,{stream:true});}raw+=decoder.decode();}
+        finally{reader.releaseLock();}
+      }
       let b;
       try {
         b = raw ? JSON.parse(raw) : {};
