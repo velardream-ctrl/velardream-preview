@@ -220,6 +220,16 @@ try{
    await b.locator(".chat-compose textarea").fill("");
    await b.locator(".chat-back").first().click();await shortChat.waitFor();
    await b.unroute("**/api/chat/list");
+   // Exercise the real evidence panel UI with synthetic data; server storage is tested separately.
+   await b.evaluate(async()=>{const {disputeEvidencePanel}=await import("/order-chat-ui.mjs");const root=document.createElement("section");root.id="qaEvidence";document.body.append(root);window.__qaEvidencePayload=null;const panel=disputeEvidencePanel({locale:"ru",id:123,customer:101,provider:102,viewer:101,open:true,api:async(path,payload)=>{if(payload){window.__qaEvidencePayload=payload;return {id:"test-original"};}if(path.includes("&evidence="))return {note:"Synthetic original",file:{name:"receipt.pdf",mime:"application/pdf",size:18}};return window.__qaEvidencePayload?[{id:"test-original",sender:101,kind:"statement",created:Date.now()}]:[];}});root.append(panel);panel.open=true;});
+   const evidence=b.locator("#qaEvidence");await evidence.locator("textarea").fill("Synthetic receipt");
+   await evidence.locator('input[accept=".pdf,.jpg,.jpeg,.png,.mp4,.mov,.webm"]').setInputFiles({name:"receipt.pdf",mimeType:"application/pdf",buffer:Buffer.from("%PDF-1.7 synthetic")});
+   await evidence.getByRole("button",{name:"Отправить доказательство",exact:true}).click();
+   await b.waitForFunction(()=>window.__qaEvidencePayload!==null);
+   assert.equal(await b.evaluate(()=>window.__qaEvidencePayload.file.base64),Buffer.from("%PDF-1.7 synthetic").toString("base64"));
+   await evidence.getByRole("button",{name:"Открыть материал",exact:true}).click();
+   assert.match(await evidence.getByRole("link",{name:"Скачать оригинал"}).getAttribute("href"),/download=1$/);
+   await b.evaluate(()=>document.querySelector("#qaEvidence").remove());
    assert.deepEqual(errors,[]);
    await buyer.close();await helper.close();
    console.log("PASS "+kind+": task field, mandatory validation, recipient identity, message edit and deletion");
