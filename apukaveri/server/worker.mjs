@@ -5,6 +5,7 @@ import {validSpecialty,profileMatches} from "../service-categories.mjs";
 import {disputeApi} from "./disputes.mjs";
 import {evidenceApi} from "./dispute-evidence.mjs";
 import { orderChat } from "./order-chat.mjs";
+import {callApi} from "./call-signaling.mjs";
 import { signingKey, validEndpoint, notifyOffers, notifyUser, notifyBusinessAdmins } from "./pilot-push.mjs";
 import { testWallet } from "./test-wallet.mjs";
 import { termsVersion, privacyVersion, registrationCopy } from "../registration-terms.mjs";
@@ -453,6 +454,7 @@ export default {
         return json({}, result[0].meta.changes ? 200 : 400);
       }
       if (!user) return json({}, 401);
+      const call=await callApi({path,post,b,user,sql,json,now,env,session});if(call)return call;
       // Explicit route allowlist: delegated roles cannot reach finance, policy, dispute decisions or owner secrets.
       const staff=adminMode&&user.owner!==1&&["admin","moderator"].includes(user.staff_role);
       // Backup service is private. Never expose database dumps, signed URLs or export credentials.

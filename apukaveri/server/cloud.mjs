@@ -1,4 +1,5 @@
 import {purgeVoice} from "./chat-voice.mjs";
+import {purgeCalls} from "./call-signaling.mjs";
 export { LiveUpdates } from "./live-updates.mjs";
 import { pushWorker, adminPushWorker } from "./pilot-push.mjs";
 import worker from "./worker.mjs";
@@ -6,7 +7,7 @@ import { adminIconResponse } from "./admin-icons.mjs";
 import { pilotIdentity } from "./access.mjs";
 
 export default {
-  async scheduled(_event,env){if(env.MODE==="invitation-pilot"&&env.DB)await purgeVoice((q,...args)=>env.DB.prepare(q).bind(...args),Date.now(),1000);},
+  async scheduled(_event,env){if(env.MODE==="invitation-pilot"&&env.DB){const sql=(q,...args)=>env.DB.prepare(q).bind(...args);await purgeVoice(sql,Date.now(),1000);await purgeCalls(sql,Date.now());}},
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
@@ -37,6 +38,8 @@ export default {
       DB: env.DB,
       BACKUP_SERVICE:env.BACKUP_SERVICE,
       CHAT_VOICE_KEY: env.CHAT_VOICE_KEY,
+      CALLS_PILOT_ENABLED:env.CALLS_PILOT_ENABLED,
+      CALLS_SIGNAL_KEY:env.CALLS_SIGNAL_KEY,
       AI: env.AI,
       TRANSLATION_FREE_CONFIRMED: env.TRANSLATION_FREE_CONFIRMED,
       supportMail: invitationPilot&&env.RESEND_API_KEY&&env.SUPPORT_EMAIL_FROM&&env.SUPPORT_EMAIL_TO&&env.SUPPORT_EMAIL_FREE_CONFIRMED==="true"?async(ticket,origin)=>{

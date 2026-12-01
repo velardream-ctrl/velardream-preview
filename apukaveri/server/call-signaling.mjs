@@ -1,0 +1,72 @@
+// Isolated first-stage signaling: assigned order participants only. No media recording.
+// SDP contains network metadata; seal it with a dedicated key, erase on end/expiry.
+import {voiceKey,seal,unseal} from "./chat-voice.mjs";
+const active="('ringing','accepted')";
+const eligible=`EXISTS(SELECT 1 FROM orders o JOIN accounts a ON a.id=o.customer JOIN accounts z ON z.id=o.provider
+ WHERE o.id=c.order_id AND o.provider IS NOT NULL AND o.customer<>o.provider AND
+ ((o.customer=c.caller AND o.provider=c.callee) OR (o.provider=c.caller AND o.customer=c.callee))
+ AND a.account_state='active' AND z.account_state='active' AND a.verified=1 AND z.verified=1
+ AND a.pilot_role='customer' AND z.pilot_role='helper' AND o.deleted_at IS NULL AND o.cancelled=0
+ AND NOT EXISTS(SELECT 1 FROM same_person_accounts s WHERE s.account_id=o.customer AND s.related_id=o.provider)
+ AND NOT EXISTS(SELECT 1 FROM events e WHERE e.order_id=o.id AND e.kind='completion_confirmed')
+ AND NOT EXISTS(SELECT 1 FROM order_disputes d WHERE d.order_id=o.id AND d.status='open'))`;
+const validSession=(role)=>`EXISTS(SELECT 1 FROM tokens t WHERE t.hash=c.${role}_session AND t.user=c.${role} AND t.purpose='session' AND t.expires>?)`;
+const participant="(c.caller=? AND c.caller_session=? OR c.callee=? AND (c.state='ringing' OR c.callee_session=?))";
+const uuid=x=>typeof x==="string"&&/^[a-f0-9-]{36}$/.test(x);
+const aad=(id,kind)=>new TextEncoder().encode("apukaveri-call-v1:"+id+":"+kind);
+export async function purgeCalls(sql,now){
+ if(!await sql("SELECT 1 FROM sqlite_master WHERE type='table' AND name='pilot_calls'").first())return;
+ await sql("UPDATE pilot_calls AS c SET state=CASE WHEN expires<=? THEN CASE WHEN state='ringing' THEN 'missed' ELSE 'expired' END ELSE 'failed' END,offer=NULL,answer=NULL WHERE state IN "+active+" AND (expires<=? OR NOT "+eligible+" OR NOT "+validSession("caller")+" OR (state='accepted' AND NOT "+validSession("callee")+"))",now,now,now,now).run();
+ await sql("DELETE FROM pilot_calls WHERE created<? AND state NOT IN "+active,now-30*86400000).run();
+}
+export async function callApi({path,post,b,user,sql,json,now,env,session}){
+ if(!path.startsWith("/api/calls/"))return;
+ const key=env.invitationPilot&&env.CALLS_PILOT_ENABLED==="true"&&await voiceKey(env.CALLS_SIGNAL_KEY);
+ if(!key||!user.pilot_role||!session)return path==="/api/calls/current"&&!post?json({enabled:false,call:null}):json({},403);
+ if(!await sql("SELECT 1 FROM sqlite_master WHERE type='table' AND name='pilot_calls'").first())return json({},503);
+ await purgeCalls(sql,now);
+ const args=[user.id,session,user.id,session];
+ const find=id=>sql("SELECT c.* FROM pilot_calls c WHERE c.id=? AND "+participant,id,...args).first();
+ if(path==="/api/calls/current"&&!post){
+  const c=await sql("SELECT c.* FROM pilot_calls c WHERE c.state IN "+active+" AND "+participant+" ORDER BY c.created DESC LIMIT 1",...args).first();
+  if(!c)return json({enabled:true,call:null});
+  const caller=c.caller===user.id,peer=caller?c.callee:c.caller;
+  const name=await sql("SELECT alias FROM profiles WHERE user=?",peer).first();
+  const data={id:c.id,order_id:c.order_id,peer,alias:name?.alias||"#"+peer,mode:c.mode,state:c.state,incoming:!caller,created:c.created,accepted:c.accepted,expires:c.expires};
+  const kind=caller?"answer":"offer",value=c[kind];
+  if(c.state==="accepted"&&value)try{data[kind]=atob(await unseal(key,value,aad(c.id,kind)));}catch{return json({},503);}
+  return json({enabled:true,call:data});
+ }
+ if(!post)return json({},405);
+ if(path==="/api/calls/start"){
+  if(!Number.isSafeInteger(b.order)||b.order<=0||!["audio","video"].includes(b.mode))return json({},400);
+  const c=await sql("SELECT customer,provider FROM orders WHERE id=?",b.order).first();
+  if(!c||!c.provider||![c.customer,c.provider].includes(user.id)||c.customer===c.provider)return json({},404);
+  const peer=c.customer===user.id?c.provider:c.customer,id=crypto.randomUUID();
+  const r=await sql(`INSERT INTO pilot_calls(id,order_id,caller,callee,caller_session,mode,state,created,expires)
+   SELECT c.id,c.order_id,c.caller,c.callee,c.caller_session,c.mode,'ringing',?,? FROM
+   (SELECT ? id,? order_id,? caller,? callee,? caller_session,? mode) c
+   WHERE `+eligible+" AND "+validSession("caller")+" AND NOT EXISTS(SELECT 1 FROM pilot_calls x WHERE x.state IN "+active+" AND x.expires>? AND (x.caller IN(c.caller,c.callee) OR x.callee IN(c.caller,c.callee))) AND (SELECT COUNT(*) FROM pilot_calls x WHERE x.caller=c.caller AND x.created>?)<5",now,now+45000,id,b.order,user.id,peer,session,b.mode,now,now,now-600000).run();
+  return json(r.meta.changes?{id}:{error:"call_unavailable"},r.meta.changes?201:409);
+ }
+ if(!uuid(b.id))return json({},400);
+ const c=await find(b.id);if(!c)return json({},404);
+ if(path==="/api/calls/accept"){
+  if(c.callee!==user.id)return json({},403);
+  const r=await sql("UPDATE pilot_calls AS c SET state='accepted',callee_session=?,accepted=?,expires=? WHERE id=? AND state='ringing' AND expires>? AND callee=? AND "+eligible+" AND "+validSession("caller"),session,now,now+15*60000,c.id,now,user.id,now).run();
+  return json({},r.meta.changes?200:409);
+ }
+ if(path==="/api/calls/end"){
+  const next=c.state==="ringing"?(c.caller===user.id?"cancelled":"declined"):"ended";
+  const r=await sql("UPDATE pilot_calls AS c SET state=?,offer=NULL,answer=NULL WHERE id=? AND state IN "+active+" AND "+participant,next,c.id,...args).run();
+  return json({},r.meta.changes?200:409);
+ }
+ if(path==="/api/calls/signal"){
+  const kind=c.caller===user.id?"offer":"answer";
+  if(b.kind!==kind||typeof b.sdp!=="string"||b.sdp.length<10||b.sdp.length>12000||!/^v=0\r?\n/.test(b.sdp)||/[^\x09\x0a\x0d\x20-\x7e]/.test(b.sdp))return json({},400);
+  const encrypted=await seal(key,btoa(b.sdp),aad(c.id,kind));
+  const r=await sql("UPDATE pilot_calls AS c SET "+kind+"=? WHERE id=? AND state='accepted' AND expires>? AND "+kind+" IS NULL AND "+participant+" AND "+eligible+" AND "+validSession("caller")+" AND "+validSession("callee")+(kind==="answer"?" AND offer IS NOT NULL":""),encrypted,c.id,now,...args,now,now).run();
+  return json({},r.meta.changes?200:409);
+ }
+ return json({},404);
+}

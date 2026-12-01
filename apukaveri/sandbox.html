@@ -888,6 +888,14 @@ html[data-theme=dark] .chat-voice-cancel,html[data-theme=dark] .chat-voice-recor
 .voice-bubble .messenger-meta{min-height:18px}
 html[data-theme=dark] .chat-voice-play-wave i.played{color:#9ce5b5}
 html[data-theme=dark] .chat-voice-lane:after{background:#9ce5b5}
+
+/* RUN-031: preserve right-hand avatar, real waveform and all original voice controls. */
+.chat-bubble.voice-bubble,.chat-bubble.own.voice-bubble{border-radius:22px;border:1px solid rgba(69,117,91,.25);background:#e2eee5;color:#244a38}
+html[data-theme=dark] .chat-bubble.voice-bubble,html[data-theme=dark] .chat-bubble.own.voice-bubble{background:rgba(42,57,49,.86);color:#e1eee5;border-color:rgba(145,184,158,.22)}
+.chat-voice-play-wave i{opacity:.55}
+html[data-theme=dark] .chat-voice-play-wave i{color:#92ab9b}
+html[data-theme=dark] .chat-voice-play-wave i.played{color:#94edb2;opacity:1}
+
 @media(max-width:360px){.chat-voice-message{gap:5px}.chat-voice-message .chat-voice-play{flex-basis:36px;width:36px}.chat-voice-sender{flex-basis:40px;width:40px;height:40px}.chat-voice-play-wave{gap:1px}}
 
 .dispute-amount-summary{border:1px solid #aabeb0;border-radius:10px;padding:8px 10px;margin:6px 0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.dispute-amount-summary p{margin:4px 0}.dispute-amount-summary p:nth-child(2){font-weight:650}html[data-theme=dark] .dispute-amount-summary{border-color:#53685a}
