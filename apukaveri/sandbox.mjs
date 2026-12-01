@@ -642,7 +642,7 @@ function specialtyFields(kind,holder,preset){
 function renderProfileSpecialties(){
  const holder=el("profileSpecialties");if(!holder)return;holder.replaceChildren();
  for(const category of cats.filter(c=>selectedServices().includes(c.id)&&c.specialty_kind)){
-  const group=document.createElement("fieldset");const legend=document.createElement("legend");legend.textContent=category.icon+" "+category[locale];group.append(legend);
+  const group=document.createElement("fieldset");group.dataset.specialtyCategory=String(category.id);const legend=document.createElement("legend");legend.textContent=category.icon+" "+category[locale];group.append(legend);
   const list=document.createElement("div");list.className="specialty-list";
   const draw=()=>{list.replaceChildren();for(const key of selectedSpecialties.filter(k=>validSpecialty(category.specialty_kind,k))){const row=document.createElement("div");row.className="specialty-row";const label=document.createElement("span");label.textContent=specialtyLabel(key,locale);const remove=document.createElement("button");remove.type="button";remove.textContent=specialtyCopy[locale].remove;remove.onclick=()=>{selectedSpecialties=selectedSpecialties.filter(k=>k!==key);draw();};row.append(label,remove);list.append(row);}};draw();group.append(list);
   const read=specialtyFields(category.specialty_kind,group);const add=document.createElement("button");add.type="button";add.textContent=specialtyCopy[locale].add;add.onclick=()=>{const key=read();if(!key){noticeToast(specialtyCopy[locale].required,{error:true});return;}if(!selectedSpecialties.includes(key)){selectedSpecialties.push(key);draw();}};group.append(add);holder.append(group);
@@ -710,27 +710,95 @@ function updateServiceCount(){
   el("saveServices").disabled=count===0;
 }
 const panelCopy={
- ru:{steps:["О себе","Услуги","Статус","Проверка"],categories:"Категории услуг",access:"Доступность зависит от вашего статуса",free:"Бесплатно",paid:"Платно",onlyBusiness:"Только с Y-tunnus",locked:"Недоступно",volunteer:"Волонтёрство",volunteerDesc:"Безвозмездная помощь людям. Без оплаты, комиссии и компенсаций.",request:"Попросить помощи",choose:"Выбрать волонтёрство",review:"Готовность к заказам",reviewHint:"Заполните анкету, выберите разрешённые услуги и график. Проверка бизнеса нужна для платных заказов.",volunteerStatus:"Волонтёр / бесплатная помощь",businessStatus:"Предприниматель (Tmi, Oy и др.)",businessHint:"Платные услуги после проверки Y-tunnus.",freeHint:"Доступные бесплатные категории.",draft:"Платные услуги без Y-tunnus пока отключены. Месячный лимит — проект, не действующая налоговая льгота."},
- fi:{steps:["Esittely","Palvelut","Asema","Tarkistus"],categories:"Palveluluokat",access:"Saatavuus riippuu asemastasi",free:"Maksuton",paid:"Maksullinen",onlyBusiness:"Vain Y-tunnuksella",locked:"Ei käytettävissä",volunteer:"Vapaaehtoistoiminta",volunteerDesc:"Vapaaehtoista apua ilman maksua, palkkiota tai kulukorvausta.",request:"Pyydä apua",choose:"Valitse vapaaehtoistoiminta",review:"Valmius tilauksiin",reviewHint:"Täytä esittely, valitse sallitut palvelut ja työaika. Maksullinen työ vaatii yrityksen tarkistuksen.",volunteerStatus:"Vapaaehtoinen / maksuton apu",businessStatus:"Yrittäjä (Tmi, Oy ym.)",businessHint:"Maksulliset palvelut Y-tunnuksen tarkistuksen jälkeen.",freeHint:"Sallitut maksuttomat palvelut.",draft:"Maksullinen yksityistyö on pois käytöstä. Kuukausiraja on luonnos, ei verovapaus."},
- en:{steps:["About me","Services","Status","Review"],categories:"Service categories",access:"Eligibility depends on your status",free:"Free",paid:"Paid",onlyBusiness:"Business ID required",locked:"Unavailable",volunteer:"Volunteering",volunteerDesc:"Voluntary help without payment, fees or reimbursements.",request:"Request help",choose:"Choose volunteering",review:"Ready for requests",reviewHint:"Complete the profile, select permitted services and hours. Paid orders require business verification.",volunteerStatus:"Volunteer / free help",businessStatus:"Business (Tmi, Oy etc.)",businessHint:"Paid services after Business ID review.",freeHint:"Approved free services.",draft:"Paid private work is disabled. The monthly limit is a proposal, not a tax exemption."}
+ ru:{steps:["О себе","Статус","Услуги","Проверка"],categories:"Категории услуг",access:"Доступность зависит от вашего статуса",free:"Бесплатно",paid:"Платно",onlyBusiness:"Только с Y-tunnus",locked:"Недоступно",volunteer:"Волонтёрство",volunteerDesc:"Безвозмездная помощь людям. Без оплаты, комиссии и компенсаций.",request:"Попросить помощи",choose:"Выбрать волонтёрство",review:"Готовность к заказам",reviewHint:"Заполните анкету, выберите разрешённые услуги и график. Проверка бизнеса нужна для платных заказов.",volunteerStatus:"Волонтёр / бесплатная помощь",businessStatus:"Предприниматель (Tmi, Oy и др.)",businessHint:"Платные услуги после проверки Y-tunnus.",freeHint:"Если у вас нет Y-tunnus, платные услуги недоступны. Вы можете оказывать разрешённую бесплатную помощь.",draft:"Платные услуги без Y-tunnus пока отключены. Месячный лимит — проект, не действующая налоговая льгота."},
+ fi:{steps:["Esittely","Asema","Palvelut","Tarkistus"],categories:"Palveluluokat",access:"Saatavuus riippuu asemastasi",free:"Maksuton",paid:"Maksullinen",onlyBusiness:"Vain Y-tunnuksella",locked:"Ei käytettävissä",volunteer:"Vapaaehtoistoiminta",volunteerDesc:"Vapaaehtoista apua ilman maksua, palkkiota tai kulukorvausta.",request:"Pyydä apua",choose:"Valitse vapaaehtoistoiminta",review:"Valmius tilauksiin",reviewHint:"Täytä esittely, valitse sallitut palvelut ja työaika. Maksullinen työ vaatii yrityksen tarkistuksen.",volunteerStatus:"Vapaaehtoinen / maksuton apu",businessStatus:"Yrittäjä (Tmi, Oy ym.)",businessHint:"Maksulliset palvelut Y-tunnuksen tarkistuksen jälkeen.",freeHint:"Ilman Y-tunnusta et voi tarjota maksullisia palveluja. Voit tarjota sallittua maksutonta apua.",draft:"Maksullinen yksityistyö on pois käytöstä. Kuukausiraja on luonnos, ei verovapaus."},
+ en:{steps:["About me","Status","Services","Review"],categories:"Service categories",access:"Eligibility depends on your status",free:"Free",paid:"Paid",onlyBusiness:"Business ID required",locked:"Unavailable",volunteer:"Volunteering",volunteerDesc:"Voluntary help without payment, fees or reimbursements.",request:"Request help",choose:"Choose volunteering",review:"Ready for requests",reviewHint:"Complete the profile, select permitted services and hours. Paid orders require business verification.",volunteerStatus:"Volunteer / free help",businessStatus:"Business (Tmi, Oy etc.)",businessHint:"Paid services after Business ID review.",freeHint:"Without a Business ID (Y-tunnus), paid services are unavailable. You can offer eligible free help.",draft:"Paid private work is disabled. The monthly limit is a proposal, not a tax exemption."}
 };
 function volunteerCard(){
  const w=panelCopy[locale];return '<section class="volunteer-card">'+volunteerIcon+'<div><h2>'+w.volunteer+'</h2><p>'+w.volunteerDesc+'</p><button type="button" data-volunteer-go>'+w[me.pilot_role==="helper"?"choose":"request"]+'</button></div></section>';
 }
-const helperStepIds=["helperCv","serviceFieldset","businessForm","helperReview"];
+const helperStepIds=["helperCv","businessForm","serviceFieldset","helperReview"];
 let selectedHelperStep="helperCv",helperStepAccount=null;
 function selectHelperStep(id,{scroll=false}={}){
  if(!helperStepIds.includes(id)||me?.pilot_role!=="helper")return;
  const nav=el("helperSettings")?.querySelector(".helper-steps");if(!nav)return;
  const heading=el("helperSettings").querySelector("h2"),top=heading?.getBoundingClientRect().top??0;
  selectedHelperStep=id;
+ if(id==="serviceFieldset"||id==="businessForm")refreshBusinessAccess();
  for(const key of helperStepIds){const panel=el(key);if(panel)panel.hidden=key!==id;}
- for(const b of nav.querySelectorAll("[data-helper-step]")){if(b.dataset.helperStep===id)b.setAttribute("aria-current","step");else b.removeAttribute("aria-current");}
+ for(const b of document.querySelectorAll(".helper-steps [data-helper-step]")){if(b.dataset.helperStep===id)b.setAttribute("aria-current","step");else b.removeAttribute("aria-current");}
  if(scroll&&heading&&(top<0||nav.getBoundingClientRect().bottom>innerHeight-100))heading.scrollIntoView({block:"start"});
+}
+const reviewStepCopy={
+ ru:{none:"Без Y-tunnus",pending:"На проверке",approved:"Подтверждён",rejected:"Не пройдена",test_approved:"Тестовый допуск",back:"Назад к анкете"},
+ fi:{none:"Ei Y-tunnusta",pending:"Tarkistuksessa",approved:"Hyväksytty",rejected:"Hylätty",test_approved:"Testilupa",back:"Takaisin profiiliin"},
+ en:{none:"No Business ID",pending:"Under review",approved:"Verified",rejected:"Not approved",test_approved:"Test access",back:"Back to profile"}
+};
+function paintReviewStep(){
+ const status=me.business?.status||"none",copy=reviewStepCopy[locale];
+ for(const badge of document.querySelectorAll(".helper-review-state")){
+  badge.dataset.reviewState=status;badge.textContent=copy[status]||copy.none;
+ }
 }
 function helperSteps(){
  const w=panelCopy[locale],ids=helperStepIds;
- return '<nav class="helper-steps" aria-label="'+cvCopy[locale].title+'">'+w.steps.map((label,i)=>'<button type="button" data-helper-step="'+ids[i]+'" aria-controls="'+ids[i]+'" '+(ids[i]===selectedHelperStep?'aria-current="step"':"")+'><span>'+(i+1)+'</span><small>'+label+'</small></button>').join("")+'</nav>';
+ return '<nav class="helper-steps" aria-label="'+cvCopy[locale].title+'">'+w.steps.map((label,i)=>'<button type="button" data-helper-step="'+ids[i]+'" aria-controls="'+ids[i]+'" '+(ids[i]===selectedHelperStep?'aria-current="step"':"")+'><span>'+(i+1)+'</span><small>'+label+'</small>'+(ids[i]==="helperReview"?'<em class="helper-review-state" data-review-state="'+(me.business?.status||"none")+'">'+(reviewStepCopy[locale][me.business?.status||"none"]||reviewStepCopy[locale].none)+'</em>':"")+'</button>').join("")+'</nav>';
+}
+function paintServiceAccess(tile,input,category,access){
+ const locked=me.pilot_role==="helper"&&!access?.free_allowed&&!access?.paid_allowed;
+ input.disabled=locked;tile.classList.toggle("service-locked",locked);
+ tile.querySelector(".service-access-badges")?.remove();
+ if(me.pilot_role==="helper"){
+  const w=panelCopy[locale],badges=document.createElement("span");badges.className="service-access-badges";
+  for(const [label,kind] of [[access?.free_allowed?w.free:null,"free"],[access?.paid_allowed?w.paid:null,"paid"],[locked?(category.business_paid?w.onlyBusiness:w.locked):null,"locked"]]){
+   if(label){const note=document.createElement("small");note.className="access-"+kind;note.textContent=label;badges.append(note);}
+  }
+  tile.querySelector(".service-tile-content")?.append(badges);
+ }
+ return locked;
+}
+function applyBusinessAccess(current){
+ if(!me||me.id!==current.id||me.pilot_role!=="helper"||current.pilot_role!=="helper")return;
+ const prev=me.business?.status||"none",status=current.business?.status||"none";
+ const signature=p=>JSON.stringify((p||[]).map(x=>[x.category,!!x.free_allowed,!!x.paid_allowed]).sort((a,b)=>a[0]-b[0]));
+ const changed=signature(me.permissions)!==signature(current.permissions);
+ const decisionChanged=JSON.stringify(me.business)!==JSON.stringify(current.business);
+ if(!changed&&!decisionChanged)return;
+ const clean=formBaselines.services===formFingerprint("services");
+ me={...me,business:current.business,permissions:current.permissions};paintReviewStep();
+ if(changed){
+  for(const input of el("serviceChoices")?.querySelectorAll('input[type="checkbox"]')||[]){
+   const category=cats.find(c=>c.id===Number(input.value));if(!category)continue;
+   const locked=paintServiceAccess(input.closest(".service-tile"),input,category,me.permissions?.find(x=>x.category===category.id));
+   if(locked&&input.checked){
+    input.checked=false;
+    if(category.specialty_kind){selectedSpecialties=selectedSpecialties.filter(k=>!validSpecialty(category.specialty_kind,k));el("profileSpecialties")?.querySelector('[data-specialty-category="'+category.id+'"]')?.remove();}
+   }
+  }
+  if(el("serviceChoices"))updateServiceCount();
+  if(clean)markFormSaved("services");
+ }
+ const box=el("businessForm");
+ if(box){
+  const planning=el("pendingSchedule");if(planning)planning.hidden=status!=="pending";
+  const approved=["approved","test_approved"].includes(status),cards=box.querySelectorAll(".business-status-cards .status-card");
+  cards[0]?.classList.toggle("selected",!approved);cards[1]?.classList.toggle("selected",approved);
+  const label=box.querySelector(".cv-status");if(label)label.textContent=businessCopy[locale][status]||businessCopy[locale].none;
+  const decision=el("businessDecisionReason");if(decision){decision.textContent=reviewReasonText(me.business?.review_reason,locale);decision.hidden=!decision.textContent;}
+ }
+ if(prev!==status){
+  const messages={ru:{approved:"Предприятие подтверждено. Теперь можно выбрать разрешённые платные услуги.",test_approved:"Тестовый допуск подтверждён. Выберите разрешённые услуги.",other:"Статус проверки предприятия изменился. Доступность услуг обновлена."},fi:{approved:"Yritys hyväksytty. Voit valita sallitut maksulliset palvelut.",test_approved:"Testilupa hyväksytty. Valitse sallitut palvelut.",other:"Yrityksen tarkistustila muuttui. Palveluoikeudet päivitettiin."},en:{approved:"Business approved. You can now select eligible paid services.",test_approved:"Test access approved. Select eligible services.",other:"Business review status changed. Service permissions updated."}}[locale];
+  noticeToast(messages[status]||messages.other,{dest:"profile"});
+ }
+}
+let businessAccessSync=null;
+function refreshBusinessAccess(){
+ if(businessAccessSync||!me||me.pilot_role!=="helper"||offlineMode||document.hidden||pendingWrites)return businessAccessSync;
+ const account=me;
+ businessAccessSync=api("me").then(current=>{
+  if(me===account&&!pendingWrites&&!offlineMode&&current.id===account.id)applyBusinessAccess(current);
+ }).catch(()=>{}).finally(()=>{businessAccessSync=null;});
+ return businessAccessSync;
 }
 function showServiceChoices(){
   const holder=el("serviceChoices");
@@ -746,7 +814,7 @@ function showServiceChoices(){
     const check=document.createElement("span");check.className="service-tile-check";check.setAttribute("aria-hidden","true");check.textContent="✓";
     top.append(icon,check);
     const title=document.createElement("span");title.className="service-tile-name";title.textContent=category[locale];
-    content.append(top,title);if(me.pilot_role==="helper"){const w=panelCopy[locale],badges=document.createElement("span");badges.className="service-access-badges";for(const [label,kind] of [[access?.free_allowed?w.free:null,"free"],[access?.paid_allowed?w.paid:null,"paid"],[locked?(category.business_paid?w.onlyBusiness:w.locked):null,"locked"]]){if(label){const note=document.createElement("small");note.className="access-"+kind;note.textContent=label;badges.append(note);}}content.append(badges);if(locked)tile.classList.add("service-locked");}tile.append(input,content);holder.append(tile);
+    content.append(top,title);tile.append(input,content);paintServiceAccess(tile,input,category,access);holder.append(tile);
     input.addEventListener("change",()=>{updateServiceCount();renderProfileSpecialties();el("serviceNotice").textContent="";});
   }
   updateServiceCount();renderProfileSpecialties();
@@ -877,6 +945,7 @@ function navigateScreen(key,{historyMode="push",resetScroll=true}={}){
   if(historyMode==="push"&&location.hash!==hash)history.pushState(null,"",hash);
   if(historyMode==="replace"&&location.hash!==hash)history.replaceState(null,"",hash);
   if(resetScroll&&changed)window.scrollTo(0,0);
+  if(key==="profile"||key==="calendar")refreshBusinessAccess();
   if(key==="calendar")calendarController?.refresh();
   if(key==="support")refreshSiteFeedback().catch(()=>{});
   if(key==="contracts")document.querySelector('[data-app-screen="contracts"] .contracts-panel')?.load?.();
@@ -891,9 +960,9 @@ const cvCopy={
  en:{title:"Helper profile",bio:"About me *",experience:"Work and helping experience *",qualifications:"Education, skills and certificates",references:"References (if any)",hint:"Customers can see these details before choosing a helper. Do not include private addresses, document numbers or other people's contact details.",bioHint:"Explain how you can help, your approach and strengths.",expHint:"Describe your experience. It is fine to say you are just starting.",ready:"Profile completed",missing:"Complete your profile before becoming available for new requests.",save:"Save profile",saved:"Profile saved",invalid:"About me: at least 30 characters; experience: at least 10.",self:"Information supplied by the helper has not yet been verified by the platform.",view:"View profile",empty:"Profile has not yet been completed."}
 };
 const businessCopy={
- ru:{title:"Статус исполнителя",id:"Y-tunnus (бизнес-ID)",name:"Название предприятия",save:"Отправить на проверку",none:"Бесплатная помощь",pending:"Ожидает проверки",approved:"Предприниматель подтверждён",rejected:"Проверка не пройдена",test_approved:"Допуск к имитации платных заказов",hint:"Без подтверждённого бизнес-ID доступны только разрешённые бесплатные услуги. Платные заказы частных лиц пока отключены.",verify:"Проверка осуществляется администрацией через YTJ. Номер сам по себе не является лицензией.",invalid:"Проверьте Y-tunnus и название предприятия.",denied:"Эта услуга недоступна для вашего статуса исполнителя.",sent:"Данные отправлены на проверку"},
- fi:{title:"Auttajan asema",id:"Y-tunnus",name:"Yrityksen nimi",save:"Lähetä tarkistettavaksi",none:"Maksuton apu",pending:"Odottaa tarkistusta",approved:"Yrittäjä tarkistettu",rejected:"Tarkistus hylätty",test_approved:"Lupa testimaksullisiin tilauksiin",hint:"Ilman tarkistettua Y-tunnusta voit tarjota vain sallittua maksutonta apua. Yksityishenkilöiden maksulliset työt eivät ole käytössä.",verify:"Ylläpito tarkistaa tiedot YTJ:stä. Y-tunnus ei ole toimilupa.",invalid:"Tarkista Y-tunnus ja yrityksen nimi.",denied:"Palvelu ei ole käytettävissä nykyisellä asemallasi.",sent:"Tiedot lähetetty tarkistettavaksi"},
- en:{title:"Helper status",id:"Business ID (Y-tunnus)",name:"Business name",save:"Submit for review",none:"Free help",pending:"Pending review",approved:"Business verified",rejected:"Review rejected",test_approved:"Permission for simulated paid orders",hint:"Without a verified Business ID, only approved free help is available. Paid private work is disabled.",verify:"The administrator checks YTJ. A Business ID is not a professional licence.",invalid:"Check the Business ID and business name.",denied:"This service is unavailable for your helper status.",sent:"Submitted for review"}
+ ru:{title:"Статус исполнителя",id:"Y-tunnus (бизнес-ID)",name:"Название предприятия",save:"Отправить на проверку",none:"Бесплатная помощь",pending:"Ожидает проверки",approved:"Предприниматель подтверждён",rejected:"Проверка не пройдена",test_approved:"Допуск к имитации платных заказов",hint:"Если у вас нет Y-tunnus, оставьте поля предприятия пустыми и перейдите к выбору бесплатных услуг. Платные услуги становятся доступны только после подтверждения Y-tunnus администрацией, в пределах разрешённых категорий. Пока проверка не завершена, можно оказывать бесплатную помощь.",verify:"Проверка осуществляется администрацией через YTJ. Номер сам по себе не является лицензией.",invalid:"Проверьте Y-tunnus и название предприятия.",denied:"Эта услуга недоступна для вашего статуса исполнителя.",sent:"Данные отправлены на проверку"},
+ fi:{title:"Auttajan asema",id:"Y-tunnus",name:"Yrityksen nimi",save:"Lähetä tarkistettavaksi",none:"Maksuton apu",pending:"Odottaa tarkistusta",approved:"Yrittäjä tarkistettu",rejected:"Tarkistus hylätty",test_approved:"Lupa testimaksullisiin tilauksiin",hint:"Jos sinulla ei ole Y-tunnusta, jätä yrityksen tiedot tyhjiksi ja siirry valitsemaan maksuttomia palveluja. Maksulliset palvelut avautuvat vasta ylläpidon tarkistettua Y-tunnuksen, sallittujen palveluluokkien rajoissa. Voit tarjota maksutonta apua tarkistuksen aikana.",verify:"Ylläpito tarkistaa tiedot YTJ:stä. Y-tunnus ei ole toimilupa.",invalid:"Tarkista Y-tunnus ja yrityksen nimi.",denied:"Palvelu ei ole käytettävissä nykyisellä asemallasi.",sent:"Tiedot lähetetty tarkistettavaksi"},
+ en:{title:"Helper status",id:"Business ID (Y-tunnus)",name:"Business name",save:"Submit for review",none:"Free help",pending:"Pending review",approved:"Business verified",rejected:"Review rejected",test_approved:"Permission for simulated paid orders",hint:"If you do not have a Business ID (Y-tunnus), leave the business fields blank and proceed to free services. Paid services become available only after administrator verification of your Business ID, within eligible categories. You may offer free help while verification is pending.",verify:"The administrator checks YTJ. A Business ID is not a professional licence.",invalid:"Check the Business ID and business name.",denied:"This service is unavailable for your helper status.",sent:"Submitted for review"}
 };
 const businessValidationCopy={
  ru:{format:"Y-tunnus введён некорректно. Проверьте его и введите снова (формат: 1234567-1).",invalid:"Y-tunnus введён некорректно. Проверьте его и введите снова.",name:"Укажите название предприятия (от 2 до 160 символов).",valid:"Формат и контрольная цифра верны. Проверка в YTJ проводится отдельно.",failed:"Не удалось отправить данные предприятия. Попробуйте ещё раз.",example:"Формат: 1234567-1 (только пример)"},
@@ -915,9 +984,14 @@ function validateBusinessForm({showEmpty=false,serverError=false}={}){
  nameHint.textContent=showName?w.name:"";nameHint.className=showName?"business-error":"";
  button.disabled=!!problem||badName;return !problem&&!badName;
 }
+const pendingScheduleCopy={
+ ru:{hint:"Пока вы ожидаете проверку Y-tunnus, можете заполнить своё расписание.",button:"Заполнить расписание"},
+ fi:{hint:"Voit täyttää aikataulusi sillä aikaa, kun odotat Y-tunnuksen tarkistusta.",button:"Täytä aikataulu"},
+ en:{hint:"While waiting for your Business ID verification, you can fill in your schedule.",button:"Set up your schedule"}
+};
 function businessMarkup(){
  const w=businessCopy[locale],v=panelCopy[locale],status=me.business?.status||"none";const approved=["approved","test_approved"].includes(status);
- return '<section class="helper-cv" id="businessForm"><h3>'+w.title+'</h3><p class="cv-status">'+w[status]+'</p><p id="businessDecisionReason" hidden></p><div class="business-status-cards"><div class="status-card '+(!approved?"selected":"")+'">'+volunteerIcon+'<div><strong>'+v.volunteerStatus+'</strong><small>'+v.freeHint+'</small></div></div><div class="status-card '+(approved?"selected":"")+'">'+uiIcon("taskList")+'<div><strong>'+v.businessStatus+'</strong><small>'+v.businessHint+'</small></div></div></div><p>'+w.hint+'</p><label>'+w.id+'<input id="businessId" maxlength="9" placeholder="1234567-1" autocomplete="off" aria-describedby="businessIdHint"><small id="businessIdHint" aria-live="polite"></small></label><label>'+w.name+'<input id="businessName" maxlength="160" autocomplete="organization" aria-describedby="businessNameHint"><small id="businessNameHint" aria-live="polite"></small></label><p class="business-verify-note">'+w.verify+'</p><button type="button" id="saveBusiness" disabled>'+w.save+'</button></section>';
+ return '<section class="helper-cv" id="businessForm"><h3>'+w.title+'</h3><p class="cv-status">'+w[status]+'</p><p id="businessDecisionReason" hidden></p><div id="pendingSchedule" '+(status==="pending"?"":"hidden")+'><p class="pilot-policy-note">'+pendingScheduleCopy[locale].hint+'</p><button type="button" data-screen-link="calendar">'+pendingScheduleCopy[locale].button+'</button></div><div class="business-status-cards"><div class="status-card '+(!approved?"selected":"")+'">'+volunteerIcon+'<div><strong>'+v.volunteerStatus+'</strong><small>'+v.freeHint+'</small></div></div><div class="status-card '+(approved?"selected":"")+'">'+uiIcon("taskList")+'<div><strong>'+v.businessStatus+'</strong><small>'+v.businessHint+'</small></div></div></div><p>'+w.hint+'</p><label>'+w.id+'<input id="businessId" maxlength="9" placeholder="1234567-1" autocomplete="off" aria-describedby="businessIdHint"><small id="businessIdHint" aria-live="polite"></small></label><label>'+w.name+'<input id="businessName" maxlength="160" autocomplete="organization" aria-describedby="businessNameHint"><small id="businessNameHint" aria-live="polite"></small></label><p class="business-verify-note">'+w.verify+'</p><button type="button" id="saveBusiness" disabled>'+w.save+'</button></section>';
 }
 const cvFields=["bio","experience","qualifications","references"];
 function cvReady(account){return (account?.helper_bio||"").trim().length>=30&&(account?.helper_experience||"").trim().length>=10;}
@@ -1190,7 +1264,11 @@ function organizeScreens(){
   pages.chat.append(chat);
   const walletArticle=document.createElement("article");walletArticle.className="wallet-page";walletDetails.open=true;walletArticle.append(walletDetails);pages.balance.append(walletArticle);
   pages.profile.append(profile);
-  if(me.pilot_role==="helper"){const calendar=document.createElement("article");calendar.id="availabilityCalendar";pages.calendar.append(calendar);}
+  if(me.pilot_role==="helper"){
+    const navigation=document.createElement("div");navigation.className="calendar-step-navigation";navigation.innerHTML=helperSteps();
+    const back=document.createElement("button");back.type="button";back.className="screen-back";back.id="calendarBack";back.textContent="‹ "+reviewStepCopy[locale].back;
+    const calendar=document.createElement("article");calendar.id="availabilityCalendar";pages.calendar.append(back,navigation,calendar);
+  }
   if(push)pages.profile.append(push);
   pages.profile.append(makeReleasePanel());
   const logout=el("accountLogout");if(logout)pages.profile.append(logout);
@@ -1909,7 +1987,14 @@ el("app").onclick = async (e) => {
   const modeButton=e.target.closest("button[data-help-mode]");if(modeButton){setOrderHelpMode(modeButton.dataset.helpMode);if(directoryTarget)paintDirectoryTarget();else{repeatTarget=null;el("repeatOrder").hidden=true;}return;}
   const viewButton=e.target.closest("button[data-catalogue-view]");if(viewButton){catalogueView=viewButton.dataset.catalogueView;try{localStorage.setItem("apukaveri-catalogue-view",catalogueView);}catch{}drawCatalogue();return;}
   const categoryButton=e.target.closest("button[data-catalogue-category]");if(categoryButton&&!categoryButton.disabled){const id=Number(categoryButton.dataset.catalogueCategory);setOrderHelpMode(orderHelpMode,{category:id});if(directoryTarget)paintDirectoryTarget();else{repeatTarget=null;el("repeatOrder").hidden=true;}el("catalogueChoices").querySelector('[data-catalogue-category="'+id+'"]')?.focus({preventScroll:true});return;}
-  const step=e.target.closest("button[data-helper-step]");if(step){selectHelperStep(step.dataset.helperStep,{scroll:true});return;}
+  const calendarBack=e.target.closest("#calendarBack");
+  const step=e.target.closest("button[data-helper-step]");
+  if(calendarBack||step){
+   const id=step?.dataset.helperStep||selectedHelperStep;
+   if(activeScreen==="calendar"){navigateScreen("profile");selectHelperStep(id);el("helperSettings")?.querySelector("h2")?.scrollIntoView({block:"start"});}
+   else selectHelperStep(id,{scroll:true});
+   return;
+  }
   if(e.target.closest("button[data-volunteer-go]")){if(me.pilot_role==="helper"){navigateScreen("profile");selectHelperStep("serviceFieldset");el("helperSettings")?.querySelector("h2")?.scrollIntoView({block:"start"});const v=el("serviceChoices")?.querySelector('input[value="13"]');if(v&&!v.disabled){v.checked=true;v.dispatchEvent(new Event("change"));}}else{navigateScreen("create");setOrderHelpMode("free",{category:13});el("orderCatalogue").scrollIntoView({block:"start"});}return;}
   const orderTab=e.target.closest("button[data-order-tab]");if(orderTab){selectOrderTab(orderTab.dataset.orderTab);return;}
   const navButton=e.target.closest("button[data-nav],button[data-screen-link]");
@@ -2366,7 +2451,7 @@ function requestLiveSync(){
     syncRunning=true;
     try{
       const edit=document.querySelector(".order-time-editor:not([hidden])");
-      await Promise.allSettled([refreshSiteFeedback(),chatUI.refresh(),edit?Promise.allSettled([refreshWallet(),refreshUnread()]):orders(true)]);
+      await Promise.allSettled([refreshBusinessAccess(),refreshSiteFeedback(),chatUI.refresh(),edit?Promise.allSettled([refreshWallet(),refreshUnread()]):orders(true)]);
     }finally{
       syncRunning=false;
       if(syncAgain){syncAgain=false;requestLiveSync();}
@@ -2381,7 +2466,7 @@ async function restoreConnection(){
       const current=await api("me");
       if(offlineMode)return;
       if(offlineBoot||current.id!==me.id||current.pilot_role!==me.pilot_role){clearToasts();orderSnapshot="";await refresh();return;}
-      me=current;showCurrentRole();ensureLiveConnection();requestLiveSync();checkRelease();
+      applyBusinessAccess(current);me=current;showCurrentRole();ensureLiveConnection();requestLiveSync();checkRelease();
     }catch(error){
       if(error.status===401){clearOfflineSnapshot();setOffline(false);me=null;stopLiveConnection();render();noticeToast(offlineWords().expired,{error:true});}
       // A network failure never means that the user has signed out.
