@@ -566,10 +566,43 @@ const teamNode=(tag,txt)=>{const e=document.createElement(tag);if(txt!=null)e.te
 const teamInput=(type="text")=>{const e=teamNode(type==="textarea"?"textarea":"input");if(type!=="textarea")e.type=type;return e;};
 function teamLabel(text,input){const e=teamNode("label",text);e.append(input);return e;}
 function teamButton(text,fn,status){const b=teamNode("button",text);b.type="button";b.onclick=async()=>{b.disabled=true;try{await fn();}catch{status.textContent=teamWords[lang].error;}finally{if(b.isConnected)b.disabled=false;}};return b;}
+const testRoleWords={
+ ru:{title:"Быстрый вход для тестирования",customer:"Открыть как заказчик",helper:"Открыть как исполнитель",hint:"У вас свои два учебных профиля. Открывается новая вкладка без ввода пароля. Админка остаётся открытой. На одном браузерном профиле одновременно активна только одна пользовательская роль.",first:"При первом входе создаются два учебных профиля и начисляется 200 условных евро заказчику.",setup:"Сначала настройте персональный административный вход.",blocked:"Разрешите открытие новой вкладки в браузере.",terms:"Принимаю условия использования учебных профилей",privacy:"Ознакомился с информацией о конфиденциальности",ready:"Согласие необходимо только при первом создании профилей.",failed:"Не удалось открыть учебный профиль. Проверьте сессию и попробуйте ещё раз."},
+ fi:{title:"Nopea testikirjautuminen",customer:"Avaa tilaajana",helper:"Avaa auttajana",hint:"Sinulla on kaksi omaa testiprofiilia. Uusi välilehti avautuu ilman salasanaa. Ylläpito pysyy auki. Yhdessä selainprofiilissa voi olla vain yksi käyttäjärooli aktiivisena kerrallaan.",first:"Ensimmäisellä kerralla luodaan kaksi testiprofiilia ja tilaaja saa 200 kuvitteellista euroa.",setup:"Määritä ensin henkilökohtainen ylläpitotunnus.",blocked:"Salli uuden välilehden avaaminen selaimessa.",terms:"Hyväksyn testiprofiilien käyttöehdot",privacy:"Olen tutustunut tietosuojatietoihin",ready:"Hyväksyntä tarvitaan vain profiileja luotaessa.",failed:"Testiprofiilia ei voitu avata. Tarkista istunto ja yritä uudelleen."},
+ en:{title:"Quick test access",customer:"Open as customer",helper:"Open as helper",hint:"You have two personal test profiles. A new tab opens without entering a password. Administration stays open. Only one user role can be active per browser profile at a time.",first:"On first use, two test profiles are created and the customer receives 200 simulated euros.",setup:"Set up your personal administration login first.",blocked:"Allow a new tab in your browser.",terms:"I accept the test-profile terms",privacy:"I acknowledge the privacy notice",ready:"Consent is only needed when the profiles are first created.",failed:"Could not open the test profile. Check your session and try again."}
+};
+function testRolePanel(data,status){
+ const w=testRoleWords[lang],root=teamNode("section"),terms=teamInput("checkbox"),privacy=teamInput("checkbox"),actions=teamNode("div");
+ root.id="adminTestRoles";root.append(teamNode("h2",w.title),teamNode("p",w.hint));
+ if(!adminAccess.team&&!data.named_owner){root.append(teamNode("p",w.setup));return root;}
+ if(!data.test_pair){
+  const copy=data.test_terms.registrationCopy[lang],doc=teamNode("details");doc.append(teamNode("summary",copy.termsTitle),...copy.terms.map(t=>teamNode("p",t)),teamNode("h3",copy.privacyTitle),teamNode("p",copy.privacy));
+  root.append(teamNode("p",w.first),doc,teamLabel(copy.accept,terms),teamLabel(copy.acknowledge,privacy),teamNode("p",w.ready));
+ }
+ let busy=false;
+ for(const role of ["customer","helper"]){
+  const b=teamNode("button",w[role]);b.type="button";b.dataset.testRole=role;
+  b.onclick=async()=>{
+   if(busy)return;if(!data.test_pair&&(!terms.checked||!privacy.checked)){status.textContent=w.ready;return;}
+   // Open synchronously during the click to avoid popup blockers; no URL carries credentials.
+   const tab=window.open("about:blank","_blank");if(!tab){status.textContent=w.blocked;return;}
+   try{tab.opener=null;}catch{}
+   busy=true;for(const x of actions.querySelectorAll("button"))x.disabled=true;
+   try{
+    await api("admin/team/test-role",{role,language:lang,acceptTerms:terms.checked,ackPrivacy:privacy.checked,termsVersion:data.test_terms.termsVersion,privacyVersion:data.test_terms.privacyVersion});
+    tab.location.replace(location.origin+"/");status.textContent="";data.test_pair=(await api("admin/team/list")).test_pair;
+    terms.disabled=privacy.disabled=true;
+   }catch{try{tab.close();}catch{}status.textContent=w.failed;}
+   finally{busy=false;for(const x of actions.querySelectorAll("button"))x.disabled=false;}
+  };actions.append(b);
+ }
+ root.append(actions);return root;
+}
 function teamPanel(){
  const w=teamWords[lang],root=teamNode("section"),status=teamNode("p"),content=teamNode("div");root.id="adminTeamPanel";root.className="team-workspace";status.setAttribute("role","status");root.append(status,content);
  async function load(){
   const data=await api("admin/team/list");content.replaceChildren();
+  content.append(testRolePanel(data,status));
   for(const m of data.members){const card=teamNode("section"),role=w[m.role];card.append(teamNode("strong",m.display_name+" · "+role+(m.id===data.self?" · "+w.self:"")),teamNode("p",(m.login||"—")+" · "+(m.enabled?w.active:w.disabled)));if(isOwner()&&m.role==="admin"&&m.enabled)card.append(teamButton(w.revoke,async()=>{if(confirm(w.revoke+" "+m.display_name+"?")){await api("admin/team/revoke",{login:m.login});await load();}},status));content.append(card);}
   if(!isOwner())return;
   if(!data.named_owner){
