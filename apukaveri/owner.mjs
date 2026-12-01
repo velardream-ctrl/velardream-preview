@@ -600,12 +600,27 @@ function testRolePanel(data,status){
 }
 const recoveryWords={ru:{title:"Резервный код владельца",hint:"Сохраните этот код отдельно от пароля, лучше в менеджере паролей. Для восстановления понадобятся прежний общий пароль и этот код. Не передавайте код администратору.",saved:"Я сохранил резервный код",change:"Создать новый резервный код",current:"Действующий личный пароль",ready:"Резервный код настроен"},fi:{title:"Omistajan palautuskoodi",hint:"Tallenna koodi erillään salasanasta. Palautukseen tarvitaan vanha yhteinen salasana ja tämä koodi. Älä jaa koodia ylläpitäjälle.",saved:"Olen tallentanut palautuskoodin",change:"Luo uusi palautuskoodi",current:"Nykyinen henkilökohtainen salasana",ready:"Palautuskoodi on määritetty"},en:{title:"Owner recovery code",hint:"Store this code separately from your password. Recovery requires the old shared password and this code. Never share the code with an administrator.",saved:"I have saved the recovery code",change:"Create new recovery code",current:"Current personal password",ready:"Recovery code configured"}};
 function recoveryControls(){const w=recoveryWords[lang],code=teamInput(),saved=teamInput("checkbox"),box=teamNode("section");code.readOnly=true;code.value=Array.from(crypto.getRandomValues(new Uint8Array(32)),v=>v.toString(16).padStart(2,"0")).join("");box.append(teamNode("h3",w.title),teamNode("p",w.hint),code,teamLabel(w.saved,saved));return {box,code,saved};}
+const incidentWords={
+ ru:{reset:"Восстановить вход администратора",explain:"Старый пароль и все сессии будут отключены. Передайте новую одноразовую ссылку лично после проверки личности. Она действует 1 час.",password:"Ваш личный пароль владельца",confirm:"Отключить старый доступ и создать ссылку",copy:"Копировать ссылку восстановления",cancel:"Отозвать ссылку и оставить доступ заблокированным"},
+ fi:{reset:"Palauta ylläpitäjän käyttöoikeus",explain:"Vanha salasana ja istunnot poistetaan käytöstä. Anna kertakäyttöinen linkki henkilöllisyyden varmistamisen jälkeen. Linkki on voimassa tunnin.",password:"Omistajan henkilökohtainen salasana",confirm:"Sulje vanha käyttöoikeus ja luo linkki",copy:"Kopioi palautuslinkki",cancel:"Peru linkki ja pidä käyttöoikeus suljettuna"},
+ en:{reset:"Recover administrator access",explain:"The old password and all sessions will be disabled. Share the one-time link privately after verifying identity. It expires in one hour.",password:"Your personal owner password",confirm:"Disable old access and create link",copy:"Copy recovery link",cancel:"Revoke link and keep access disabled"}
+};
+function incidentControls(m,status,refresh){
+ const w=incidentWords[lang],details=teamNode("details"),pass=teamInput("password"),link=teamInput(),check=teamInput("checkbox");
+ pass.autocomplete="current-password";link.readOnly=true;link.hidden=true;
+ const copy=teamButton(w.copy,()=>navigator.clipboard.writeText(link.value),status);copy.hidden=true;
+ details.append(teamNode("summary",w.reset),teamNode("p",w.explain),teamLabel(w.password,pass),teamLabel(w.confirm,check),teamButton(w.confirm,async()=>{
+  if(!check.checked||pass.value.length<16)throw Error("confirmation");
+  const r=await api("admin/team/reset",{login:m.login,password:pass.value,confirm:true});pass.value="";check.checked=false;
+  link.value=location.origin+"/admin#team-invite="+r.token;link.hidden=copy.hidden=false;status.textContent=w.explain;
+ },status),link,copy,teamButton(w.cancel,async()=>{if(confirm(w.cancel+"?")){await api("admin/team/revoke",{login:m.login});link.value="";await refresh();}},status));return details;
+}
 function teamPanel(){
  const w=teamWords[lang],root=teamNode("section"),status=teamNode("p"),content=teamNode("div");root.id="adminTeamPanel";root.className="team-workspace";status.setAttribute("role","status");root.append(status,content);
  async function load(){
   const data=await api("admin/team/list");content.replaceChildren();
   content.append(testRolePanel(data,status));
-  for(const m of data.members){const card=teamNode("section"),role=w[m.role];card.append(teamNode("strong",m.display_name+" · "+role+(m.id===data.self?" · "+w.self:"")),teamNode("p",(m.login||"—")+" · "+(m.enabled?w.active:w.disabled)));if(isOwner()&&m.role==="admin"&&m.enabled)card.append(teamButton(w.revoke,async()=>{if(confirm(w.revoke+" "+m.display_name+"?")){await api("admin/team/revoke",{login:m.login});await load();}},status));content.append(card);}
+  for(const m of data.members){const card=teamNode("section"),role=w[m.role];card.append(teamNode("strong",m.display_name+" · "+role+(m.id===data.self?" · "+w.self:"")),teamNode("p",(m.login||"—")+" · "+(m.enabled?w.active:w.disabled)));if(isOwner()&&m.role==="admin"&&m.enabled)card.append(teamButton(w.revoke,async()=>{if(confirm(w.revoke+" "+m.display_name+"?")){await api("admin/team/revoke",{login:m.login});await load();}},status));if(isOwner()&&m.role==="admin"&&m.login)card.append(incidentControls(m,status,load));content.append(card);}
   if(!isOwner())return;
   if(!data.named_owner){
    const form=teamNode("section"),login=teamInput(),name=teamInput(),pass=teamInput("password"),repeat=teamInput("password"),check=teamInput("checkbox");
