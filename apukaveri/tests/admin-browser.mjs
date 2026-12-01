@@ -213,7 +213,9 @@ try{
  const named=await context.request.post(base+"/api/admin/team/owner",{headers:{Origin:base},data:{login:"owner",display_name:"Browser owner",password:"qa-named-owner-password-1234",confirm:true,recovery_code:"a".repeat(64),recovery_saved:true}});assert.equal(named.status(),200,await named.text());
  await context.addCookies([{name:"ak_admin_session",value:named.headers()["set-cookie"].match(/ak_admin_session=([^;]+)/)[1],url:base,httpOnly:true,sameSite:"Strict"}]);
  await page.goto(base+"/admin#team");const shortcuts=page.locator("#adminTestRoles");await shortcuts.waitFor();
- await shortcuts.locator('input[type="checkbox"]').nth(0).check();await shortcuts.locator('input[type="checkbox"]').nth(1).check();
+ assert.equal(await shortcuts.locator('[data-test-role="customer"]').isDisabled(),true);
+ await shortcuts.locator('input[type="checkbox"]').nth(0).check();assert.equal(await shortcuts.locator('[data-test-role="customer"]').isDisabled(),true);
+ await shortcuts.locator('input[type="checkbox"]').nth(1).check();assert.equal(await shortcuts.locator('[data-test-role="customer"]').isEnabled(),true);
  const popupPromise=context.waitForEvent("page");await shortcuts.locator('[data-test-role="customer"]').click();const popup=await popupPromise;
  await popup.waitForURL(base+"/");assert.equal(new URL(page.url()).pathname,"/admin");
  const customer=await (await context.request.get(base+"/api/me")).json();assert.equal(customer.pilot_role,"customer");
@@ -221,6 +223,14 @@ try{
  await popup.close();await page.reload();await shortcuts.waitFor();
  const helperPromise=context.waitForEvent("page");await shortcuts.locator('[data-test-role="helper"]').click();const helperTab=await helperPromise;await helperTab.waitForURL(base+"/");
  const helper=await (await context.request.get(base+"/api/me")).json();assert.equal(helper.pilot_role,"helper");assert.notEqual(helper.id,customer.id);await helperTab.close();
+ assert.equal((await context.request.get(base+"/api/admin/access")).status(),200);
+ // Popup-blocked browsers get actionable feedback and an explicit same-tab alternative.
+ await page.evaluate(()=>{window.open=()=>null;});
+ await shortcuts.locator('[data-test-role="customer"]').click();
+ assert.match(await shortcuts.locator("#adminTestRoleStatus").innerText(),/вкладк|välileh|tab/i);
+ await shortcuts.locator("#adminTestSameTab").check();
+ await shortcuts.locator('[data-test-role="customer"]').click();await page.waitForURL(base+"/");
+ const sameTabCustomer=await (await context.request.get(base+"/api/me")).json();assert.equal(sameTabCustomer.id,customer.id);
  assert.equal((await context.request.get(base+"/api/admin/access")).status(),200);
  assert.deepEqual(errors,[]);
  console.log("PASS browser: mobile and desktop widths, owner role appointment, block, filters, theme, language and admin icons");

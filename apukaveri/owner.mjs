@@ -587,6 +587,8 @@ const testRoleWords={
 };
 function testRolePanel(data,status){
  const w=testRoleWords[lang],root=teamNode("section"),terms=teamInput("checkbox"),privacy=teamInput("checkbox"),actions=teamNode("div");
+ const extra={ru:{check:"Отметьте оба согласия, чтобы открыть личный тестовый кабинет.",same:"Открыть в этой вкладке",loading:"Подключаем личный тестовый кабинет…",success:"Кабинет открыт. Вернуться в админку можно по прежней ссылке.",blocked:"Браузер заблокировал новую вкладку. Выберите вход в этой вкладке.",expired:"Сессия истекла. Войдите в админку заново.",denied:"Нет доступа к личному тестовому кабинету. Проверьте персональный вход и статус обоих профилей.",conflict:"Сервер не смог подготовить тестовый кабинет. Обновите раздел «Команда» и повторите.",network:"Не удалось связаться с сервером. Проверьте сеть и повторите.",setup:"Войдите под персональным административным логином."},fi:{check:"Hyväksy molemmat ehdot ennen testiprofiilin avaamista.",same:"Avaa tässä välilehdessä",loading:"Avataan oma testiprofiili…",success:"Profiili avattu. Palaa ylläpitoon entisellä osoitteella.",blocked:"Selain esti uuden välilehden. Valitse avaaminen tässä välilehdessä.",expired:"Istunto vanheni. Kirjaudu uudelleen ylläpitoon.",denied:"Ei käyttöoikeutta. Tarkista henkilökohtainen kirjautuminen ja profiilien tila.",conflict:"Testiprofiilia ei voitu valmistella. Päivitä tiiminäkymä ja yritä uudelleen.",network:"Yhteys epäonnistui. Tarkista verkko ja yritä uudelleen.",setup:"Kirjaudu henkilökohtaisella ylläpitotunnuksella."},en:{check:"Accept both acknowledgements before opening your personal test profile.",same:"Open in this tab",loading:"Opening your personal test profile…",success:"Profile opened. Return to administration using the usual link.",blocked:"The browser blocked a new tab. Choose to open in this tab.",expired:"Session expired. Sign in to administration again.",denied:"Access denied. Check personal sign-in and both profile states.",conflict:"Could not prepare the test profile. Refresh Team and retry.",network:"Could not reach the server. Check your connection and retry.",setup:"Sign in with your personal administration credentials."}}[lang];
+ const local=teamNode("p");local.id="adminTestRoleStatus";local.setAttribute("role","status");local.setAttribute("aria-live","polite");local.style.cssText="overflow-wrap:anywhere;min-height:1.5em;margin:.5rem 0";
  root.id="adminTestRoles";root.append(teamNode("h2",w.title),teamNode("p",w.hint));
  if(!adminAccess.team&&!data.named_owner){root.append(teamNode("p",w.setup));return root;}
  if(!data.test_pair){
@@ -594,23 +596,31 @@ function testRolePanel(data,status){
   root.append(teamNode("p",w.first),doc,teamLabel(copy.accept,terms),teamLabel(copy.acknowledge,privacy),teamNode("p",w.ready));
  }
  let busy=false;
+ const same=teamInput("checkbox");same.id="adminTestSameTab";root.append(teamLabel(extra.same,same));
+ function report(message){local.textContent=message;}
+ function update(){const ready=!!data.test_pair||terms.checked&&privacy.checked;for(const x of actions.querySelectorAll("button"))x.disabled=busy||!ready;if(!busy&&!ready)report(extra.check);else if(local.textContent===extra.check)report("");}
+ terms.addEventListener("change",update);privacy.addEventListener("change",update);
  for(const role of ["customer","helper"]){
   const b=teamNode("button",w[role]);b.type="button";b.dataset.testRole=role;
   b.onclick=async()=>{
-   if(busy)return;if(!data.test_pair&&(!terms.checked||!privacy.checked)){status.textContent=w.ready;return;}
-   // Open synchronously during the click to avoid popup blockers; no URL carries credentials.
-   const tab=window.open("about:blank","_blank");if(!tab){status.textContent=w.blocked;return;}
-   try{tab.opener=null;}catch{}
-   busy=true;for(const x of actions.querySelectorAll("button"))x.disabled=true;
+   if(busy)return;if(!data.test_pair&&(!terms.checked||!privacy.checked)){report(extra.check);return;}
+   const current=same.checked;
+   let tab=null;
+   if(!current){try{tab=window.open("about:blank","_blank");}catch{}if(!tab){report(extra.blocked);return;}try{tab.opener=null;}catch{}}
+   busy=true;update();report(extra.loading);
    try{
-    await api("admin/team/test-role",{role,language:lang,acceptTerms:terms.checked,ackPrivacy:privacy.checked,termsVersion:data.test_terms.termsVersion,privacyVersion:data.test_terms.privacyVersion});
-    tab.location.replace(location.origin+"/");status.textContent="";data.test_pair=(await api("admin/team/list")).test_pair;
-    terms.disabled=privacy.disabled=true;
-   }catch{try{tab.close();}catch{}status.textContent=w.failed;}
-   finally{busy=false;for(const x of actions.querySelectorAll("button"))x.disabled=false;}
+    const result=await api("admin/team/test-role",{role,language:lang,acceptTerms:terms.checked,ackPrivacy:privacy.checked,termsVersion:data.test_terms.termsVersion,privacyVersion:data.test_terms.privacyVersion});
+    if(!result.ok||result.role!==role)throw Error("unexpected");
+    // Login is complete. Refreshing the team list must never close a valid user tab.
+    data.test_pair=data.test_pair||{};terms.disabled=privacy.disabled=true;
+    if(current){location.assign(location.origin+"/");return;}
+    if(tab.closed){report(extra.blocked);return;}
+    tab.location.replace(location.origin+"/");report(extra.success);
+   }catch(err){try{tab?.close();}catch{}report(err.message==="401"?extra.expired:err.message==="403"?extra.denied:err.message==="409"?extra.conflict:extra.network);}
+   finally{busy=false;update();}
   };actions.append(b);
  }
- root.append(actions);return root;
+ root.append(actions,local);update();return root;
 }
 const recoveryWords={ru:{title:"Резервный код владельца",hint:"Сохраните этот код отдельно от пароля, лучше в менеджере паролей. Для восстановления понадобятся прежний общий пароль и этот код. Не передавайте код администратору.",saved:"Я сохранил резервный код",change:"Создать новый резервный код",current:"Действующий личный пароль",ready:"Резервный код настроен"},fi:{title:"Omistajan palautuskoodi",hint:"Tallenna koodi erillään salasanasta. Palautukseen tarvitaan vanha yhteinen salasana ja tämä koodi. Älä jaa koodia ylläpitäjälle.",saved:"Olen tallentanut palautuskoodin",change:"Luo uusi palautuskoodi",current:"Nykyinen henkilökohtainen salasana",ready:"Palautuskoodi on määritetty"},en:{title:"Owner recovery code",hint:"Store this code separately from your password. Recovery requires the old shared password and this code. Never share the code with an administrator.",saved:"I have saved the recovery code",change:"Create new recovery code",current:"Current personal password",ready:"Recovery code configured"}};
 function recoveryControls(){const w=recoveryWords[lang],code=teamInput(),saved=teamInput("checkbox"),box=teamNode("section");code.readOnly=true;code.value=Array.from(crypto.getRandomValues(new Uint8Array(32)),v=>v.toString(16).padStart(2,"0")).join("");box.append(teamNode("h3",w.title),teamNode("p",w.hint),code,teamLabel(w.saved,saved));return {box,code,saved};}
