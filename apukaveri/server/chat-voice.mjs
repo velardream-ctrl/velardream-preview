@@ -6,19 +6,19 @@ const tokenOf=body=>body.slice(prefix.length,-2);
 // Application-layer encryption: the DB contains ciphertext, never the original audio.
 const bytes64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 function to64(bytes){let s="";for(let i=0;i<bytes.length;i+=8192)s+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(s);}
-async function voiceKey(secret){
+export async function voiceKey(secret){
  if(typeof secret!=="string"||! /^[A-Za-z0-9+/]{43}=$/.test(secret))return null;
  const raw=bytes64(secret);if(raw.length!==32)return null;
  return crypto.subtle.importKey("raw",raw,{name:"AES-GCM"},false,["encrypt","decrypt"]);
 }
 const aad=(token,id,sender,mime,duration)=>new TextEncoder().encode(JSON.stringify(["apukaveri-voice-v1",token,id,sender,mime,duration]));
-async function seal(key,base64,context){
+export async function seal(key,base64,context){
  const iv=crypto.getRandomValues(new Uint8Array(12));
  const encrypted=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv,additionalData:context,tagLength:128},key,bytes64(base64)));
  const packed=new Uint8Array(iv.length+encrypted.length);packed.set(iv);packed.set(encrypted,iv.length);
  return "v1."+to64(packed);
 }
-async function unseal(key,value,context){
+export async function unseal(key,value,context){
  if(!value.startsWith("v1."))throw Error("Unsupported encryption version");
  const packed=bytes64(value.slice(3));if(packed.length<29)throw Error("Invalid encrypted audio");
  const clear=await crypto.subtle.decrypt({name:"AES-GCM",iv:packed.subarray(0,12),additionalData:context,tagLength:128},key,packed.subarray(12));
