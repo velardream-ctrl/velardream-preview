@@ -109,7 +109,7 @@ if (import.meta.main) {
         let body = "";
         for await (const chunk of input) {
           body += chunk;
-          if (body.length > 16384) {
+          if (body.length > (["/api/avatar","/api/chat/dispute/evidence"].includes(path)?290000:["/api/chat/send","/api/chat/pre/send"].includes(path)?250000:16384)) {
             output.writeHead(413).end();
             return;
           }

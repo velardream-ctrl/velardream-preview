@@ -1,7 +1,7 @@
 import {reviewReasonText} from "./business-review-reasons.mjs";
 import {mountCalendar,calendarTitle} from "./availability-calendar.mjs";
 import {specialtyAxes,validSpecialty,specialtyLabel,volunteerIcon} from "./service-categories.mjs";
-import { createOrderChat, disputeStage, paidDisputeDetails, messengerBubble, messengerSend, translationText, translationPreference, configureTranslation, setTextPolicy, textLimit, characterCounter } from "./order-chat-ui.mjs";
+import { createOrderChat, disputeStage, disputeAmountLines, paidDisputeDetails, messengerBubble, messengerSend, translationText, translationPreference, configureTranslation, setTextPolicy, textLimit, characterCounter } from "./order-chat-ui.mjs";
 import { initTheme } from "./theme.mjs";
 import { termsVersion, privacyVersion, registrationCopy } from "./registration-terms.mjs";
 import { showLanguageChoices, readLanguageChoices } from "./profile-languages.mjs";
@@ -1616,7 +1616,7 @@ async function orders(onlyIfChanged=false) {
     if(openOffer&&!expired)state.classList.add("new-state");
     head.append(title,state); li.append(head);
     const task=document.createElement("div");task.className="task-description-card";const taskTitle=document.createElement("strong"),taskText=document.createElement("p");taskTitle.textContent=taskCopy[locale].label;if(row.task_description)translationText(taskText,row.task_description,locale,"order");else taskText.textContent=taskCopy[locale].legacy;task.append(taskTitle,taskText);li.append(task);
-    if(disputed){const banner=document.createElement("div");banner.className="dispute-banner";const h=document.createElement("strong");h.textContent="⚖ "+words.dispute+(row.dispute_round?" · "+words.round+" "+row.dispute_round+"/3":"");const p=document.createElement("p");p.textContent=status;banner.append(h,p);if(row.dispute_offer_cents!=null){const sum=document.createElement("strong");sum.textContent=words.refund+": "+new Intl.NumberFormat(locale,{style:"currency",currency:"EUR"}).format(row.dispute_offer_cents/100);banner.append(sum);}const lock=document.createElement("p");lock.textContent=stage.hint;banner.append(lock);li.append(banner);}
+    if(disputed){const banner=document.createElement("div");banner.className="dispute-banner";const h=document.createElement("strong");h.textContent="⚖ "+words.dispute+(row.dispute_round?" · "+words.round+" "+row.dispute_round+"/3":"");const p=document.createElement("p");p.textContent=status;banner.append(h,p);for(const line of disputeAmountLines(locale,row.dispute_original_refund,row.dispute_round?row.dispute_offer_cents:row.dispute_original_refund,row.paid_amount??row.dispute_refund)){const sum=document.createElement("p");sum.textContent=line;banner.append(sum);}const lock=document.createElement("p");lock.textContent=stage.hint;banner.append(lock);li.append(banner);}
     if(row.specialty){const p=document.createElement("p");p.className="order-hint";p.textContent=specialtyLabel(row.specialty,locale);li.append(p);}
     const meta=document.createElement("div"); meta.className="order-meta";
     const date=new Intl.DateTimeFormat(locale,{timeZone:"Europe/Helsinki",dateStyle:"long"});

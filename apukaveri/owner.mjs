@@ -1,7 +1,7 @@
 import {FIELD_CAPS,DEFAULT_POLICY,validPolicy} from "./translation-policy.mjs";
 import {reviewReasons,reviewReason,reviewReasonText} from "./business-review-reasons.mjs";
 import {initTheme} from "./theme.mjs";
-import {messengerBubble,messengerSend,translationPreference,setTextPolicy,characterCounter} from "./order-chat-ui.mjs";
+import {disputeAmountLines,disputeEvidencePanel,messengerBubble,messengerSend,translationPreference,setTextPolicy,characterCounter} from "./order-chat-ui.mjs";
 const words = [
   ["Omistajan näkymä", "Панель владельца", "Owner dashboard"],
   ["Rekisteröityneet", "Зарегистрированы", "Registered"],
@@ -279,11 +279,12 @@ function disputeControls(item){
  const p=(text)=>{const n=document.createElement("p");n.textContent=text;root.append(n);return n;};
  p(item.paid_amount!=null?(item.paid_kind==="reject"?pr.denied:item.paid_debt>0?pr.pending:pr.done):item.dispute_status==="resolved"?review.resolved:review.open);p(w.reason+": "+w[item.dispute_reason]);p(item.dispute_description);p(w.request+": "+w[item.dispute_requested==="payment"?"paid":item.dispute_requested]);
  const money=c=>new Intl.NumberFormat(lang,{style:"currency",currency:"EUR"}).format(c/100);
- if(item.requested_refund_cents!=null)p(w.requestedAmount+": "+money(item.requested_refund_cents));
+ for(const line of disputeAmountLines(lang,item.requested_refund_cents,item.negotiation_round?item.last_offer_cents:item.requested_refund_cents,item.paid_amount??item.settlement_refund))p(line);
  if(item.negotiation_round)p(w.rounds+": "+item.negotiation_round+"/3");
  if(item.last_offer_cents!=null)p(w.lastAmount+": "+money(item.last_offer_cents));
  if(item.original_payment_total!=null)p(review.payment+": "+money(item.original_payment_total));
  if(item.order_fee!=null)p(w.fee+": "+money(item.order_fee));
+ root.append(disputeEvidencePanel({api,locale:lang,id:item.id,customer:item.customer,provider:item.provider,admin:true}));
  p(review.history);
  let offers=[];try{offers=JSON.parse(item.negotiation_history||"[]");}catch{}
  if(!offers.length)p(review.legacy);
@@ -700,7 +701,16 @@ function businessReviewPanel(){
  const panel=n("section",null,"business-review-panel");panel.id="businessReviewPanel";panel.append(n("p",w.note),n("div",null,"business-review-counts"));
  const filters=n("div",null,"business-review-filters");for(const key of ["all","test_approved","none"]){const b=n("button",w[key]);b.type="button";b.dataset.businessExtraFilter=key;b.onclick=()=>{if(businessReviewDraft(panel))return supportNotice(w.draft);businessFilter=key;drawBusinessReviews(panel);};filters.append(b);}
  const search=n("input");search.type="search";search.value=businessSearch;search.placeholder=w.search;search.setAttribute("aria-label",w.search);search.oninput=()=>{if(businessReviewDraft(panel)){search.value=businessSearch;return supportNotice(w.draft);}businessSearch=search.value;drawBusinessReviews(panel);};
- const refresh=n("button",w.refresh);refresh.type="button";refresh.onclick=()=>refreshBusinessReviews(true);panel.append(filters,search,refresh,n("p",null,"business-review-error"),n("div",null,"business-review-list"));
+ const c=ytjCopy[lang],short={ru:{copy:"Копировать",check:"Копировать и открыть"},fi:{copy:"Kopioi",check:"Kopioi ja avaa"},en:{copy:"Copy",check:"Copy and open"}}[lang],manualTools=n("div",null,"business-ytj-actions"),manualStatus=n("p",null,"business-copy-status");
+ manualTools.dataset.manualYtj="1";manualStatus.setAttribute("role","status");
+ const manualCopy=n("button",short.copy);manualCopy.setAttribute("aria-label",c.copy);manualCopy.type="button";manualCopy.dataset.manualCopyYtj="1";
+ const manualLink=n("a",short.check);manualLink.href="https://www.ytj.fi/index.html";manualLink.target="_blank";manualLink.rel="noopener noreferrer";manualLink.dataset.manualOpenYtj="1";
+ const validNumber=()=>/^\d{7}-\d$/.test(search.value);
+ const syncManual=()=>{manualCopy.disabled=!validNumber();manualStatus.textContent="";manualLink.textContent=validNumber()?short.check:w.check;manualLink.setAttribute("aria-label",validNumber()?c.check:w.check);};
+ const copyManual=async()=>{if(!validNumber())return;const ok=await copyBusinessId(search);manualStatus.textContent=ok?c.copied:c.manual;if(!ok)search.select();};
+ manualCopy.onclick=()=>{void copyManual();};manualLink.addEventListener("click",()=>{void copyManual();});search.addEventListener("input",syncManual);syncManual();
+ manualTools.append(manualCopy,manualLink);
+ const refresh=n("button",w.refresh);refresh.type="button";refresh.onclick=()=>refreshBusinessReviews(true);panel.append(filters,search,manualTools,manualStatus,refresh,n("p",null,"business-review-error"),n("div",null,"business-review-list"));
  drawBusinessReviews(panel);queueMicrotask(()=>refreshBusinessReviews(true));return panel;
 }
 const invitationCopy={
