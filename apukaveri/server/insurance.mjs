@@ -29,11 +29,27 @@ export function canStartInsuredWork({required,mode,policy} = {}) {
   return {allowed:required === false,insured:false,test_only:false};
 }
 const read = async sql => sql("SELECT * FROM insurance_draft WHERE id=1").first();
+// The real adapter must be implemented and verified before readiness can be true.
+// Neither selecting a provider nor sending a client-side flag proves coverage.
+function state(draft) {
+  const integration_ready = false;
+  return {draft,enabled:Boolean(draft.enabled)&&integration_ready,integration_ready,
+    coverage_confirmed:false,status:"not_connected",charges_enabled:false};
+}
 export async function insuranceApi(path,post,b,user,sql,json,env) {
-  if (path !== "/api/admin/insurance" && path !== "/api/admin/insurance/estimate") return;
+  if (!["/api/admin/insurance","/api/admin/insurance/estimate","/api/admin/insurance/enabled"].includes(path)) return;
   if (!env.invitationPilot || !user?.owner) return json({},403);
   const draft = await read(sql);
   if (!draft) return json({error:"insurance_migration_required"},503);
+  if (path.endsWith("/enabled")) {
+    if (!post) return json({},405);
+    if (typeof b.enabled !== "boolean" || !integer(b.version,1,1000000000) ||
+        Object.keys(b).some(k=>!["enabled","version"].includes(k))) return json({error:"invalid_insurance_switch"},400);
+    if (b.enabled && !state(draft).integration_ready) return json({error:"insurance_not_ready"},409);
+    const result = await sql("UPDATE insurance_draft SET enabled=?,version=version+1,updated_at=unixepoch(),updated_by=? WHERE id=1 AND version=?",Number(b.enabled),user.id,b.version).run();
+    if (!result.meta.changes) return json({error:"insurance_draft_changed"},409);
+    return json(state(await read(sql)));
+  }
   if (path.endsWith("/estimate")) {
     if (!post) return json({},405);
     if (!integer(b.category,1,10000000) ||
@@ -43,11 +59,11 @@ export async function insuranceApi(path,post,b,user,sql,json,env) {
       return json(estimatePremium(b.labour,b.reimbursement,chosen,b.category));
     } catch { return json({error:"invalid_insurance_input"},400); }
   }
-  if (!post) return json({draft,coverage_confirmed:false,status:"not_connected",charges_enabled:false});
+  if (!post) return json(state(draft));
   if (!validDraft(b) || !integer(b.version,1,1000000000) ||
       Object.keys(b).some(k=>!["provider","mode","bps","fixed_cents","min_cents","version"].includes(k)))
     return json({error:"invalid_insurance_draft"},400);
   const result = await sql("UPDATE insurance_draft SET provider=?,mode=?,bps=?,fixed_cents=?,min_cents=?,version=version+1,updated_at=unixepoch(),updated_by=? WHERE id=1 AND version=?",b.provider,b.mode,b.bps,b.fixed_cents,b.min_cents,user.id,b.version).run();
   if (!result.meta.changes) return json({error:"insurance_draft_changed"},409);
-  return json({draft:await read(sql),coverage_confirmed:false,status:"not_connected",charges_enabled:false});
+  return json(state(await read(sql)));
 }
