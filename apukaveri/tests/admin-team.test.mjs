@@ -67,13 +67,29 @@ test("personal team accounts, isolated test-role shortcuts, legal drafts and mes
  assert.equal(one("SELECT COUNT(*) n FROM account_identity_links").n,2);
  assert.equal(one("SELECT SUM(cents) n FROM test_wallet_entries WHERE ref LIKE 'early-access-starter-%'").n,40000);
  assert.equal((await call("admin/team/test-role",{role:"customer",account:accounts[2]},owner)).status,400);
- assert.equal((await call("workspace/switch",{role:"helper"},buyer)).status,409);
+ // Personal test switching cannot extend the session or access another administrator's pair.
+ const binding=()=>one("SELECT t.expires,x.admin_session_hash,x.admin_id FROM tokens t JOIN admin_test_sessions x ON x.session_hash=t.hash WHERE t.user=? ORDER BY t.expires DESC LIMIT 1",accounts[0]);
+ const before=binding();
+ assert.equal((await call("workspace/switch",{role:"helper",account:accounts[3]},buyer)).status,400);
+ const switched=session(await ok(await call("workspace/switch",{role:"helper"},buyer)));
+ assert.equal((await (await ok(await call("me",undefined,switched))).json()).id,accounts[1]);
+ assert.equal((await call("me",undefined,buyer)).status,401);
+ assert.equal((await call("admin/access",undefined,switched)).status,401);
+ const returned=session(await ok(await call("workspace/switch",{role:"customer"},switched)));
+ assert.equal((await (await ok(await call("me",undefined,returned))).json()).id,accounts[0]);
+ assert.deepEqual(binding(),before);
+ assert.equal((await call("me",undefined,switched)).status,401);
+ const nailSwitched=session(await ok(await call("workspace/switch",{role:"helper"},nailBuyer)));
+ assert.equal((await (await ok(await call("me",undefined,nailSwitched))).json()).id,accounts[3]);
+ assert.equal((await (await ok(await call("admin/access",undefined,owner))).json()).id,ownerId);
  const again=session(await ok(await call("admin/team/test-role",{role:"customer"},owner)));assert.equal((await (await ok(await call("me",undefined,again))).json()).id,accounts[0]);
  assert.equal(one("SELECT COUNT(*) n FROM test_wallet_entries WHERE ref LIKE 'early-access-starter-%'").n,2);
  await ok(await call("admin/team/revoke",{login:"nail"},owner));
  assert.equal((await call("admin/access",undefined,admin)).status,401);
  assert.equal((await call("me",undefined,nailBuyer)).status,401);
  assert.equal((await call("me",undefined,nailHelper)).status,401);
+ assert.equal((await call("me",undefined,nailSwitched)).status,401);
+ assert.equal((await call("workspace/switch",{role:"customer"},nailSwitched)).status,401);
  const users=(await (await ok(await call("admin/users",undefined,owner))).json());assert.equal(users.find(x=>x.id===ownerId).staff_role,"owner");assert.equal(users.find(x=>x.id===a.id).staff_role,"admin");
  assert.equal((await call("admin/users/manage",{id:a.id,action:"admin",reason:"QA forbidden generic change"},owner)).status,403);
  const rec={login:"owner",bootstrap:secret,code:"a".repeat(64),new_code:"b".repeat(64),password:"qa-owner-recovered-password-123456"};
@@ -87,4 +103,5 @@ test("personal team accounts, isolated test-role shortcuts, legal drafts and mes
  await ok(await call("admin/logout",{},owner));
  assert.equal((await call("me",undefined,buyer)).status,401);
  assert.equal((await call("me",undefined,helper)).status,401);
+ assert.equal((await call("me",undefined,returned)).status,401);
 });

@@ -654,8 +654,24 @@ export default {
         return json({},201);
       }
       if(path==="/api/workspace/switch"&&post){
-        if(teamAvailable&&await sql("SELECT 1 FROM admin_test_pairs WHERE customer=? OR helper=?",user.id,user.id).first())return json({error:"use_admin_role_shortcut"},409);
         if(!env.invitationPilot||adminMode||!user.pilot_role||!["customer","helper"].includes(b.role))return json({},403);
+        if(teamAvailable&&await sql("SELECT 1 FROM admin_test_pairs WHERE customer=? OR helper=?",user.id,user.id).first()){
+          if(Object.keys(b).some(k=>!["role","enableRole"].includes(k)))return json({},400);
+          // Rotate only within the already authenticated administrator's immutable test pair.
+          // Preserve the original user-token expiry and the original admin-session binding.
+          const pair=await sql("SELECT p.customer,p.helper,x.admin_id,x.admin_session_hash,t.expires FROM admin_test_sessions x JOIN admin_test_pairs p ON p.admin_id=x.admin_id JOIN tokens t ON t.hash=x.session_hash WHERE x.session_hash=? AND t.user=? AND t.purpose='session' AND t.expires>? AND t.user IN(p.customer,p.helper)",session,user.id,now).first();
+          if(!pair)return json({},401);
+          const selected=pair[b.role];if(selected===user.id)return json({ok:true,role:b.role});
+          const token=crypto.randomUUID(),hash=await digest(token);
+          const result=await env.DB.batch([
+            sql("INSERT INTO tokens(hash,user,purpose,expires) SELECT ?,?,'session',t.expires FROM tokens t JOIN admin_test_sessions x ON x.session_hash=t.hash JOIN admin_test_pairs p ON p.admin_id=x.admin_id JOIN tokens at ON at.hash=x.admin_session_hash JOIN admin_team_credentials c ON c.account_id=p.admin_id JOIN accounts aa ON aa.id=p.admin_id JOIN accounts dest ON dest.id=? JOIN accounts src ON src.id=t.user WHERE t.hash=? AND t.user=? AND t.purpose='session' AND t.expires>? AND at.user=p.admin_id AND at.purpose='admin_session' AND at.expires>? AND at.expires>t.expires-1800000 AND c.enabled=1 AND aa.account_state='active' AND (aa.owner=1 OR aa.staff_role='admin') AND src.account_state='active' AND dest.account_state='active' AND src.owner=0 AND dest.owner=0 AND src.staff_role='none' AND dest.staff_role='none' AND src.verified=1 AND dest.verified=1 AND dest.pilot_role=? AND t.user IN(p.customer,p.helper) AND dest.id=CASE WHEN ?='customer' THEN p.customer ELSE p.helper END",hash,selected,selected,session,user.id,now,now,b.role,b.role),
+            sql("INSERT INTO admin_test_sessions(session_hash,admin_session_hash,admin_id) SELECT ?,admin_session_hash,admin_id FROM admin_test_sessions WHERE session_hash=? AND EXISTS(SELECT 1 FROM tokens WHERE hash=?)",hash,session,hash),
+            sql("UPDATE pilot_push_devices SET session=? WHERE session=? AND EXISTS(SELECT 1 FROM admin_test_sessions WHERE session_hash=?)",hash,session,hash),
+            sql("DELETE FROM tokens WHERE hash=? AND user=? AND EXISTS(SELECT 1 FROM admin_test_sessions WHERE session_hash=?)",session,user.id,hash)
+          ]);
+          if(!result[0].meta.changes||!result[1].meta.changes)return json({},409);
+          return json({ok:true,role:b.role},200,{"Set-Cookie":cookie+"="+token+"; HttpOnly; SameSite=Strict; Path=/"+(url.protocol==="https:"?"; Secure":"")+"; Max-Age="+Math.max(0,Math.floor((pair.expires-now)/1000))});
+        }
         const old=await sql("SELECT expires FROM tokens WHERE hash=? AND user=? AND purpose='session' AND expires>?",session,user.id,now).first();
         if(!old)return json({},401);
         const selected=await workspaceFor(user,b.role,b.enableRole===true);
