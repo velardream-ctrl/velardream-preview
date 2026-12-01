@@ -7,6 +7,8 @@ INSERT OR IGNORE INTO insurance_demo_settings(id) VALUES(1);
 CREATE TABLE IF NOT EXISTS insurance_demo_policies (
  contract_id INTEGER PRIMARY KEY REFERENCES order_contract_versions(id),
  terms_version TEXT NOT NULL,
+ document_hash TEXT NOT NULL CHECK(length(document_hash)=64),
+ snapshot TEXT NOT NULL CHECK(json_valid(snapshot)),
  premium_cents INTEGER NOT NULL CHECK(premium_cents>0),
  limit_cents INTEGER NOT NULL CHECK(limit_cents>0),
  deductible_cents INTEGER NOT NULL CHECK(deductible_cents>=0),
@@ -34,3 +36,6 @@ CREATE TRIGGER IF NOT EXISTS insurance_demo_payment_guard BEFORE INSERT ON insur
 CREATE TRIGGER IF NOT EXISTS insurance_demo_policy_immutable BEFORE UPDATE ON insurance_demo_policies BEGIN SELECT RAISE(ABORT,'immutable_demo_policy'); END;
 CREATE TRIGGER IF NOT EXISTS insurance_demo_consent_immutable BEFORE UPDATE ON insurance_demo_consents BEGIN SELECT RAISE(ABORT,'immutable_demo_consent'); END;
 CREATE TRIGGER IF NOT EXISTS insurance_demo_payment_immutable BEFORE UPDATE ON insurance_demo_payments BEGIN SELECT RAISE(ABORT,'immutable_demo_payment'); END;
+CREATE TRIGGER IF NOT EXISTS insurance_demo_policy_no_delete BEFORE DELETE ON insurance_demo_policies BEGIN SELECT RAISE(ABORT,'immutable_demo_policy'); END;
+CREATE TRIGGER IF NOT EXISTS insurance_demo_consent_no_delete BEFORE DELETE ON insurance_demo_consents BEGIN SELECT RAISE(ABORT,'immutable_demo_consent'); END;
+CREATE TRIGGER IF NOT EXISTS insurance_demo_payment_no_delete BEFORE DELETE ON insurance_demo_payments BEGIN SELECT RAISE(ABORT,'immutable_demo_payment'); END;
