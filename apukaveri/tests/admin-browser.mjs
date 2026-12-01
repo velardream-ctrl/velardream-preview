@@ -49,7 +49,7 @@ try{
   await page.evaluate(m=>document.documentElement.dataset.theme=m,mode);
   for(const width of [320,390,768,1440]){
    await page.setViewportSize({width,height:900});
-   for(const key of ["overview","users","orders","disputes","finance","services","business","analytics","logs","settings","insurance"]){
+   for(const key of ["overview","users","orders","disputes","finance","services","business","analytics","logs","settings","insurance","contracts"]){
     await page.evaluate(k=>{location.hash=k},key);
     const screen=page.locator('[data-admin-screen="'+key+'"]');await screen.waitFor({state:"visible"});
     const metrics=await screen.evaluate(e=>({viewport:innerWidth,scroll:document.documentElement.scrollWidth,width:e.getBoundingClientRect().width,buttons:[...e.querySelectorAll("button:not(.admin-kpi)")].filter(b=>b.getClientRects().length).map(b=>({height:b.getBoundingClientRect().height,width:b.getBoundingClientRect().width}))}));
