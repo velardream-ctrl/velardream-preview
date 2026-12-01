@@ -39,7 +39,7 @@ const server=createServer(async(req,res)=>{
 await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));base="http://127.0.0.1:"+server.address().port;
 try{
  for(const [engine,kind] of [[chromium,"Chromium"],[webkit,"WebKit"]]){
-  const browser=await engine.launch({headless:true});
+  const browser=await engine.launch({headless:true,...(kind==="Chromium"?{args:["--use-fake-device-for-media-stream","--use-fake-ui-for-media-stream"]}:{})});
   try{
    async function session(email){
     const c=await browser.newContext({...devices["iPhone 13"],viewport:{width:390,height:844},colorScheme:"dark",serviceWorkers:"block"});
@@ -232,6 +232,23 @@ try{
    await b.evaluate(()=>document.querySelector("#qaEvidence").remove());
    // Real two-party agreement through the authenticated user archive.
    const agreementId=run("INSERT INTO orders(customer,provider,category,city,start,end,kind,labour,fee,percent,model,task_description) VALUES(101,102,3,'Kitee',?,?,'planned',2500,375,15,'online','Synthetic agreement UI check')",start+14400000,start+18000000).meta.last_row_id;
+   if(kind==="Chromium"){
+    // Real WebRTC negotiation with fake camera/mic in two isolated browser contexts.
+    await buyer.grantPermissions(["camera","microphone"],{origin:base});await helper.grantPermissions(["camera","microphone"],{origin:base});
+    env.CALLS_PILOT_ENABLED="true";env.CALLS_SIGNAL_KEY=Buffer.alloc(32,23).toString("base64");
+    try{
+     for(const page of [a,b]){await page.goto(base+"/#chat");await page.locator('.chat-list-item[data-chat-order-id="'+agreementId+'"]').click();await page.locator(".ak-call-actions").waitFor();}
+     await a.locator(".ak-call-actions .ak-call-audio").click();
+     await b.locator(".ak-call-screen").waitFor();await b.locator('.ak-call-controls button[aria-label="Принять"]').click();
+     for(const page of [a,b]){await page.waitForFunction(()=>/^\d+:\d\d$/.test(document.querySelector(".ak-call-status")?.textContent||""),{},{timeout:30000});assert.equal(await page.locator(".ak-call-avatar canvas").count(),1);}
+     await a.locator('.ak-call-controls button[aria-label="Микрофон"]').click();assert.equal(await a.locator('.ak-call-controls button[aria-label="Микрофон"]').getAttribute("aria-pressed"),"true");
+     await a.locator(".ak-call-controls .ak-call-end").click();await b.locator(".ak-call-screen").waitFor({state:"detached"});
+     await a.locator(".ak-call-actions .ak-call-video").click();await b.locator('.ak-call-controls button[aria-label="Принять"]').click();
+     for(const page of [a,b]){await page.locator(".ak-call-video-active").waitFor({timeout:30000});await page.waitForFunction(()=>document.querySelector(".ak-call-remote")?.srcObject?.getVideoTracks().length>0);}
+     await a.locator('.ak-call-controls button[aria-label="Камера"]').click();await b.locator(".ak-call-avatar").waitFor();assert.equal(await b.locator(".ak-call-remote").isVisible(),false);
+     await b.locator(".ak-call-controls .ak-call-end").click();await a.locator(".ak-call-screen").waitFor({state:"detached"});
+    }finally{delete env.CALLS_PILOT_ENABLED;delete env.CALLS_SIGNAL_KEY;}
+   }
    async function reviewAgreement(page){
     await page.goto(base+"/#contracts");
     const panel=page.locator('[data-app-screen="contracts"] .contracts-panel');await panel.waitFor();

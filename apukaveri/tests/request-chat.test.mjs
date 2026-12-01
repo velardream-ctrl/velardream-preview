@@ -90,6 +90,7 @@ test("required task, correct recipient, author-only revisions and promotion",asy
  assert.equal((await (await call("calls/current",undefined,helper)).json()).call.offer,offer);
  assert.equal((await call("calls/signal",{id:callId,kind:"answer",sdp:answer},helper)).status,200);
  assert.equal((await (await call("calls/current",undefined,buyer)).json()).call.answer,answer);
+ assert.equal((await call("calls/camera",{id:callId,enabled:false},helper)).status,400);
  assert.equal((await call("calls/end",{id:callId},helper)).status,200);
  assert.equal(one("SELECT offer,answer,state FROM pilot_calls WHERE id=?",callId).offer,null);
  assert.equal((await (await call("calls/current",undefined,buyer)).json()).call,null);

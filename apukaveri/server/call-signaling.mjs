@@ -32,7 +32,7 @@ export async function callApi({path,post,b,user,sql,json,now,env,session}){
   if(!c)return json({enabled:true,call:null});
   const caller=c.caller===user.id,peer=caller?c.callee:c.caller;
   const name=await sql("SELECT alias FROM profiles WHERE user=?",peer).first();
-  const data={id:c.id,order_id:c.order_id,peer,alias:name?.alias||"#"+peer,mode:c.mode,state:c.state,incoming:!caller,created:c.created,accepted:c.accepted,expires:c.expires};
+  const data={id:c.id,order_id:c.order_id,peer,alias:name?.alias||"#"+peer,mode:c.mode,state:c.state,incoming:!caller,created:c.created,accepted:c.accepted,expires:c.expires,peer_video:!!(caller?c.callee_video:c.caller_video)};
   const kind=caller?"answer":"offer",value=c[kind];
   if(c.state==="accepted"&&value)try{data[kind]=atob(await unseal(key,value,aad(c.id,kind)));}catch{return json({},503);}
   return json({enabled:true,call:data});
@@ -43,8 +43,8 @@ export async function callApi({path,post,b,user,sql,json,now,env,session}){
   const c=await sql("SELECT customer,provider FROM orders WHERE id=?",b.order).first();
   if(!c||!c.provider||![c.customer,c.provider].includes(user.id)||c.customer===c.provider)return json({},404);
   const peer=c.customer===user.id?c.provider:c.customer,id=crypto.randomUUID();
-  const r=await sql(`INSERT INTO pilot_calls(id,order_id,caller,callee,caller_session,mode,state,created,expires)
-   SELECT c.id,c.order_id,c.caller,c.callee,c.caller_session,c.mode,'ringing',?,? FROM
+  const r=await sql(`INSERT INTO pilot_calls(id,order_id,caller,callee,caller_session,mode,state,created,expires,caller_video)
+   SELECT c.id,c.order_id,c.caller,c.callee,c.caller_session,c.mode,'ringing',?,?,CASE WHEN c.mode='video' THEN 1 ELSE 0 END FROM
    (SELECT ? id,? order_id,? caller,? callee,? caller_session,? mode) c
    WHERE `+eligible+" AND "+validSession("caller")+" AND NOT EXISTS(SELECT 1 FROM pilot_calls x WHERE x.state IN "+active+" AND x.expires>? AND (x.caller IN(c.caller,c.callee) OR x.callee IN(c.caller,c.callee))) AND (SELECT COUNT(*) FROM pilot_calls x WHERE x.caller=c.caller AND x.created>?)<5",now,now+45000,id,b.order,user.id,peer,session,b.mode,now,now,now-600000).run();
   return json(r.meta.changes?{id}:{error:"call_unavailable"},r.meta.changes?201:409);
@@ -53,12 +53,18 @@ export async function callApi({path,post,b,user,sql,json,now,env,session}){
  const c=await find(b.id);if(!c)return json({},404);
  if(path==="/api/calls/accept"){
   if(c.callee!==user.id)return json({},403);
-  const r=await sql("UPDATE pilot_calls AS c SET state='accepted',callee_session=?,accepted=?,expires=? WHERE id=? AND state='ringing' AND expires>? AND callee=? AND "+eligible+" AND "+validSession("caller"),session,now,now+15*60000,c.id,now,user.id,now).run();
+  const r=await sql("UPDATE pilot_calls AS c SET state='accepted',callee_session=?,accepted=?,expires=?,callee_video=CASE WHEN mode='video' THEN 1 ELSE 0 END WHERE id=? AND state='ringing' AND expires>? AND callee=? AND "+eligible+" AND "+validSession("caller"),session,now,now+15*60000,c.id,now,user.id,now).run();
   return json({},r.meta.changes?200:409);
  }
  if(path==="/api/calls/end"){
   const next=c.state==="ringing"?(c.caller===user.id?"cancelled":"declined"):"ended";
   const r=await sql("UPDATE pilot_calls AS c SET state=?,offer=NULL,answer=NULL WHERE id=? AND state IN "+active+" AND "+participant,next,c.id,...args).run();
+  return json({},r.meta.changes?200:409);
+ }
+ if(path==="/api/calls/camera"){
+  if(c.mode!=="video"||typeof b.enabled!=="boolean")return json({},400);
+  const column=c.caller===user.id?"caller_video":"callee_video";
+  const r=await sql("UPDATE pilot_calls AS c SET "+column+"=? WHERE id=? AND state='accepted' AND expires>? AND "+participant+" AND "+eligible,Number(b.enabled),c.id,now,...args).run();
   return json({},r.meta.changes?200:409);
  }
  if(path==="/api/calls/signal"){
