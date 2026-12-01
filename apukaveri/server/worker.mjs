@@ -255,11 +255,12 @@ export default {
             sql("INSERT INTO accounts(email,password,verified,owner,pilot_role) SELECT ?,?,1,0,? WHERE EXISTS("+eligible+")",email,hash,b.role,inviteHash,now),
             sql("INSERT INTO profiles(user,alias,available) SELECT id,'Demo '||id,0 FROM accounts WHERE email=? AND password=?",email,hash),
             sql("INSERT INTO registration_terms(account_id,terms_version,privacy_version,language) SELECT id,?,?,? FROM accounts WHERE email=? AND password=?",termsVersion,privacyVersion,b.locale,email,hash),
+            sql("INSERT INTO test_wallet_entries(account,kind,cents,ref) SELECT id,'topup',20000,'early-access-starter-'||id FROM accounts WHERE email=? AND password=? AND pilot_role='customer' ON CONFLICT(ref) DO NOTHING",email,hash),
             sql("DELETE FROM tokens WHERE hash=? AND purpose='pilot_invite' AND EXISTS(SELECT 1 FROM accounts WHERE email=? AND password=?)",inviteHash,email,hash),
             sql("DELETE FROM tokens WHERE purpose='pilot_invite_copy' AND substr(hash,1,65)=?||':' AND EXISTS(SELECT 1 FROM accounts WHERE email=? AND password=?)",inviteHash,email,hash)
           ]);
         }catch{return json({error:"registration_conflict"},409);}
-        if(!result[0].meta.changes||!result[3].meta.changes)return json({error:"invalid_invitation"},403);
+        if(!result[0].meta.changes||!result[4].meta.changes)return json({error:"invalid_invitation"},403);
         const account=await sql("SELECT id FROM accounts WHERE email=?",email).first();
         const token=await issue(account.id,"session",86400000);
         return json({ok:true},201,{"Set-Cookie":"ak_session="+token+"; HttpOnly; SameSite=Strict; Path=/"+(url.protocol==="https:"?"; Secure":"")});
@@ -276,7 +277,8 @@ export default {
           await env.DB.batch([
             sql("INSERT INTO accounts(email,password,verified,pilot_role) VALUES(?,?,1,?)",email,"disabled-workspace-"+crypto.randomUUID(),role),
             sql("INSERT INTO profiles(user,alias,city,languages,available) SELECT a.id,p.alias,p.city,p.languages,0 FROM accounts a JOIN profiles p ON p.user=? WHERE a.email=?",account.id,email),
-            sql("INSERT INTO pilot_workspace_origins(primary_account,workspace) SELECT ?,id FROM accounts WHERE email=?",account.id,email)
+            sql("INSERT INTO pilot_workspace_origins(primary_account,workspace) SELECT ?,id FROM accounts WHERE email=?",account.id,email),
+            sql("INSERT INTO test_wallet_entries(account,kind,cents,ref) SELECT id,'topup',20000,'early-access-starter-'||id FROM accounts WHERE email=? AND pilot_role='customer' AND EXISTS(SELECT 1 FROM registration_terms WHERE account_id=?) ON CONFLICT(ref) DO NOTHING",email,account.id)
           ]);
         }catch{
           // A simultaneous activation may already have created the same person's workspace.

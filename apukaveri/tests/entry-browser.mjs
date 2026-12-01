@@ -142,6 +142,11 @@ try{
    assert.equal(await calendar.locator(".cal-grid").count(),1);
    if(await calendar.locator(".cal-always").count())assert.match(await calendar.locator(".cal-always").innerText(),/24\/7/);
    for(const width of [320,375,390,768]){await page.setViewportSize({width,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));}
+   assert.equal(await calendar.locator('[data-cal-action="prev"]').isDisabled(),true);
+   await calendar.locator('[data-cal-action="next"]').click();
+   await calendar.locator('[data-cal-action="today"]').click();
+   assert.equal(await calendar.locator('[data-cal-action="prev"]').isDisabled(),true);
+   assert.equal(await calendar.locator('[data-cal-date][aria-pressed="true"]').count(),1);
    await calendar.locator('[data-cal-action="next"]').click();
    const days=calendar.locator("[data-cal-date]");
    const date=await days.first().getAttribute("data-cal-date");await days.first().click();
@@ -189,6 +194,19 @@ try{
    await signup.locator('.role-choice.customer[aria-pressed="true"]').waitFor();
    assert.equal((await (await newcomer.request.get(base+"/api/me")).json()).pilot_role,"customer");
    assert.ok(!signup.url().includes("invite="));
+   assert.equal((await (await newcomer.request.get(base+"/api/wallet")).json()).balance,20000);
+   await signup.locator('[data-nav="balance"]:visible').first().click();
+   await signup.locator("#walletAmount").fill("10");
+   signup.on("dialog",d=>d.accept());
+   for(const [outcome,expected] of [["declined",20000],["cancelled",20000],["approved",21000]]){
+    await signup.locator("#walletCheckoutOutcome").selectOption(outcome);
+    const attempt=signup.waitForResponse(r=>r.url().endsWith("/api/wallet/topup/checkout")&&r.request().method()==="POST");
+    await signup.locator('[data-wallet="checkout"]').click();const response=await attempt;assert.equal(response.status(),200);
+    assert.equal((await response.json()).real_charge_cents,0);
+    assert.equal((await (await newcomer.request.get(base+"/api/wallet")).json()).balance,expected);
+    await signup.locator('[data-wallet="checkout"]:enabled').waitFor();
+   }
+   await signup.locator('[data-nav="home"]:visible').first().click();
    await signup.locator('[data-app-screen="home"] [data-screen-link="support"]').click();
    await signup.locator("#jessicaSupport").waitFor();
    assert.ok(await signup.locator(".jessica-head img").evaluate(e=>e.complete&&e.naturalWidth>0));

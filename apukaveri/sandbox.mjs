@@ -572,13 +572,19 @@ function observeChats(rows){
     toast({icon:"💬",title:r.last_admin?({ru:"Администрация Apukaveri",fi:"Apukaverin ylläpito",en:"Apukaveri administration"}[locale]):kind==="text"?w.message+" "+r.alias:kind==="proposal"?w.proposal:w.decision,body:kind==="text"?String(r.last_body||"").slice(0,180):r.alias+" · #"+r.id,dest:"chat",orderId:r.id,helper:r.helper});
   }
 }
+const checkoutCopy={
+ ru:{title:"Учебная оплата",notice:"Имитируйте подтверждение или отказ банка. Реальные деньги не списываются; не вводите банковские данные.",outcome:"Результат операции",approved:"Одобрено",declined:"Отклонено",cancelled:"Отменено",confirm:"Подтвердить имитацию пополнения на",done:"Условные средства зачислены.",reject:"Учебный платёж отклонён. Баланс не изменён.",cancel:"Учебный платёж отменён. Баланс не изменён.",start:"Пополнить кошелёк"},
+ fi:{title:"Maksuharjoitus",notice:"Simuloi pankin hyväksyntää tai hylkäystä. Oikeaa rahaa ei veloiteta; älä anna pankkitietoja.",outcome:"Maksun tulos",approved:"Hyväksytty",declined:"Hylätty",cancelled:"Peruutettu",confirm:"Vahvista saldon simuloitu lisäys",done:"Testivarat lisätty.",reject:"Testimaksu hylätty. Saldo ei muuttunut.",cancel:"Testimaksu peruutettu. Saldo ei muuttunut.",start:"Lisää saldoa"},
+ en:{title:"Payment exercise",notice:"Simulate bank approval or rejection. No real money is charged; do not enter bank details.",outcome:"Payment outcome",approved:"Approved",declined:"Declined",cancelled:"Cancelled",confirm:"Confirm simulated top-up of",done:"Simulated funds credited.",reject:"Simulated payment declined. Balance unchanged.",cancel:"Simulated payment cancelled. Balance unchanged.",start:"Top up wallet"}
+};
 function walletPanel() {
-  const copy = walletCopy[locale], d = displayCopy[locale];
+  const copy = walletCopy[locale], d = displayCopy[locale], x=checkoutCopy[locale],checkout=me?.pilot_role==="customer"&&!pilotRole;
   return '<article id="walletPanel" class="wallet-top"><div class="wallet-counter"><div><span class="wallet-label">'+d.balance+'</span><strong id="walletBalance" role="status">'+d.load+'</strong><small id="walletDataNote">'+(offlineMode?offlineWords().last:d.test)+'</small></div>'+uiIcon("wallet")+'</div>'+
     '<details class="wallet-details"><summary>'+d.money+'</summary>'+
     '<label>' + copy[1] + '<input id="walletAmount" type="number" min="0.01" max="1000" step="0.01" value="40"></label>' +
-    '<div class="actions"><button data-wallet="topup">' + copy[2] +
-    '</button><button data-wallet="withdraw">' + copy[3] +
+    (checkout?'<p class="pilot-policy-note">'+x.notice+'</p><label>'+x.outcome+'<select id="walletCheckoutOutcome">'+["approved","declined","cancelled"].map(k=>'<option value="'+k+'">'+x[k]+'</option>').join("")+'</select></label>':'')+
+    '<div class="actions">'+(checkout?'<button data-wallet="checkout">'+x.start+'</button>':me?.pilot_role==="helper"&&!pilotRole?'':'<button data-wallet="topup">'+copy[2]+'</button>')+
+    '<button data-wallet="withdraw">' + copy[3] +
     '</button></div><ul id="walletHistory" aria-live="polite"></ul></details></article>';
 }
 let walletRequest=0;
@@ -1961,8 +1967,15 @@ el("app").onclick = async (e) => {
       if (!amount.reportValidity() || !amount.value) return;
       e.target.disabled = true;
       try {
+        const cents=Math.round(amount.valueAsNumber*100);
+        if(e.target.dataset.wallet==="checkout"){
+          const x=checkoutCopy[locale],formatted=new Intl.NumberFormat(locale,{style:"currency",currency:"EUR"}).format(cents/100);
+          if(!confirm(x.confirm+" "+formatted+"?"))return;
+          const result=await api("wallet/topup/checkout",{cents,ref:crypto.randomUUID(),outcome:el("walletCheckoutOutcome").value});
+          await refreshWallet();noticeToast(result.outcome==="approved"?x.done:result.outcome==="declined"?x.reject:x.cancel,{error:result.outcome==="declined"});return;
+        }
         await api("wallet/" + e.target.dataset.wallet, {
-          cents: Math.round(amount.valueAsNumber * 100),
+          cents,
           ref: crypto.randomUUID(),
         });
       } finally {

@@ -155,6 +155,7 @@ export async function finance(path, post, b, user, sql, db, json, url, requireTe
   if (path === "/api/admin/entry" && post) {
     if (
       !["fee_received", "refund", "payout"].includes(b.kind) ||
+      !Number.isSafeInteger(b.id) || b.id <= 0 ||
       !Number.isSafeInteger(b.cents) ||
       b.cents <= 0 ||
       !/^[-\w]{8,64}$/.test(b.ref) ||
@@ -208,11 +209,15 @@ export async function finance(path, post, b, user, sql, db, json, url, requireTe
       const v = url.searchParams.get(key);
       if (!v) continue;
       if (key !== "city" && !/^\d{1,15}$/.test(v)) return json({}, 400);
-      parts.push(
-        field + (key === "from" ? ">=" : key === "to" ? "<" : "=") + "?",
-      );
-      args.push(key === "city" ? v : Number(v));
+      if(key==="city"){
+        const city=v.trim();if(!city||city.length>100)return json({error:"invalid_city_filter"},400);
+        parts.push("substr(lower(o.city),1,length(?))=lower(?)");args.push(city,city);
+      }else{
+        const value=Number(v);if(!Number.isSafeInteger(value)||value<0||(["category","helper"].includes(key)&&value===0))return json({error:"invalid_filter"},400);
+        parts.push(field+(key==="from"?">=":key==="to"?"<":"=")+"?");args.push(value);
+      }
     }
+    if(url.searchParams.has("from")&&url.searchParams.has("to")&&Number(url.searchParams.get("from"))>=Number(url.searchParams.get("to")))return json({error:"invalid_date_range"},400);
     const where = parts.length ? " WHERE " + parts.join(" AND ") : "";
     const rows = (
       await sql(
