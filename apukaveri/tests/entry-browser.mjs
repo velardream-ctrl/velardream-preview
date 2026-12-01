@@ -135,6 +135,9 @@ try{
    await businessId.fill("1234567-1");assert.equal(await businessSave.isEnabled(),true);assert.equal(await businessId.getAttribute("aria-invalid"),"false");assert.match(await page.locator("#businessIdHint").innerText(),/YTJ/);
    await businessSave.click();await page.locator("#businessForm .cv-status").filter({hasText:"Ожидает проверки"}).waitFor();
    await checkStep("businessForm");
+   assert.match(await page.locator("#pendingSchedule").innerText(),/Пока вы ожидаете проверку Y-tunnus, можете заполнить своё расписание/);
+   await page.locator("#pendingSchedule button").click();await page.locator("#availabilityCalendar").waitFor({state:"visible"});
+   await page.locator('#bottomNav [data-nav="profile"]').click();await checkStep("businessForm");
    assert.equal(await page.locator(".helper-steps button").count(),4);
    await page.locator('[data-helper-step="serviceFieldset"]').click();await checkStep("serviceFieldset");
    const volTile=page.locator(".service-tile").filter({has:page.locator('input[value="13"]')});assert.equal(await volTile.locator(".volunteer-icon").count(),1);assert.match(await volTile.innerText(),/Волонтёрство/);assert.match(await volTile.innerText(),/Бесплатно/);assert.equal(await volTile.locator(".access-paid").count(),0);

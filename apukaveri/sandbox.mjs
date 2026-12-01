@@ -769,6 +769,7 @@ function applyBusinessAccess(current){
  }
  const box=el("businessForm");
  if(box){
+  const planning=el("pendingSchedule");if(planning)planning.hidden=status!=="pending";
   const approved=["approved","test_approved"].includes(status),cards=box.querySelectorAll(".business-status-cards .status-card");
   cards[0]?.classList.toggle("selected",!approved);cards[1]?.classList.toggle("selected",approved);
   const label=box.querySelector(".cv-status");if(label)label.textContent=businessCopy[locale][status]||businessCopy[locale].none;
@@ -972,9 +973,14 @@ function validateBusinessForm({showEmpty=false,serverError=false}={}){
  nameHint.textContent=showName?w.name:"";nameHint.className=showName?"business-error":"";
  button.disabled=!!problem||badName;return !problem&&!badName;
 }
+const pendingScheduleCopy={
+ ru:{hint:"Пока вы ожидаете проверку Y-tunnus, можете заполнить своё расписание.",button:"Заполнить расписание"},
+ fi:{hint:"Voit täyttää aikataulusi sillä aikaa, kun odotat Y-tunnuksen tarkistusta.",button:"Täytä aikataulu"},
+ en:{hint:"While waiting for your Business ID verification, you can fill in your schedule.",button:"Set up your schedule"}
+};
 function businessMarkup(){
  const w=businessCopy[locale],v=panelCopy[locale],status=me.business?.status||"none";const approved=["approved","test_approved"].includes(status);
- return '<section class="helper-cv" id="businessForm"><h3>'+w.title+'</h3><p class="cv-status">'+w[status]+'</p><p id="businessDecisionReason" hidden></p><div class="business-status-cards"><div class="status-card '+(!approved?"selected":"")+'">'+volunteerIcon+'<div><strong>'+v.volunteerStatus+'</strong><small>'+v.freeHint+'</small></div></div><div class="status-card '+(approved?"selected":"")+'">'+uiIcon("taskList")+'<div><strong>'+v.businessStatus+'</strong><small>'+v.businessHint+'</small></div></div></div><p>'+w.hint+'</p><label>'+w.id+'<input id="businessId" maxlength="9" placeholder="1234567-1" autocomplete="off" aria-describedby="businessIdHint"><small id="businessIdHint" aria-live="polite"></small></label><label>'+w.name+'<input id="businessName" maxlength="160" autocomplete="organization" aria-describedby="businessNameHint"><small id="businessNameHint" aria-live="polite"></small></label><p class="business-verify-note">'+w.verify+'</p><button type="button" id="saveBusiness" disabled>'+w.save+'</button></section>';
+ return '<section class="helper-cv" id="businessForm"><h3>'+w.title+'</h3><p class="cv-status">'+w[status]+'</p><p id="businessDecisionReason" hidden></p><div id="pendingSchedule" '+(status==="pending"?"":"hidden")+'><p class="pilot-policy-note">'+pendingScheduleCopy[locale].hint+'</p><button type="button" data-screen-link="calendar">'+pendingScheduleCopy[locale].button+'</button></div><div class="business-status-cards"><div class="status-card '+(!approved?"selected":"")+'">'+volunteerIcon+'<div><strong>'+v.volunteerStatus+'</strong><small>'+v.freeHint+'</small></div></div><div class="status-card '+(approved?"selected":"")+'">'+uiIcon("taskList")+'<div><strong>'+v.businessStatus+'</strong><small>'+v.businessHint+'</small></div></div></div><p>'+w.hint+'</p><label>'+w.id+'<input id="businessId" maxlength="9" placeholder="1234567-1" autocomplete="off" aria-describedby="businessIdHint"><small id="businessIdHint" aria-live="polite"></small></label><label>'+w.name+'<input id="businessName" maxlength="160" autocomplete="organization" aria-describedby="businessNameHint"><small id="businessNameHint" aria-live="polite"></small></label><p class="business-verify-note">'+w.verify+'</p><button type="button" id="saveBusiness" disabled>'+w.save+'</button></section>';
 }
 const cvFields=["bio","experience","qualifications","references"];
 function cvReady(account){return (account?.helper_bio||"").trim().length>=30&&(account?.helper_experience||"").trim().length>=10;}
