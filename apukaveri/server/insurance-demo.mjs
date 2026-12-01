@@ -23,14 +23,14 @@ export async function insuranceDemoAdmin({path,post,b,user,env,sql,json}){
  const count=await sql("SELECT COUNT(*) n FROM insurance_demo_payments").first();
  return json({...flags,enabled:!!cfg.enabled,version:cfg.version,issued_count:count.n});
 }
-export async function insuranceDemoForContract({o,stored,sql,user,now,acceptable,admin,env,guard,guardParams,b,post,json}){
+export async function insuranceDemoForContract({o,stored,sql,user,now,acceptable,admin,env,guard,guardParams,b,post,json,historical=false}){
  if(!env.invitationPilot||env.MODE!=="synthetic"||!await ready(sql))return post?json({error:"demo_unavailable"},503):null;
  if(!stored)return post?json({error:"contract_consent_required"},409):null;
  const contractId=stored.id;
  const cfg=await settings(sql);
  const p=await sql("SELECT * FROM insurance_demo_policies WHERE contract_id=?",contractId).first();
  const contractAccepted=await sql("SELECT COUNT(*) n FROM order_contract_acceptances WHERE contract_id=?",contractId).first();
- if(!p&&(!cfg.enabled||contractAccepted.n!==2||o.category===13||o.labour+o.reimbursement<=0))return post?json({error:"demo_unavailable"},409):null;
+ if(!p&&(historical||!cfg.enabled||contractAccepted.n!==2||o.category===13||o.labour+o.reimbursement<=0))return post?json({error:"demo_unavailable"},409):null;
  const snapshot=p?JSON.parse(p.snapshot):{terms_version:version,contract_hash:stored.document_hash,contract_id:contractId,order_id:o.id,order_revision:o.revision,customer:o.customer,provider:o.provider,premium_cents:Math.max(50,Math.round(o.labour*300/10000)),limit_cents:100000,deductible_cents:5000,terms,simulation:true};
  const hash=p?.document_hash??await digest(JSON.stringify(snapshot));
  const readConsents=()=>sql("SELECT actor,language,accepted_at FROM insurance_demo_consents WHERE contract_id=? ORDER BY accepted_at",contractId).all();
@@ -56,5 +56,5 @@ export async function insuranceDemoForContract({o,stored,sql,user,now,acceptable
   }
   return json({...flags,ok:true});
  }
- return {...flags,hash,snapshot,consents,payment:payment??null,number:payment?"DEMO-INS-"+contractId:null,status:payment?"simulated_issued":consents.length===2?"awaiting_simulated_payment":"awaiting_consent",can_accept:eligible&&!payment&&!consents.some(c=>c.actor===user.id),can_pay:eligible&&!payment&&consents.length===2&&o.customer===user.id};
+ return {...flags,hash,snapshot,consents,payment:payment??null,number:payment?"DEMO-INS-"+contractId:null,status:historical?"archived":o.cancelled?"cancelled":payment?"simulated_issued":consents.length===2?"awaiting_simulated_payment":"awaiting_consent",can_accept:eligible&&!payment&&!consents.some(c=>c.actor===user.id),can_pay:eligible&&!payment&&consents.length===2&&o.customer===user.id};
 }
