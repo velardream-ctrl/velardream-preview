@@ -11,6 +11,16 @@ export async function testWallet(path, post, body, user, sql, json, requireRatin
     ).all();
     return json({ balance: balance.cents, entries: entries.results });
   }
+  if(path==="/api/wallet/topup/checkout"){
+    if(!requireRating||user.pilot_role!=="customer"||user.owner)return json({},403);
+    if(!post)return json({},405);
+    if(!Number.isSafeInteger(body.cents)||body.cents<1||body.cents>100000||typeof body.ref!=="string"||!(/^[a-f0-9-]{36}$/).test(body.ref)||!["approved","declined","cancelled"].includes(body.outcome)||Object.keys(body).some(k=>!["cents","ref","outcome"].includes(k)))return json({error:"invalid_checkout"},400);
+    if(!await sql("SELECT 1 FROM sqlite_master WHERE type='table' AND name='pilot_topup_attempts'").first())return json({error:"checkout_migration_required"},503);
+    await sql("INSERT INTO pilot_topup_attempts(account,ref,cents,outcome,created) VALUES(?,?,?,?,?) ON CONFLICT(account,ref) DO NOTHING",user.id,body.ref,body.cents,body.outcome,Date.now()).run();
+    const saved=await sql("SELECT cents,outcome,created FROM pilot_topup_attempts WHERE account=? AND ref=?",user.id,body.ref).first();
+    if(!saved||saved.cents!==body.cents||saved.outcome!==body.outcome)return json({error:"checkout_conflict"},409);
+    return json({simulation:true,outcome:saved.outcome,credited_cents:saved.outcome==="approved"?saved.cents:0,real_charge_cents:0});
+  }
   if (path === "/api/payment/reserve" && post) {
     if (!Number.isSafeInteger(body.id)) return json({}, 400);
     const result = await sql(
