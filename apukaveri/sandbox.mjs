@@ -726,12 +726,23 @@ function selectHelperStep(id,{scroll=false}={}){
  selectedHelperStep=id;
  if(id==="serviceFieldset"||id==="businessForm")refreshBusinessAccess();
  for(const key of helperStepIds){const panel=el(key);if(panel)panel.hidden=key!==id;}
- for(const b of nav.querySelectorAll("[data-helper-step]")){if(b.dataset.helperStep===id)b.setAttribute("aria-current","step");else b.removeAttribute("aria-current");}
+ for(const b of document.querySelectorAll(".helper-steps [data-helper-step]")){if(b.dataset.helperStep===id)b.setAttribute("aria-current","step");else b.removeAttribute("aria-current");}
  if(scroll&&heading&&(top<0||nav.getBoundingClientRect().bottom>innerHeight-100))heading.scrollIntoView({block:"start"});
+}
+const reviewStepCopy={
+ ru:{none:"Без Y-tunnus",pending:"На проверке",approved:"Подтверждён",rejected:"Не пройдена",test_approved:"Тестовый допуск",back:"Назад к анкете"},
+ fi:{none:"Ei Y-tunnusta",pending:"Tarkistuksessa",approved:"Hyväksytty",rejected:"Hylätty",test_approved:"Testilupa",back:"Takaisin profiiliin"},
+ en:{none:"No Business ID",pending:"Under review",approved:"Verified",rejected:"Not approved",test_approved:"Test access",back:"Back to profile"}
+};
+function paintReviewStep(){
+ const status=me.business?.status||"none",copy=reviewStepCopy[locale];
+ for(const badge of document.querySelectorAll(".helper-review-state")){
+  badge.dataset.reviewState=status;badge.textContent=copy[status]||copy.none;
+ }
 }
 function helperSteps(){
  const w=panelCopy[locale],ids=helperStepIds;
- return '<nav class="helper-steps" aria-label="'+cvCopy[locale].title+'">'+w.steps.map((label,i)=>'<button type="button" data-helper-step="'+ids[i]+'" aria-controls="'+ids[i]+'" '+(ids[i]===selectedHelperStep?'aria-current="step"':"")+'><span>'+(i+1)+'</span><small>'+label+'</small></button>').join("")+'</nav>';
+ return '<nav class="helper-steps" aria-label="'+cvCopy[locale].title+'">'+w.steps.map((label,i)=>'<button type="button" data-helper-step="'+ids[i]+'" aria-controls="'+ids[i]+'" '+(ids[i]===selectedHelperStep?'aria-current="step"':"")+'><span>'+(i+1)+'</span><small>'+label+'</small>'+(ids[i]==="helperReview"?'<em class="helper-review-state" data-review-state="'+(me.business?.status||"none")+'">'+(reviewStepCopy[locale][me.business?.status||"none"]||reviewStepCopy[locale].none)+'</em>':"")+'</button>').join("")+'</nav>';
 }
 function paintServiceAccess(tile,input,category,access){
  const locked=me.pilot_role==="helper"&&!access?.free_allowed&&!access?.paid_allowed;
@@ -754,7 +765,7 @@ function applyBusinessAccess(current){
  const decisionChanged=JSON.stringify(me.business)!==JSON.stringify(current.business);
  if(!changed&&!decisionChanged)return;
  const clean=formBaselines.services===formFingerprint("services");
- me={...me,business:current.business,permissions:current.permissions};
+ me={...me,business:current.business,permissions:current.permissions};paintReviewStep();
  if(changed){
   for(const input of el("serviceChoices")?.querySelectorAll('input[type="checkbox"]')||[]){
    const category=cats.find(c=>c.id===Number(input.value));if(!category)continue;
@@ -1253,7 +1264,11 @@ function organizeScreens(){
   pages.chat.append(chat);
   const walletArticle=document.createElement("article");walletArticle.className="wallet-page";walletDetails.open=true;walletArticle.append(walletDetails);pages.balance.append(walletArticle);
   pages.profile.append(profile);
-  if(me.pilot_role==="helper"){const calendar=document.createElement("article");calendar.id="availabilityCalendar";pages.calendar.append(calendar);}
+  if(me.pilot_role==="helper"){
+    const navigation=document.createElement("div");navigation.className="calendar-step-navigation";navigation.innerHTML=helperSteps();
+    const back=document.createElement("button");back.type="button";back.className="screen-back";back.id="calendarBack";back.textContent="‹ "+reviewStepCopy[locale].back;
+    const calendar=document.createElement("article");calendar.id="availabilityCalendar";pages.calendar.append(back,navigation,calendar);
+  }
   if(push)pages.profile.append(push);
   pages.profile.append(makeReleasePanel());
   const logout=el("accountLogout");if(logout)pages.profile.append(logout);
@@ -1972,7 +1987,14 @@ el("app").onclick = async (e) => {
   const modeButton=e.target.closest("button[data-help-mode]");if(modeButton){setOrderHelpMode(modeButton.dataset.helpMode);if(directoryTarget)paintDirectoryTarget();else{repeatTarget=null;el("repeatOrder").hidden=true;}return;}
   const viewButton=e.target.closest("button[data-catalogue-view]");if(viewButton){catalogueView=viewButton.dataset.catalogueView;try{localStorage.setItem("apukaveri-catalogue-view",catalogueView);}catch{}drawCatalogue();return;}
   const categoryButton=e.target.closest("button[data-catalogue-category]");if(categoryButton&&!categoryButton.disabled){const id=Number(categoryButton.dataset.catalogueCategory);setOrderHelpMode(orderHelpMode,{category:id});if(directoryTarget)paintDirectoryTarget();else{repeatTarget=null;el("repeatOrder").hidden=true;}el("catalogueChoices").querySelector('[data-catalogue-category="'+id+'"]')?.focus({preventScroll:true});return;}
-  const step=e.target.closest("button[data-helper-step]");if(step){selectHelperStep(step.dataset.helperStep,{scroll:true});return;}
+  const calendarBack=e.target.closest("#calendarBack");
+  const step=e.target.closest("button[data-helper-step]");
+  if(calendarBack||step){
+   const id=step?.dataset.helperStep||selectedHelperStep;
+   if(activeScreen==="calendar"){navigateScreen("profile");selectHelperStep(id);el("helperSettings")?.querySelector("h2")?.scrollIntoView({block:"start"});}
+   else selectHelperStep(id,{scroll:true});
+   return;
+  }
   if(e.target.closest("button[data-volunteer-go]")){if(me.pilot_role==="helper"){navigateScreen("profile");selectHelperStep("serviceFieldset");el("helperSettings")?.querySelector("h2")?.scrollIntoView({block:"start"});const v=el("serviceChoices")?.querySelector('input[value="13"]');if(v&&!v.disabled){v.checked=true;v.dispatchEvent(new Event("change"));}}else{navigateScreen("create");setOrderHelpMode("free",{category:13});el("orderCatalogue").scrollIntoView({block:"start"});}return;}
   const orderTab=e.target.closest("button[data-order-tab]");if(orderTab){selectOrderTab(orderTab.dataset.orderTab);return;}
   const navButton=e.target.closest("button[data-nav],button[data-screen-link]");

@@ -116,17 +116,17 @@ try{
    await page.locator("#saveHelperCv").click();
    await page.locator("#cvStatus.ready").waitFor();
    const stepIds=["helperCv","businessForm","serviceFieldset","helperReview"];
-   assert.deepEqual(await page.locator(".helper-steps button").evaluateAll(nodes=>nodes.map(n=>n.dataset.helperStep)),stepIds);
-   assert.deepEqual(await page.locator(".helper-steps button small").allTextContents(),["О себе","Статус","Услуги","Проверка"]);
-   const checkStep=async id=>{for(const key of stepIds)assert.equal(await page.locator("#"+key).isVisible(),key===id,key);assert.equal(await page.locator('[data-helper-step="'+id+'"]').getAttribute("aria-current"),"step");assert.equal(await page.locator(".helper-steps button").count(),4);};
+   assert.deepEqual(await page.locator("#helperSettings .helper-steps button").evaluateAll(nodes=>nodes.map(n=>n.dataset.helperStep)),stepIds);
+   assert.deepEqual(await page.locator("#helperSettings .helper-steps button small").allTextContents(),["О себе","Статус","Услуги","Проверка"]);
+   const checkStep=async id=>{for(const key of stepIds)assert.equal(await page.locator("#"+key).isVisible(),key===id,key);assert.equal(await page.locator('#helperSettings [data-helper-step="'+id+'"]').getAttribute("aria-current"),"step");assert.equal(await page.locator("#helperSettings .helper-steps button").count(),4);};
    await checkStep("helperCv");
    const savedBio=await page.locator("#cv-bio").inputValue(),savedExperience=await page.locator("#cv-experience").inputValue();
    await page.locator("#cv-bio").fill(savedBio+" Unsaved draft.");
-   for(const id of ["serviceFieldset","helperReview","businessForm","helperCv"]){await page.locator('[data-helper-step="'+id+'"]').click();await checkStep(id);}
+   for(const id of ["serviceFieldset","helperReview","businessForm","helperCv"]){await page.locator('#helperSettings [data-helper-step="'+id+'"]').click();await checkStep(id);}
    assert.equal(await page.locator("#cv-bio").inputValue(),savedBio+" Unsaved draft.");
    assert.equal(await page.locator("#cv-experience").inputValue(),savedExperience);
    await page.locator("#cv-bio").fill(savedBio);
-   await page.locator('[data-helper-step="businessForm"]').click();await checkStep("businessForm");
+   await page.locator('#helperSettings [data-helper-step="businessForm"]').click();await checkStep("businessForm");
    assert.match(await page.locator("#businessForm").innerText(),/Если у вас нет Y-tunnus, платные услуги недоступны/);
    assert.match(await page.locator("#businessForm").innerText(),/Пока проверка не завершена, можно оказывать бесплатную помощь/);
    const businessId=page.locator("#businessId"),businessName=page.locator("#businessName"),businessSave=page.locator("#saveBusiness");
@@ -136,10 +136,17 @@ try{
    await businessSave.click();await page.locator("#businessForm .cv-status").filter({hasText:"Ожидает проверки"}).waitFor();
    await checkStep("businessForm");
    assert.match(await page.locator("#pendingSchedule").innerText(),/Пока вы ожидаете проверку Y-tunnus, можете заполнить своё расписание/);
+   assert.equal(await page.locator("#helperSettings .helper-review-state").innerText(),"На проверке");
    await page.locator("#pendingSchedule button").click();await page.locator("#availabilityCalendar").waitFor({state:"visible"});
-   await page.locator('#bottomNav [data-nav="profile"]').click();await checkStep("businessForm");
-   assert.equal(await page.locator(".helper-steps button").count(),4);
-   await page.locator('[data-helper-step="serviceFieldset"]').click();await checkStep("serviceFieldset");
+   const calendarSteps=page.locator(".calendar-step-navigation");
+   assert.deepEqual(await calendarSteps.locator("button").evaluateAll(nodes=>nodes.map(n=>n.dataset.helperStep)),stepIds);
+   assert.equal(await calendarSteps.locator(".helper-review-state").innerText(),"На проверке");
+   await page.locator("#calendarBack").click();await checkStep("businessForm");
+   await page.locator("#pendingSchedule button").click();await calendarSteps.waitFor({state:"visible"});
+   await calendarSteps.locator('[data-helper-step="serviceFieldset"]').click();await checkStep("serviceFieldset");
+   await page.locator('#helperSettings [data-helper-step="businessForm"]').click();await checkStep("businessForm");
+   assert.equal(await page.locator("#helperSettings .helper-steps button").count(),4);
+   await page.locator('#helperSettings [data-helper-step="serviceFieldset"]').click();await checkStep("serviceFieldset");
    const volTile=page.locator(".service-tile").filter({has:page.locator('input[value="13"]')});assert.equal(await volTile.locator(".volunteer-icon").count(),1);assert.match(await volTile.innerText(),/Волонтёрство/);assert.match(await volTile.innerText(),/Бесплатно/);assert.equal(await volTile.locator(".access-paid").count(),0);
    // Approval in a separate administrator session must unlock the already open helper form.
    const furniture=categories.find(c=>c.ru==="Сборка мебели и мелкий ремонт");
@@ -155,6 +162,7 @@ try{
    assert.equal(await page.locator('#serviceChoices input[value="13"]').isChecked(),true);
    assert.equal(await paidChoice.isChecked(),false);
    assert.match(await page.locator("#businessForm .cv-status").textContent(),/Подтвержд/);
+   assert.equal(await page.locator("#helperSettings .helper-review-state").innerText(),"Подтверждён");
    await paidChoice.check();
    const approvedBusiness=(await (await context.request.get(base+"/api/me")).json()).business;
    const revoke=await approvalContext.request.post(base+"/api/admin/helper-access",{headers:{Origin:base},data:{...decision,status:"rejected",reasonCode:"other_rejected",reason:"Synthetic QA revocation",expectedStatus:"approved",expectedReason:approvedBusiness.review_reason}});assert.equal(revoke.status(),200,await revoke.text());
@@ -163,7 +171,7 @@ try{
    await approvalContext.close();
    // Restore the original persisted choices rather than saving test drafts.
    await page.locator('#serviceChoices input[value="13"]').uncheck();
-   await page.locator('[data-helper-step="businessForm"]').click();await page.locator("#saveBusiness").click();await page.locator("#businessForm .cv-status").filter({hasText:"Ожидает проверки"}).waitFor();
+   await page.locator('#helperSettings [data-helper-step="businessForm"]').click();await page.locator("#saveBusiness").click();await page.locator("#businessForm .cv-status").filter({hasText:"Ожидает проверки"}).waitFor();
    console.log("PASS "+kind+": live business approval and revocation without losing service draft");
    for(const width of [320,390,768]){await page.setViewportSize({width,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));}
    await page.locator('#bottomNav [data-nav="home"]').click();
