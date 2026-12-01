@@ -3,6 +3,7 @@ import {FIELD_CAPS,readPolicy,validPolicy,detectTextLanguage} from "../translati
 import {reviewReason,encodeReviewReason} from "../business-review-reasons.mjs";
 import {validSpecialty,profileMatches} from "../service-categories.mjs";
 import {disputeApi} from "./disputes.mjs";
+import {evidenceApi} from "./dispute-evidence.mjs";
 import { orderChat } from "./order-chat.mjs";
 import { signingKey, validEndpoint, notifyOffers, notifyUser, notifyBusinessAdmins } from "./pilot-push.mjs";
 import { testWallet } from "./test-wallet.mjs";
@@ -127,7 +128,7 @@ export default {
       )
         return json({}, 403);
       const raw = post ? await req.text() : "";
-      if (raw.length > (path==="/api/avatar"?290000:["/api/chat/send","/api/chat/pre/send"].includes(path)?250000:16384)) return json({}, 413);
+      if (raw.length > (["/api/avatar","/api/chat/dispute/evidence"].includes(path)?290000:["/api/chat/send","/api/chat/pre/send"].includes(path)?250000:16384)) return json({}, 413);
       let b;
       try {
         b = raw ? JSON.parse(raw) : {};
@@ -754,6 +755,7 @@ export default {
           return json({ok:true});
         }
       }
+      const evidence=await evidenceApi({path,post,b,user,sql,json,now,env,url,validPhoto:validAvatarJpeg});if(evidence)return evidence;
       const dispute=await disputeApi({path,post,b,user,sql,json,now,env,url});
       if(dispute)return dispute;
       const chat = await orderChat({path,post,b,user,sql,json,now,env,url,covers});
