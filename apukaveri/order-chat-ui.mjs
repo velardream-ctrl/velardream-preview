@@ -228,12 +228,12 @@ function createCallController({api,lang,peerAvatar,onEnabled,onNotice,beforeMedi
  const icons={audio:'<path d="M22 16.9v3a2 2 0 0 1-2.2 2 18 18 0 0 1-8-2.9 18 18 0 0 1-5.5-5.5 18 18 0 0 1-2.9-8A2 2 0 0 1 5.4 3h3a2 2 0 0 1 2 1.7l.5 3a2 2 0 0 1-.6 2l-1.3 1.3a14 14 0 0 0 5 5l1.3-1.3a2 2 0 0 1 2-.6l3 .5a2 2 0 0 1 1.7 2Z"/>',video:'<rect x="3" y="5" width="13" height="14" rx="2"/><path d="m16 10 5-3v10l-5-3"/>',mic:'<rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3"/>',end:'<path d="m3 17 2-5c4-3 10-3 14 0l2 5-5 1-1-4H9l-1 4z"/>'};
  const make=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text)e.textContent=text;return e;};
  const action=(type,label,fn)=>{const b=make("button","ak-call-action ak-call-"+type);b.type="button";b.title=label;b.setAttribute("aria-label",label);b.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+icons[type]+'</svg>';b.onclick=e=>{e.stopPropagation();fn(b);};return b;};
- let enabled=false,timer=null,working=false,polling=false,epoch=0,call=null,stream=null,pc=null,overlay=null,remote=null,local=null,avatar=null,status=null,controls=null,started=0,negotiated=false,remoteApplied=false,failures=0;
+ let enabled=false,timer=null,working=false,polling=false,epoch=0,call=null,stream=null,pc=null,overlay=null,remote=null,local=null,avatar=null,status=null,controls=null,started=0,negotiated=false,remoteApplied=false,failures=0,ending=null,remoteStream=null;
  const capable=()=>typeof RTCPeerConnection!=="undefined"&&!!navigator.mediaDevices?.getUserMedia;
- function clear(){epoch++;working=false;call=null;negotiated=remoteApplied=false;started=0;failures=0;if(pc){pc.onconnectionstatechange=null;pc.ontrack=null;pc.close();pc=null;}stream?.getTracks().forEach(t=>t.stop());stream=null;overlay?.remove();overlay=remote=local=avatar=status=controls=null;}
- function end(notice=false){const id=call?.id;clear();if(id)api("calls/end",{id}).catch(()=>{});if(notice)onNotice?.(words().closed);}
+ function clear(){epoch++;working=false;call=null;negotiated=remoteApplied=false;started=0;failures=0;if(pc){pc.onconnectionstatechange=null;pc.ontrack=null;pc.close();pc=null;}stream?.getTracks().forEach(t=>t.stop());stream=null;remoteStream=null;if(remote)remote.srcObject=null;if(local)local.srcObject=null;overlay?.remove();overlay=remote=local=avatar=status=controls=null;}
+ function end(notice=false){const id=call?.id;clear();if(id){const request=api("calls/end",{id}).catch(()=>{});ending=request;request.finally(()=>{if(ending===request)ending=null;});}if(notice)onNotice?.(words().closed);}
  function fail(){end();onNotice?.(words().error,true);}
- async function acquire(mode,version){beforeMedia?.();const s=await navigator.mediaDevices.getUserMedia({audio:true,video:mode==="video"});if(version!==epoch){s.getTracks().forEach(t=>t.stop());throw Error("cancelled");}stream=s;}
+ async function acquire(mode,version){beforeMedia?.();const s=await navigator.mediaDevices.getUserMedia({audio:true,video:mode==="video"});if(version!==epoch||!s.getAudioTracks().some(t=>t.readyState==="live")||mode==="video"&&!s.getVideoTracks().some(t=>t.readyState==="live")){s.getTracks().forEach(t=>t.stop());throw Error("Required media track unavailable");}stream=s;}
  function portrait(info){const box=make("div","ak-call-avatar"),pixels=peerAvatar(info.peer);if(hasAvatar(pixels)){const canvas=make("canvas");canvas.width=canvas.height=48;displayThumbnail(canvas,pixels);box.append(canvas);}else box.textContent=(info.alias||"?").charAt(0).toUpperCase();return box;}
  function show(){
   if(!call)return;const w=words();
@@ -253,24 +253,24 @@ function createCallController({api,lang,peerAvatar,onEnabled,onNotice,beforeMedi
    controls.append(action("end",call.state==="ringing"&&call.incoming?w.decline:w.end,()=>end()));
   }
  }
- async function start(order,mode,alias,peer){if(!enabled||!capable()||call||working)return;working=true;const v=++epoch;try{await acquire(mode,v);const result=await api("calls/start",{order,mode});if(v!==epoch){api("calls/end",{id:result.id}).catch(()=>{});return;}call={id:result.id,order_id:order,peer,alias,mode,state:"ringing",incoming:false};show();}catch{if(v===epoch)fail();}finally{if(v===epoch)working=false;}}
+ async function start(order,mode,alias,peer){if(!enabled||!capable()||call||working||ending)return;working=true;const v=++epoch;try{await acquire(mode,v);const result=await api("calls/start",{order,mode});if(v!==epoch){api("calls/end",{id:result.id}).catch(()=>{});return;}call={id:result.id,order_id:order,peer,alias,mode,state:"ringing",incoming:false};show();}catch{if(v===epoch)fail();}finally{if(v===epoch)working=false;}}
  function ensurePeer(){
   if(pc)return pc;
-  pc=new RTCPeerConnection({iceServers:[]});const connection=pc,version=epoch;
+  pc=new RTCPeerConnection({iceServers:[]});const connection=pc,version=epoch;remoteStream=new MediaStream();
   stream.getTracks().forEach(t=>connection.addTrack(t,stream));
-  connection.ontrack=e=>{if(version!==epoch||!remote)return;remote.srcObject=e.streams[0]||new MediaStream([e.track]);remote.hidden=call.mode!=="video"||!call.peer_video||!remote.srcObject.getVideoTracks().length;overlay.classList.toggle("ak-call-video-active",!remote.hidden);remote.play().catch(()=>{});};
+  connection.ontrack=e=>{if(version!==epoch||!remote||!remoteStream)return;const track=e.track;if(!remoteStream.getTracks().some(t=>t.id===track.id))remoteStream.addTrack(track);if(remote.srcObject!==remoteStream)remote.srcObject=remoteStream;show();remote.play().catch(()=>{});track.addEventListener("unmute",()=>{if(version===epoch&&remote){show();remote.play().catch(()=>{});}});};
   connection.onconnectionstatechange=()=>{if(version!==epoch)return;if(connection.connectionState==="connected"){started=started||Date.now();show();}else if(["failed","closed"].includes(connection.connectionState))fail();};
   return connection;
  }
  async function gather(connection){if(connection.iceGatheringState==="complete")return;await new Promise(resolve=>{let timeout;const done=()=>{clearTimeout(timeout);connection.removeEventListener("icegatheringstatechange",check);resolve();};const check=()=>{if(connection.iceGatheringState==="complete")done();};connection.addEventListener("icegatheringstatechange",check);timeout=setTimeout(done,8000);});}
  async function tick(){
-  if(polling||working||!timer)return;polling=true;const v=epoch;
-  try{const data=await api("calls/current");if(v!==epoch||!timer||working)return;const next=!!data.enabled&&capable();if(next!==enabled){enabled=next;onEnabled?.();}
+  if(polling||working||ending||!timer)return;polling=true;const v=epoch;
+  try{const data=await api("calls/current");if(v!==epoch||!timer||working||ending)return;const next=!!data.enabled&&capable();if(next!==enabled){enabled=next;onEnabled?.();}
    if(!next||!data.call){if(call){clear();onNotice?.(words().closed);}return;}
    if(call&&call.id!==data.call.id){clear();return;}
    call=data.call;show();
    if(call.state!=="accepted")return;
-   if(!stream){fail();return;}
+   if(!stream||!started&&call.accepted&&Date.now()-call.accepted>40000){fail();return;}
    const connection=ensurePeer(),id=call.id;
    if(!call.incoming&&!negotiated){negotiated=true;await connection.setLocalDescription(await connection.createOffer());await gather(connection);if(v!==epoch)return;await api("calls/signal",{id,kind:"offer",sdp:connection.localDescription.sdp});}
    if(call.incoming&&call.offer&&!negotiated){negotiated=true;await connection.setRemoteDescription({type:"offer",sdp:call.offer});await connection.setLocalDescription(await connection.createAnswer());await gather(connection);if(v!==epoch)return;await api("calls/signal",{id,kind:"answer",sdp:connection.localDescription.sdp});}

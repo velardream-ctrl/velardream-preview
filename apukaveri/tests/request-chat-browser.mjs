@@ -181,6 +181,8 @@ try{
     await player.locator(".chat-voice-seek").evaluate(n=>{n.value="0.5";n.dispatchEvent(new Event("input",{bubbles:true}));});
     let repeatLoads=0;const countLoads=r=>{if(new URL(r.url()).pathname==="/api/chat/pre/voice")repeatLoads++;};b.on("request",countLoads);await voice.click();await b.locator('.chat-bubble.own .chat-voice-play[aria-label="Пауза"]').waitFor();await voice.click();b.off("request",countLoads);assert.equal(repeatLoads,0);
    }
+   // Restore native getUserMedia: the recorder-only shim always returns an audio-only stream.
+   if(kind==="Chromium")await b.evaluate(()=>{delete navigator.mediaDevices.getUserMedia;});
    // Exercise real chat navigation plus a synthetic long service title in the list only.
    await b.route("**/api/chat/list",async route=>{
     const response=await route.fetch();const data=await response.json();const original=data.find(x=>x.id===id);
@@ -237,15 +239,28 @@ try{
     await buyer.grantPermissions(["camera","microphone"],{origin:base});await helper.grantPermissions(["camera","microphone"],{origin:base});
     env.CALLS_PILOT_ENABLED="true";env.CALLS_SIGNAL_KEY=Buffer.alloc(32,23).toString("base64");
     try{
-     for(const page of [a,b]){await page.goto(base+"/#chat");await page.locator('.chat-list-item[data-chat-order-id="'+agreementId+'"]').click();await page.locator(".ak-call-actions").waitFor();}
+     for(const page of [a,b]){
+      await page.goto(base+"/#chat");await page.reload(); // Fragment navigation alone does not reset media shims.
+      const native=await page.evaluate(async()=>{const s=await navigator.mediaDevices.getUserMedia({audio:true,video:true});const tracks={audio:s.getAudioTracks().length,video:s.getVideoTracks().length};s.getTracks().forEach(t=>t.stop());return tracks;});assert.deepEqual(native,{audio:1,video:1});
+      await page.locator('.chat-list-item[data-chat-order-id="'+agreementId+'"]').click();await page.locator(".ak-call-actions").waitFor();
+     }
+     const callEvents=[];for(const [page,label] of [[a,"customer"],[b,"helper"]])page.on("response",response=>{const path=new URL(response.url()).pathname;if(path.startsWith("/api/calls/")&&path!=="/api/calls/current")callEvents.push({label,path,status:response.status()});});
      await a.locator(".ak-call-actions .ak-call-audio").click();
      await b.locator(".ak-call-screen").waitFor();await b.locator('.ak-call-controls button[aria-label="Принять"]').click();
      for(const page of [a,b]){await page.waitForFunction(()=>/^\d+:\d\d$/.test(document.querySelector(".ak-call-status")?.textContent||""),{},{timeout:30000});assert.equal(await page.locator(".ak-call-avatar canvas").count(),1);}
      await a.locator('.ak-call-controls button[aria-label="Микрофон"]').click();assert.equal(await a.locator('.ak-call-controls button[aria-label="Микрофон"]').getAttribute("aria-pressed"),"true");
-     await a.locator(".ak-call-controls .ak-call-end").click();await b.locator(".ak-call-screen").waitFor({state:"detached"});
+     const ended=a.waitForResponse(r=>new URL(r.url()).pathname==="/api/calls/end"&&r.request().method()==="POST");
+     await a.locator(".ak-call-controls .ak-call-end").click();assert.equal((await ended).status(),200);await b.locator(".ak-call-screen").waitFor({state:"detached"});
+     console.log("PASS Chromium: connected audio call, mute, hangup");
      await a.locator(".ak-call-actions .ak-call-video").click();await b.locator('.ak-call-controls button[aria-label="Принять"]').click();
-     for(const page of [a,b]){await page.locator(".ak-call-video-active").waitFor({timeout:30000});await page.waitForFunction(()=>document.querySelector(".ak-call-remote")?.srcObject?.getVideoTracks().length>0);}
+     try{for(const page of [a,b]){
+      await page.locator(".ak-call-video-active").waitFor({timeout:30000});
+      await page.waitForFunction(()=>{const v=document.querySelector(".ak-call-remote");return v?.srcObject?.getVideoTracks().some(t=>t.readyState==="live")&&v.videoWidth>0&&v.videoHeight>0;},{},{timeout:30000});
+     }}catch(err){console.log("Synthetic call HTTP statuses",JSON.stringify(callEvents));for(const [page,label] of [[a,"customer"],[b,"helper"]])console.log(label,await page.evaluate(()=>{const v=document.querySelector(".ak-call-remote"),l=document.querySelector(".ak-call-local");return {status:document.querySelector(".ak-call-status")?.textContent||null,remoteTracks:v?.srcObject?.getTracks().map(t=>({kind:t.kind,state:t.readyState,muted:t.muted})),localTracks:l?.srcObject?.getTracks().map(t=>({kind:t.kind,state:t.readyState})),width:v?.videoWidth||0,height:v?.videoHeight||0};}));throw err;}
+     console.log("PASS Chromium: two-way video frames received");
      await a.locator('.ak-call-controls button[aria-label="Камера"]').click();await b.locator(".ak-call-avatar").waitFor();assert.equal(await b.locator(".ak-call-remote").isVisible(),false);
+     await a.locator('.ak-call-controls button[aria-label="Камера"]').click();await b.locator(".ak-call-video-active").waitFor();await b.waitForFunction(()=>document.querySelector(".ak-call-remote")?.videoWidth>0);
+     console.log("PASS Chromium: camera off/on and peer avatar fallback");
      await b.locator(".ak-call-controls .ak-call-end").click();await a.locator(".ak-call-screen").waitFor({state:"detached"});
     }finally{delete env.CALLS_PILOT_ENABLED;delete env.CALLS_SIGNAL_KEY;}
    }
