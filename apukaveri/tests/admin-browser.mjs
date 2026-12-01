@@ -20,7 +20,7 @@ const server=createServer(async(req,res)=>{
    const body=Buffer.concat(chunks);response=await worker.fetch(new Request(url,{method:req.method,headers:req.headers,...(body.length?{body}: {})}),env);
   }else if(["/admin-icon.svg","/admin-icon192.png"].includes(url.pathname))response=adminIconResponse(url.pathname);
   else {
-   const file=url.pathname==="/admin"?"admin.html":url.pathname.slice(1);
+   const file=url.pathname==="/admin"?"admin.html":url.pathname==="/"?"sandbox.html":url.pathname.slice(1);
    if(!/^[a-zA-Z0-9._-]+$/.test(file))throw Error("invalid asset");
    const data=await readFile(new URL(file,root));
    const mime=file.endsWith(".html")?"text/html; charset=utf-8":file.endsWith(".mjs")||file.endsWith(".js")?"text/javascript":file.endsWith(".svg")?"image/svg+xml":file.endsWith(".png")?"image/png":"application/json";
@@ -192,6 +192,19 @@ try{
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
  assert.equal(await page.locator('header .admin-app-mark').evaluate(img=>img.complete&&img.naturalWidth>0),true);
  assert.equal(await page.evaluate(async()=>{const img=new Image();img.src="/admin-icon192.png";await img.decode();return img.naturalWidth===192&&img.naturalHeight===192;}),true);
+ // Personal owner login and fast test role navigation in a new tab.
+ const named=await context.request.post(base+"/api/admin/team/owner",{headers:{Origin:base},data:{login:"owner",display_name:"Browser owner",password:"qa-named-owner-password-1234",confirm:true}});assert.equal(named.status(),200,await named.text());
+ await context.addCookies([{name:"ak_admin_session",value:named.headers()["set-cookie"].match(/ak_admin_session=([^;]+)/)[1],url:base,httpOnly:true,sameSite:"Strict"}]);
+ await page.goto(base+"/admin#team");const shortcuts=page.locator("#adminTestRoles");await shortcuts.waitFor();
+ await shortcuts.locator('input[type="checkbox"]').nth(0).check();await shortcuts.locator('input[type="checkbox"]').nth(1).check();
+ const popupPromise=context.waitForEvent("page");await shortcuts.locator('[data-test-role="customer"]').click();const popup=await popupPromise;
+ await popup.waitForURL(base+"/");assert.equal(new URL(page.url()).pathname,"/admin");
+ const customer=await (await context.request.get(base+"/api/me")).json();assert.equal(customer.pilot_role,"customer");
+ assert.equal(new URL(popup.url()).search,"");assert.equal(new URL(popup.url()).hash,"");
+ await popup.close();await page.reload();await shortcuts.waitFor();
+ const helperPromise=context.waitForEvent("page");await shortcuts.locator('[data-test-role="helper"]').click();const helperTab=await helperPromise;await helperTab.waitForURL(base+"/");
+ const helper=await (await context.request.get(base+"/api/me")).json();assert.equal(helper.pilot_role,"helper");assert.notEqual(helper.id,customer.id);await helperTab.close();
+ assert.equal((await context.request.get(base+"/api/admin/access")).status(),200);
  assert.deepEqual(errors,[]);
  console.log("PASS browser: mobile and desktop widths, owner role appointment, block, filters, theme, language and admin icons");
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
