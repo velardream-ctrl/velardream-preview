@@ -1,5 +1,7 @@
 import {registrationCopy,termsVersion,privacyVersion} from "../registration-terms.mjs";
-const keys=["terms","privacy","order","insurance","cancellation","disputes","tester_terms","tester_benefit"],langs=["fi","en","ru"];
+import {orderTerms,orderSafety,CONTRACT_TEMPLATE_VERSION} from "./order-contracts.mjs";
+import {demoInsuranceTerms} from "./insurance-demo.mjs";
+const keys=["terms","privacy","order","insurance","cancellation","disputes","tester_terms","tester_benefit","order_animal","order_home","order_restricted","order_free","insurance_payment"],langs=["fi","en","ru"];
 const validLogin=x=>typeof x==="string"&&/^[a-z0-9][a-z0-9._-]{2,39}$/.test(x);
 const validName=x=>typeof x==="string"&&x===x.trim()&&x.length>=2&&x.length<=60&&!/[\u0000-\u001f]/.test(x);
 const validPassword=x=>typeof x==="string"&&x.length>=16&&x.length<=128;
@@ -112,7 +114,7 @@ export async function teamApi(ctx){
    await sql("INSERT INTO events(actor,kind,detail) VALUES(?,'legal_draft_saved',?)",user.id,JSON.stringify({key,language,revision,hash})).run();
    return json({revision,hash,published:false},201);
   }
-  const r=registrationCopy[language],source=key==="terms"?{title:r.termsTitle,body:r.terms.join("\n\n"),consent_label:r.accept,version:termsVersion}:key==="privacy"?{title:r.privacyTitle,body:r.privacy,consent_label:r.acknowledge,version:privacyVersion}:null;
+  const r=registrationCopy[language],source=key==="terms"?{title:r.termsTitle,body:r.terms.join("\n\n"),consent_label:r.accept,version:termsVersion}:key==="privacy"?{title:r.privacyTitle,body:r.privacy,consent_label:r.acknowledge,version:privacyVersion}:key==="order"?{title:"Order agreement",body:orderTerms[language].join("\n\n"),consent_label:"",version:CONTRACT_TEMPLATE_VERSION}:key==="insurance"?{title:"Insurance exercise",body:demoInsuranceTerms[language].join("\n\n"),consent_label:"",version:"demo-insurance-2026-12-01.1"}:key.startsWith("order_")?{title:key,body:orderSafety[language][key.slice(6)],consent_label:"",version:CONTRACT_TEMPLATE_VERSION}:null;
   return json({key,language,drafts:rows,source,published:false});
  }
  return json({},405);
