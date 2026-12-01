@@ -134,6 +134,29 @@ try{
    assert.equal(await page.locator(".helper-steps button").count(),4);
    await page.locator('[data-helper-step="serviceFieldset"]').click();await checkStep("serviceFieldset");
    const volTile=page.locator(".service-tile").filter({has:page.locator('input[value="13"]')});assert.equal(await volTile.locator(".volunteer-icon").count(),1);assert.match(await volTile.innerText(),/Волонтёрство/);assert.match(await volTile.innerText(),/Бесплатно/);assert.equal(await volTile.locator(".access-paid").count(),0);
+   // Approval in a separate administrator session must unlock the already open helper form.
+   const furniture=categories.find(c=>c.ru==="Сборка мебели и мелкий ремонт");
+   assert.ok(furniture);
+   const paidChoice=page.locator('#serviceChoices input[value="'+furniture.id+'"]');
+   assert.equal(await paidChoice.isDisabled(),true);
+   await page.locator('#serviceChoices input[value="13"]').check();
+   const approvalContext=await browser.newContext({ignoreHTTPSErrors:true,serviceWorkers:"block"});
+   const auth=await approvalContext.request.post(base+"/api/admin/login",{headers:{Origin:base},data:{password:secret}});assert.equal(auth.status(),200);
+   const decision={action:"review",id:101,status:"approved",reasonCode:"verified",expectedStatus:"pending",expectedBusinessId:"1234567-1",expectedBusinessName:"Synthetic QA company",expectedReason:null};
+   const approval=await approvalContext.request.post(base+"/api/admin/helper-access",{headers:{Origin:base},data:decision});assert.equal(approval.status(),200,await approval.text());
+   await page.waitForFunction(id=>!document.querySelector('#serviceChoices input[value="'+id+'"]').disabled,furniture.id,{timeout:35000});
+   assert.equal(await page.locator('#serviceChoices input[value="13"]').isChecked(),true);
+   assert.equal(await paidChoice.isChecked(),false);
+   assert.match(await page.locator("#businessForm .cv-status").textContent(),/Подтвержд/);
+   await paidChoice.check();
+   const revoke=await approvalContext.request.post(base+"/api/admin/helper-access",{headers:{Origin:base},data:{...decision,status:"rejected",reasonCode:"other_rejected",reason:"Synthetic QA revocation",expectedStatus:"approved"}});assert.equal(revoke.status(),200,await revoke.text());
+   await page.waitForFunction(id=>document.querySelector('#serviceChoices input[value="'+id+'"]').disabled,furniture.id,{timeout:35000});
+   assert.equal(await paidChoice.isChecked(),false);assert.equal(await page.locator('#serviceChoices input[value="13"]').isChecked(),true);
+   await approvalContext.close();
+   // Restore the original persisted choices rather than saving test drafts.
+   await page.locator('#serviceChoices input[value="13"]').uncheck();
+   await page.locator('[data-helper-step="businessForm"]').click();await page.locator("#saveBusiness").click();await page.locator("#businessForm .cv-status").filter({hasText:"Ожидает проверки"}).waitFor();
+   console.log("PASS "+kind+": live business approval and revocation without losing service draft");
    for(const width of [320,390,768]){await page.setViewportSize({width,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));}
    await page.locator('#bottomNav [data-nav="home"]').click();
    await page.locator('.role-links [data-screen-link="calendar"]').click();

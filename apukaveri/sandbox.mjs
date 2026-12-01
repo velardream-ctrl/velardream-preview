@@ -642,7 +642,7 @@ function specialtyFields(kind,holder,preset){
 function renderProfileSpecialties(){
  const holder=el("profileSpecialties");if(!holder)return;holder.replaceChildren();
  for(const category of cats.filter(c=>selectedServices().includes(c.id)&&c.specialty_kind)){
-  const group=document.createElement("fieldset");const legend=document.createElement("legend");legend.textContent=category.icon+" "+category[locale];group.append(legend);
+  const group=document.createElement("fieldset");group.dataset.specialtyCategory=String(category.id);const legend=document.createElement("legend");legend.textContent=category.icon+" "+category[locale];group.append(legend);
   const list=document.createElement("div");list.className="specialty-list";
   const draw=()=>{list.replaceChildren();for(const key of selectedSpecialties.filter(k=>validSpecialty(category.specialty_kind,k))){const row=document.createElement("div");row.className="specialty-row";const label=document.createElement("span");label.textContent=specialtyLabel(key,locale);const remove=document.createElement("button");remove.type="button";remove.textContent=specialtyCopy[locale].remove;remove.onclick=()=>{selectedSpecialties=selectedSpecialties.filter(k=>k!==key);draw();};row.append(label,remove);list.append(row);}};draw();group.append(list);
   const read=specialtyFields(category.specialty_kind,group);const add=document.createElement("button");add.type="button";add.textContent=specialtyCopy[locale].add;add.onclick=()=>{const key=read();if(!key){noticeToast(specialtyCopy[locale].required,{error:true});return;}if(!selectedSpecialties.includes(key)){selectedSpecialties.push(key);draw();}};group.append(add);holder.append(group);
@@ -724,6 +724,7 @@ function selectHelperStep(id,{scroll=false}={}){
  const nav=el("helperSettings")?.querySelector(".helper-steps");if(!nav)return;
  const heading=el("helperSettings").querySelector("h2"),top=heading?.getBoundingClientRect().top??0;
  selectedHelperStep=id;
+ if(id==="serviceFieldset"||id==="businessForm")refreshBusinessAccess();
  for(const key of helperStepIds){const panel=el(key);if(panel)panel.hidden=key!==id;}
  for(const b of nav.querySelectorAll("[data-helper-step]")){if(b.dataset.helperStep===id)b.setAttribute("aria-current","step");else b.removeAttribute("aria-current");}
  if(scroll&&heading&&(top<0||nav.getBoundingClientRect().bottom>innerHeight-100))heading.scrollIntoView({block:"start"});
@@ -731,6 +732,61 @@ function selectHelperStep(id,{scroll=false}={}){
 function helperSteps(){
  const w=panelCopy[locale],ids=helperStepIds;
  return '<nav class="helper-steps" aria-label="'+cvCopy[locale].title+'">'+w.steps.map((label,i)=>'<button type="button" data-helper-step="'+ids[i]+'" aria-controls="'+ids[i]+'" '+(ids[i]===selectedHelperStep?'aria-current="step"':"")+'><span>'+(i+1)+'</span><small>'+label+'</small></button>').join("")+'</nav>';
+}
+function paintServiceAccess(tile,input,category,access){
+ const locked=me.pilot_role==="helper"&&!access?.free_allowed&&!access?.paid_allowed;
+ input.disabled=locked;tile.classList.toggle("service-locked",locked);
+ tile.querySelector(".service-access-badges")?.remove();
+ if(me.pilot_role==="helper"){
+  const w=panelCopy[locale],badges=document.createElement("span");badges.className="service-access-badges";
+  for(const [label,kind] of [[access?.free_allowed?w.free:null,"free"],[access?.paid_allowed?w.paid:null,"paid"],[locked?(category.business_paid?w.onlyBusiness:w.locked):null,"locked"]]){
+   if(label){const note=document.createElement("small");note.className="access-"+kind;note.textContent=label;badges.append(note);}
+  }
+  tile.querySelector(".service-tile-content")?.append(badges);
+ }
+ return locked;
+}
+function applyBusinessAccess(current){
+ if(!me||me.id!==current.id||me.pilot_role!=="helper"||current.pilot_role!=="helper")return;
+ const prev=me.business?.status||"none",status=current.business?.status||"none";
+ const signature=p=>JSON.stringify((p||[]).map(x=>[x.category,!!x.free_allowed,!!x.paid_allowed]).sort((a,b)=>a[0]-b[0]));
+ const changed=signature(me.permissions)!==signature(current.permissions);
+ const decisionChanged=JSON.stringify(me.business)!==JSON.stringify(current.business);
+ if(!changed&&!decisionChanged)return;
+ const clean=formBaselines.services===formFingerprint("services");
+ me={...me,business:current.business,permissions:current.permissions};
+ if(changed){
+  for(const input of el("serviceChoices")?.querySelectorAll('input[type="checkbox"]')||[]){
+   const category=cats.find(c=>c.id===Number(input.value));if(!category)continue;
+   const locked=paintServiceAccess(input.closest(".service-tile"),input,category,me.permissions?.find(x=>x.category===category.id));
+   if(locked&&input.checked){
+    input.checked=false;
+    if(category.specialty_kind){selectedSpecialties=selectedSpecialties.filter(k=>!validSpecialty(category.specialty_kind,k));el("profileSpecialties")?.querySelector('[data-specialty-category="'+category.id+'"]')?.remove();}
+   }
+  }
+  if(el("serviceChoices"))updateServiceCount();
+  if(clean)markFormSaved("services");
+ }
+ const box=el("businessForm");
+ if(box){
+  const approved=["approved","test_approved"].includes(status),cards=box.querySelectorAll(".business-status-cards .status-card");
+  cards[0]?.classList.toggle("selected",!approved);cards[1]?.classList.toggle("selected",approved);
+  const label=box.querySelector(".cv-status");if(label)label.textContent=businessCopy[locale][status]||businessCopy[locale].none;
+  const decision=el("businessDecisionReason");if(decision){decision.textContent=reviewReasonText(me.business?.review_reason,locale);decision.hidden=!decision.textContent;}
+ }
+ if(prev!==status){
+  const messages={ru:{approved:"Предприятие подтверждено. Теперь можно выбрать разрешённые платные услуги.",test_approved:"Тестовый допуск подтверждён. Выберите разрешённые услуги.",other:"Статус проверки предприятия изменился. Доступность услуг обновлена."},fi:{approved:"Yritys hyväksytty. Voit valita sallitut maksulliset palvelut.",test_approved:"Testilupa hyväksytty. Valitse sallitut palvelut.",other:"Yrityksen tarkistustila muuttui. Palveluoikeudet päivitettiin."},en:{approved:"Business approved. You can now select eligible paid services.",test_approved:"Test access approved. Select eligible services.",other:"Business review status changed. Service permissions updated."}}[locale];
+  noticeToast(messages[status]||messages.other,{dest:"profile"});
+ }
+}
+let businessAccessSync=null;
+function refreshBusinessAccess(){
+ if(businessAccessSync||!me||me.pilot_role!=="helper"||offlineMode||document.hidden||pendingWrites)return businessAccessSync;
+ const account=me;
+ businessAccessSync=api("me").then(current=>{
+  if(me===account&&!pendingWrites&&!offlineMode&&current.id===account.id)applyBusinessAccess(current);
+ }).catch(()=>{}).finally(()=>{businessAccessSync=null;});
+ return businessAccessSync;
 }
 function showServiceChoices(){
   const holder=el("serviceChoices");
@@ -746,7 +802,7 @@ function showServiceChoices(){
     const check=document.createElement("span");check.className="service-tile-check";check.setAttribute("aria-hidden","true");check.textContent="✓";
     top.append(icon,check);
     const title=document.createElement("span");title.className="service-tile-name";title.textContent=category[locale];
-    content.append(top,title);if(me.pilot_role==="helper"){const w=panelCopy[locale],badges=document.createElement("span");badges.className="service-access-badges";for(const [label,kind] of [[access?.free_allowed?w.free:null,"free"],[access?.paid_allowed?w.paid:null,"paid"],[locked?(category.business_paid?w.onlyBusiness:w.locked):null,"locked"]]){if(label){const note=document.createElement("small");note.className="access-"+kind;note.textContent=label;badges.append(note);}}content.append(badges);if(locked)tile.classList.add("service-locked");}tile.append(input,content);holder.append(tile);
+    content.append(top,title);tile.append(input,content);paintServiceAccess(tile,input,category,access);holder.append(tile);
     input.addEventListener("change",()=>{updateServiceCount();renderProfileSpecialties();el("serviceNotice").textContent="";});
   }
   updateServiceCount();renderProfileSpecialties();
@@ -877,6 +933,7 @@ function navigateScreen(key,{historyMode="push",resetScroll=true}={}){
   if(historyMode==="push"&&location.hash!==hash)history.pushState(null,"",hash);
   if(historyMode==="replace"&&location.hash!==hash)history.replaceState(null,"",hash);
   if(resetScroll&&changed)window.scrollTo(0,0);
+  if(key==="profile"||key==="calendar")refreshBusinessAccess();
   if(key==="calendar")calendarController?.refresh();
   if(key==="support")refreshSiteFeedback().catch(()=>{});
   if(key==="contracts")document.querySelector('[data-app-screen="contracts"] .contracts-panel')?.load?.();
@@ -2366,7 +2423,7 @@ function requestLiveSync(){
     syncRunning=true;
     try{
       const edit=document.querySelector(".order-time-editor:not([hidden])");
-      await Promise.allSettled([refreshSiteFeedback(),chatUI.refresh(),edit?Promise.allSettled([refreshWallet(),refreshUnread()]):orders(true)]);
+      await Promise.allSettled([refreshBusinessAccess(),refreshSiteFeedback(),chatUI.refresh(),edit?Promise.allSettled([refreshWallet(),refreshUnread()]):orders(true)]);
     }finally{
       syncRunning=false;
       if(syncAgain){syncAgain=false;requestLiveSync();}
@@ -2381,7 +2438,7 @@ async function restoreConnection(){
       const current=await api("me");
       if(offlineMode)return;
       if(offlineBoot||current.id!==me.id||current.pilot_role!==me.pilot_role){clearToasts();orderSnapshot="";await refresh();return;}
-      me=current;showCurrentRole();ensureLiveConnection();requestLiveSync();checkRelease();
+      applyBusinessAccess(current);me=current;showCurrentRole();ensureLiveConnection();requestLiveSync();checkRelease();
     }catch(error){
       if(error.status===401){clearOfflineSnapshot();setOffline(false);me=null;stopLiveConnection();render();noticeToast(offlineWords().expired,{error:true});}
       // A network failure never means that the user has signed out.
