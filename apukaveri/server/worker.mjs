@@ -455,6 +455,21 @@ export default {
       if (!user) return json({}, 401);
       // Explicit route allowlist: delegated roles cannot reach finance, policy, dispute decisions or owner secrets.
       const staff=adminMode&&user.owner!==1&&["admin","moderator"].includes(user.staff_role);
+      // Backup service is private. Never expose database dumps, signed URLs or export credentials.
+      if(path.startsWith("/api/admin/backups")){
+        if(!adminMode||user.owner!==1)return json({},403);
+        if(!env.BACKUP_SERVICE)return json({configured:false,items:[]},503);
+        const op=path==="/api/admin/backups"&&!post?"list":path==="/api/admin/backups/create"&&post?"create":path==="/api/admin/backups/status"&&!post?"status":null;
+        if(!op)return json({},404);
+        if(op==="create"&&b.confirm!==true)return json({error:"backup_confirmation_required"},400);
+        const id=url.searchParams.get("id");if(op==="status"&&(!id||!/^ak-backup-[0-9]{10,13}$/.test(id)))return json({},400);
+        try{
+          const r=await env.BACKUP_SERVICE.fetch("https://backup.internal/"+op+(op==="status"?"?id="+encodeURIComponent(id):""),{method:post?"POST":"GET"});
+          const data=await r.json();
+          if(op==="create"&&r.ok)await sql("INSERT INTO events(actor,kind,detail) VALUES(?,'backup_requested',?)",user.id,data.id).run();
+          return json(data,r.status);
+        }catch{return json({error:"backup_service_unavailable"},503);}
+      }
       if(adminMode){const team=await teamApi(teamContext);if(team)return team;}
       if(staff&&!["/api/admin","/api/admin/access","/api/admin/users","/api/admin/users/manage"].includes(path))return json({},403);
       const insuranceDemo=await insuranceDemoAdmin({path,post,b,user,env,sql,json});if(insuranceDemo)return insuranceDemo;
