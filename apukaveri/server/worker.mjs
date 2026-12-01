@@ -46,7 +46,7 @@ function validAvatarJpeg(value){
 // Pilot display names are pseudonyms, not verified identity or contact details.
 export function validDisplayName(value) {
   return typeof value==="string" && value===value.trim() && value.length>=2 && value.length<=40 &&
-    /^[\p{L}\p{N}][\p{L}\p{M}\p{N} .’'_-]*$/u.test(value) &&
+    /^[\p{L}\p{N}][\p{L}\p{M}\p{N} .·’'_-]*$/u.test(value) &&
     !/\d{6,}/.test(value);
 }
 const fail = (status, message) => {
@@ -895,12 +895,9 @@ export default {
       }
       if (path === "/api/profile" && post) {
         if(user.pilot_role==="helper"&&b.available===true&&!await sql("SELECT 1 FROM profiles WHERE user=? AND length(trim(helper_bio))>=30 AND length(trim(helper_experience))>=10",user.id).first())return json({error:"helper_cv_required"},409);
-        if (
-          (b.languages !== undefined && !validLanguages(b.languages)) ||
-          !validDisplayName(b.alias) ||
-          !(await activeCity(b.city))
-        )
-          return json({}, 400);
+        if(b.languages!==undefined&&!validLanguages(b.languages))return json({error:"invalid_profile_languages"},400);
+        if(!validDisplayName(b.alias))return json({error:"invalid_profile_name"},400);
+        if(!await activeCity(b.city))return json({error:"invalid_profile_city"},400);
         const services=b.services===undefined?[b.category]:b.services;
         if (!Array.isArray(services)||services.length<1||services.length>100||
             !services.every(Number.isSafeInteger)||new Set(services).size!==services.length)

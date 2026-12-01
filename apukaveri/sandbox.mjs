@@ -2137,7 +2137,10 @@ el("app").onclick = async (e) => {
         showSavedServices();markFormSaved("services");
         noticeToast(servicesCopy[locale].saved,{dest:"profile"});
         await orders();
-      } catch(error) {noticeToast(servicesCopy[locale].error,{error:true});}
+      } catch(error) {
+        const messages={ru:{invalid_profile_name:"Проверьте отображаемое имя в профиле.",invalid_profile_city:"Выберите доступный город в профиле.",invalid_profile_languages:"Проверьте языки в профиле.",invalid_services:"Выберите доступные услуги заново.",invalid_specialty:"Укажите специализацию выбранных услуг.",helper_cv_required:"Заполните описание и опыт работы.",helper_access_denied:"Для выбранной услуги нет допуска. Проверьте статус исполнителя."},fi:{invalid_profile_name:"Tarkista profiilin nimi.",invalid_profile_city:"Valitse käytettävissä oleva kaupunki.",invalid_profile_languages:"Tarkista profiilin kielet.",invalid_services:"Valitse sallitut palvelut uudelleen.",invalid_specialty:"Valitse palvelun erikoisala.",helper_cv_required:"Täytä esittely ja kokemus.",helper_access_denied:"Palveluun ei ole käyttöoikeutta. Tarkista auttajan asema."},en:{invalid_profile_name:"Check your profile display name.",invalid_profile_city:"Select an available city.",invalid_profile_languages:"Check your profile languages.",invalid_services:"Select eligible services again.",invalid_specialty:"Select the required specialty.",helper_cv_required:"Complete your introduction and experience.",helper_access_denied:"You are not eligible for the selected service. Check your helper status."}}[locale];
+        noticeToast(messages[error.code]||servicesCopy[locale].error,{error:true});
+      }
       finally{target.disabled=false;updateServiceCount();}
       return;
     }
