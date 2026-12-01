@@ -700,7 +700,16 @@ function businessReviewPanel(){
  const panel=n("section",null,"business-review-panel");panel.id="businessReviewPanel";panel.append(n("p",w.note),n("div",null,"business-review-counts"));
  const filters=n("div",null,"business-review-filters");for(const key of ["all","test_approved","none"]){const b=n("button",w[key]);b.type="button";b.dataset.businessExtraFilter=key;b.onclick=()=>{if(businessReviewDraft(panel))return supportNotice(w.draft);businessFilter=key;drawBusinessReviews(panel);};filters.append(b);}
  const search=n("input");search.type="search";search.value=businessSearch;search.placeholder=w.search;search.setAttribute("aria-label",w.search);search.oninput=()=>{if(businessReviewDraft(panel)){search.value=businessSearch;return supportNotice(w.draft);}businessSearch=search.value;drawBusinessReviews(panel);};
- const refresh=n("button",w.refresh);refresh.type="button";refresh.onclick=()=>refreshBusinessReviews(true);panel.append(filters,search,refresh,n("p",null,"business-review-error"),n("div",null,"business-review-list"));
+ const c=ytjCopy[lang],short={ru:{copy:"Копировать",check:"Копировать и открыть"},fi:{copy:"Kopioi",check:"Kopioi ja avaa"},en:{copy:"Copy",check:"Copy and open"}}[lang],manualTools=n("div",null,"business-ytj-actions"),manualStatus=n("p",null,"business-copy-status");
+ manualTools.dataset.manualYtj="1";manualStatus.setAttribute("role","status");
+ const manualCopy=n("button",short.copy);manualCopy.setAttribute("aria-label",c.copy);manualCopy.type="button";manualCopy.dataset.manualCopyYtj="1";
+ const manualLink=n("a",short.check);manualLink.href="https://www.ytj.fi/index.html";manualLink.target="_blank";manualLink.rel="noopener noreferrer";manualLink.dataset.manualOpenYtj="1";
+ const validNumber=()=>/^\d{7}-\d$/.test(search.value);
+ const syncManual=()=>{manualCopy.disabled=!validNumber();manualStatus.textContent="";manualLink.textContent=validNumber()?short.check:w.check;manualLink.setAttribute("aria-label",validNumber()?c.check:w.check);};
+ const copyManual=async()=>{if(!validNumber())return;const ok=await copyBusinessId(search);manualStatus.textContent=ok?c.copied:c.manual;if(!ok)search.select();};
+ manualCopy.onclick=()=>{void copyManual();};manualLink.addEventListener("click",()=>{void copyManual();});search.addEventListener("input",syncManual);syncManual();
+ manualTools.append(manualCopy,manualLink);
+ const refresh=n("button",w.refresh);refresh.type="button";refresh.onclick=()=>refreshBusinessReviews(true);panel.append(filters,search,manualTools,manualStatus,refresh,n("p",null,"business-review-error"),n("div",null,"business-review-list"));
  drawBusinessReviews(panel);queueMicrotask(()=>refreshBusinessReviews(true));return panel;
 }
 const invitationCopy={
