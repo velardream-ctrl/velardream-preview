@@ -1319,7 +1319,7 @@ function render() {
       button(16) + '</div>' + (me.pilot_role==="helper"?"</section></div></div>":"")+
       '</div></article><article id="customerOrders"><h2>' +
       (me.pilot_role === "helper" ? w[3] : w[2]) +
-      '</h2><div id="createOrderFields"'  + (me.pilot_role === 'helper' ? ' hidden' : '') + '>'+catalogueMarkup()+'<p>' + w[9] + '</p><label><span id="orderMunicipalityLabel">' + orderMunicipality + '</span><select id="orderMunicipality" required></select></label>' +
+      '</h2><p class="pilot-policy-note" id="insurancePilotNotice">'+{fi:"Vakuutus ei ole käytössä. Vakuutusmaksuja ei veloiteta eikä tilauksilla ole Apukaverin vakuutusturvaa.",en:"Insurance is not connected. No premium is charged and orders have no Apukaveri insurance coverage.",ru:"Страхование не подключено. Взнос не начисляется, страхового покрытия Apukaveri по заказам пока нет."}[locale]+'</p><div id="createOrderFields"'  + (me.pilot_role === 'helper' ? ' hidden' : '') + '>'+catalogueMarkup()+'<p>' + w[9] + '</p><label><span id="orderMunicipalityLabel">' + orderMunicipality + '</span><select id="orderMunicipality" required></select></label>' +
       field(13, '<select id="orderCity" required></select>') +
       '<div id="orderSpecialty" hidden></div>' +
       '<label class="task-description-field"><strong>'+taskCopy[locale].title+'</strong><textarea id="orderDescription" required minlength="10" maxlength="2000" rows="4" aria-describedby="orderDescriptionHint" placeholder="'+taskCopy[locale].placeholder+'"></textarea><small id="orderDescriptionHint">'+taskCopy[locale].hint+'</small></label>' +
