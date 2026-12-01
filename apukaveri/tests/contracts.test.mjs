@@ -1,0 +1,65 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {database} from "../server/local.mjs";
+import worker,{password} from "../server/worker.mjs";
+import {CONTRACT_TEMPLATE_VERSION} from "../server/order-contracts.mjs";
+
+test("pilot agreement is bilateral, access-controlled, immutable and revision-specific",async()=>{
+ const db=database(),origin="https://pilot.example.invalid",pass="qa-contract-password-1234",secret="qa-contract-owner-password-123456",env={MODE:"synthetic",DB:db,invitationPilot:true,PILOT_ADMIN_PASSWORD:secret};
+ const run=(q,...args)=>db.prepare(q).bind(...args).run(),one=(q,...args)=>db.prepare(q).bind(...args).first();
+ for(const [id,role] of [[101,"customer"],[102,"helper"],[103,"customer"]]){
+  run("INSERT INTO accounts(id,email,password,verified,pilot_role) VALUES(?,?,?,1,?)",id,"demo-contract"+id+"@example.invalid",await password(pass,"contract-"+id),role);
+  run("INSERT INTO profiles(user,alias,city) VALUES(?,?,'Kitee')",id,"Test participant "+id);
+ }
+ const start=Math.ceil(Date.now()/60000)*60000+86400000;
+ run("INSERT INTO orders(id,customer,provider,category,city,start,end,kind,labour,reimbursement,fee,percent,model,task_description) VALUES(901,101,102,3,'Kitee',?,?,'planned',5000,1000,750,15,'online','Synthetic dog walking agreement')",start,start+3600000);
+ const call=(path,body,cookie)=>worker.fetch(new Request(origin+"/api/"+path,{method:body===undefined?"GET":"POST",headers:{...(body===undefined?{}:{"Content-Type":"application/json",Origin:origin}),...(cookie?{Cookie:cookie}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})}),env);
+ const ok=async(r)=>{assert.equal(r.status,200,await r.clone().text());return r;};
+ const cookie=r=>r.headers.get("Set-Cookie").split(";")[0];
+ const sign=async id=>cookie(await ok(await call("login",{email:"demo-contract"+id+"@example.invalid",password:pass})));
+ const customer=await sign(101),helper=await sign(102),outsider=await sign(103),owner=cookie(await ok(await call("admin/login",{password:secret})));
+ const detail=async who=>(await (await ok(await call("contracts?id=901",undefined,who))).json());
+ const first=await detail(customer),other=await detail(helper);
+ assert.equal(first.status,"pending");assert.equal(first.current.id,null);assert.equal(first.current.hash,other.current.hash);
+ assert.equal(first.current.snapshot.template_version,CONTRACT_TEMPLATE_VERSION);
+ assert.equal(first.current.snapshot.pilot,true);assert.equal(first.current.snapshot.order.labour,5000);
+ assert.equal(first.current.snapshot.order.reimbursement,1000);assert.equal(first.current.snapshot.order.fee,750);
+ assert.ok(first.current.snapshot.terms.ru.some(t=>t.includes("животным")));
+ assert.equal((await call("contracts?id=901",undefined,outsider)).status,404);
+ assert.equal((await call("contracts?id=901")).status,401);
+ assert.equal((await (await ok(await call("contracts",undefined,outsider))).json()).items.length,0);
+ assert.ok([401,403].includes((await call("admin/contracts",undefined,customer)).status));
+ const approval={id:901,hash:first.current.hash,language:"ru",accepted:true};
+ assert.equal((await call("contracts",{...approval,accepted:false},customer)).status,400);
+ assert.equal((await call("contracts",{...approval,amount:0},customer)).status,400);
+ assert.equal((await call("contracts",{...approval,hash:"0".repeat(64)},customer)).status,409);
+ assert.equal((await call("contracts",approval,outsider)).status,404);
+ assert.equal((await call("admin/contracts",approval,owner)).status,403);
+ await ok(await call("contracts",approval,customer));await ok(await call("contracts",approval,customer));
+ const oneParty=await detail(helper);assert.equal(oneParty.current.acceptances.length,1);assert.equal(oneParty.current.acceptances[0].actor,101);
+ // Profile and category text changes must not alter an already accepted snapshot.
+ run("UPDATE profiles SET alias='Changed alias' WHERE user=101");
+ assert.equal((await detail(helper)).current.hash,first.current.hash);
+ await ok(await call("contracts",{...approval,language:"fi"},helper));
+ const both=await detail(customer);assert.equal(both.status,"accepted");assert.equal(both.current.acceptances.length,2);
+ assert.equal(both.current.snapshot.parties.customer.alias,"Test participant 101");
+ assert.equal(both.current.acceptances.find(a=>a.actor===102).language,"fi");
+ assert.equal(both.can_accept,false);
+ const listed=(await (await ok(await call("contracts",undefined,customer))).json()).items[0];
+ assert.equal(listed.accepted,2);assert.equal(listed.total,6750);
+ const inspected=await (await ok(await call("admin/contracts?id=901",undefined,owner))).json();
+ assert.equal(inspected.current.hash,both.current.hash);assert.equal(inspected.can_accept,false);
+ assert.throws(()=>run("UPDATE order_contract_versions SET snapshot='{}' WHERE id=?",both.current.id),/immutable_contract/);
+ assert.throws(()=>run("DELETE FROM order_contract_acceptances WHERE contract_id=?",both.current.id),/immutable_contract/);
+ assert.throws(()=>run("INSERT INTO order_contract_acceptances(contract_id,actor,role,language,document_hash,accepted_at) VALUES(?,103,'customer','ru',?,?)",both.current.id,both.current.hash,Date.now()),/invalid_contract_acceptance/);
+ const move=await call("chat/propose",{id:901,kind:"move",reason:"Synthetic agreed time change",revision:one("SELECT revision FROM orders WHERE id=901").revision,start:start+7200000,end:start+10800000},customer);assert.equal(move.status,201,await move.clone().text());
+ await ok(await call("chat/decide",{id:901,proposal:one("SELECT id FROM order_proposals WHERE order_id=901 AND status='pending'").id,decision:"accepted"},helper));
+ const changed=await detail(customer);assert.notEqual(changed.current.hash,both.current.hash);assert.equal(changed.current.acceptances.length,0);assert.equal(changed.history.length,1);assert.equal(changed.history[0].hash,both.current.hash);
+ assert.equal((await call("contracts",approval,helper)).status,409);
+ await ok(await call("contracts",{...approval,hash:changed.current.hash},customer));
+ const cancel=await call("chat/propose",{id:901,kind:"cancel",reason:"Synthetic cancellation",revision:one("SELECT revision FROM orders WHERE id=901").revision},customer);assert.equal(cancel.status,201,await cancel.clone().text());
+ await ok(await call("chat/decide",{id:901,proposal:one("SELECT id FROM order_proposals WHERE order_id=901 AND status='pending'").id,decision:"accepted"},helper));
+ const cancelled=await detail(helper);assert.equal(cancelled.status,"cancelled");assert.equal(cancelled.can_accept,false);assert.equal((await call("contracts",{...approval,hash:changed.current.hash},helper)).status,409);
+ assert.equal(one("SELECT COUNT(*) n FROM order_contract_acceptances").n,3);
+ assert.equal(one("SELECT COUNT(*) n FROM test_wallet_entries").n,0);
+});

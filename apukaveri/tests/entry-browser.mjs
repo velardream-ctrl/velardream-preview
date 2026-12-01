@@ -54,7 +54,7 @@ try{
    await page.locator("#email").fill("demo-browserqa@example.invalid");await page.locator("#pwd").fill(pass);
    await page.locator('[data-action="7"]').click();
    await page.locator('.role-choice.helper[aria-pressed="true"]').waitFor();
-   assert.equal(await page.locator(".role-links button").count(),7);
+   assert.equal(await page.locator(".role-links button").count(),8);
    assert.equal(await page.locator(".role-links.helper button").last().getAttribute("data-screen-link"),"support");
    assert.equal(await page.locator(".volunteer-card .volunteer-icon").count(),1);
    page.on("dialog",d=>d.accept());
@@ -62,7 +62,7 @@ try{
    await page.locator('.role-choice.customer[aria-pressed="true"]').waitFor();
    assert.equal(await page.locator(".volunteer-card").count(),0);
    assert.equal(await page.locator(".role-menu-label").count(),0);
-   assert.equal(await page.locator(".role-links.customer button").count(),8);
+   assert.equal(await page.locator(".role-links.customer button").count(),9);
    assert.equal(await page.locator(".role-links.customer button").last().getAttribute("data-screen-link"),"support");
    assert.equal(await page.locator(".role-links.customer button").first().getAttribute("data-screen-link"),"helpers");
    assert.equal(await page.locator(".role-directory-link svg").count(),1);

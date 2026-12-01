@@ -230,6 +230,21 @@ try{
    await evidence.getByRole("button",{name:"Открыть материал",exact:true}).click();
    assert.match(await evidence.getByRole("link",{name:"Скачать оригинал"}).getAttribute("href"),/download=1$/);
    await b.evaluate(()=>document.querySelector("#qaEvidence").remove());
+   // Real two-party agreement through the authenticated user archive.
+   const agreementId=run("INSERT INTO orders(customer,provider,category,city,start,end,kind,labour,fee,percent,model,task_description) VALUES(101,102,3,'Kitee',?,?,'planned',2500,375,15,'online','Synthetic agreement UI check')",start+14400000,start+18000000).meta.last_row_id;
+   async function reviewAgreement(page){
+    await page.goto(base+"/#contracts");
+    const panel=page.locator('[data-app-screen="contracts"] .contracts-panel');await panel.waitFor();
+    await panel.locator(".contract-list-card").filter({hasText:"AK-"+String(agreementId).padStart(6,"0")}).click();
+    await panel.locator(".contract-document").first().waitFor();
+    assert.match(await panel.locator(".contract-document").first().innerText(),/Synthetic agreement UI check/);
+    const checkbox=panel.locator(".contract-consent input"),submit=panel.locator(".contract-consent+button");
+    assert.equal(await submit.isEnabled(),false);await checkbox.check();assert.equal(await submit.isEnabled(),true);
+    await submit.click();await checkbox.waitFor({state:"detached"});
+    for(const width of [320,390,768]){await page.setViewportSize({width,height:844});assert.ok(await panel.evaluate(e=>document.documentElement.scrollWidth<=innerWidth+1&&e.getBoundingClientRect().right<=innerWidth+1),"agreement layout "+width);}
+   }
+   await reviewAgreement(a);await reviewAgreement(b);
+   const v=await (await buyer.request.get(base+"/api/contracts?id="+agreementId)).json();assert.equal(v.status,"accepted");assert.equal(v.current.acceptances.length,2);
    assert.deepEqual(errors,[]);
    await buyer.close();await helper.close();
    console.log("PASS "+kind+": task field, mandatory validation, recipient identity, message edit and deletion");
