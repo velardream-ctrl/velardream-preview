@@ -93,6 +93,13 @@ try{
  await page.waitForFunction(()=>!document.querySelector("#insurance-rate")?.disabled);
  assert.equal(await page.locator("#insurance-enabled").isChecked(),false);
  assert.equal(await page.locator("#insurance-enabled").isDisabled(),true);
+ await page.waitForFunction(()=>!document.querySelector("#insurance-demo-enabled")?.disabled);
+ const demoSwitch=page.locator("#insurance-demo-enabled");assert.equal(await demoSwitch.isChecked(),false);
+ const on=page.waitForResponse(r=>r.url().endsWith("/api/admin/insurance/demo")&&r.request().method()==="POST");await demoSwitch.check();assert.equal((await on).status(),200);
+ await page.waitForFunction(()=>!document.querySelector("#insurance-demo-enabled")?.disabled);
+ assert.equal(await page.locator("#insurance-enabled").isChecked(),false);
+ assert.equal(await page.locator("#insurance-enabled").isDisabled(),true);
+ const off=page.waitForResponse(r=>r.url().endsWith("/api/admin/insurance/demo")&&r.request().method()==="POST");await demoSwitch.uncheck();assert.equal((await off).status(),200);
  await page.locator("#insurance-provider").selectOption("qover");
  await page.locator("#insurance-rate").fill("3");
  const insuranceSave=await Promise.all([page.waitForResponse(r=>r.url().endsWith("/api/admin/insurance")&&r.request().method()==="POST"),page.locator("#insuranceAdmin").getByRole("button",{name:"Сохранить черновик",exact:true}).click()]);
