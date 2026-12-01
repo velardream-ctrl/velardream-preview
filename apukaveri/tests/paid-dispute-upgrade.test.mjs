@@ -26,7 +26,22 @@ test("upgrade 29 to 30 preserves existing order and applies post-payment decisio
  assert.deepEqual(snapshot(),before);
  assert.equal(one("SELECT total FROM paid_dispute_basis WHERE order_id=104").total,11500);
  const id=one("SELECT id FROM order_disputes WHERE order_id=104").id;
+ // Adversarial regression: wrong actor, forged payment basis, inflated refund and duplicate decision.
+ const beforeAttempts=snapshot();
+ const decision=(actor,total,amount,credit,helper)=>run("INSERT INTO paid_dispute_decisions VALUES(?,104,?,'refund',?,1500,?,?,?,'Test decision',?)",id,actor,total,amount,credit,helper,now);
+ assert.throws(()=>decision(101,11500,5000,652,4348));
+ assert.throws(()=>decision(102,11500,5000,652,4348));
+ assert.throws(()=>decision(103,12000,5000,625,4375));
+ assert.throws(()=>decision(103,11500,12000,1565,10435));
+ assert.throws(()=>decision(103,11500,5000,5000,0));
+ assert.deepEqual(snapshot(),beforeAttempts);
+ assert.equal(one("SELECT count(*) n FROM paid_dispute_decisions").n,0);
  run("INSERT INTO paid_dispute_decisions VALUES(?,104,103,'refund',11500,1500,5000,652,4348,'Test decision',?)",id,now);
+ const afterDecision=snapshot();
+ assert.throws(()=>decision(103,11500,5000,652,4348));
+ assert.throws(()=>run("UPDATE paid_dispute_decisions SET amount=1 WHERE dispute_id=?",id));
+ assert.throws(()=>run("DELETE FROM paid_dispute_decisions WHERE dispute_id=?",id));
+ assert.deepEqual(snapshot(),afterDecision);
  let s=one("SELECT * FROM paid_dispute_status WHERE dispute_id=?",id);
  assert.equal(s.returned,2652);assert.equal(s.debt,2348);
  assert.equal(one("SELECT status FROM order_disputes WHERE id=?",id).status,"resolved");
@@ -40,4 +55,10 @@ test("upgrade 29 to 30 preserves existing order and applies post-payment decisio
  assert.equal(one("PRAGMA integrity_check").integrity_check,"ok");
  assert.equal(db.prepare("PRAGMA foreign_key_check").all().length,0);
  db.close();
+});
+
+
+test("dispute amount summary preserves zero and distinguishes absent refunds",async()=>{
+ const {disputeAmountLines}=await import("../order-chat-ui.mjs");
+ for(const locale of ["ru","fi","en"]){const lines=disputeAmountLines(locale,5200,2700,0);const fmt=v=>new Intl.NumberFormat(locale,{style:"currency",currency:"EUR"}).format(v/100);assert.equal(lines.length,3);assert.ok(lines[0].includes(fmt(5200)));assert.ok(lines[1].includes(fmt(2700)));assert.ok(lines[2].includes(fmt(0)));assert.equal(disputeAmountLines(locale,null,null,null).length,2);assert.ok(!disputeAmountLines(locale,null,null,null).join(" ").includes(fmt(0)));}
 });
