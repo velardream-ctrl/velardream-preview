@@ -133,10 +133,23 @@ test("required task, correct recipient, author-only revisions and promotion",asy
  assert.equal((await call(evQuery,undefined,outsider)).status,404);
  assert.deepEqual(await (await call(evQuery,undefined,helper)).json(),{note});
  assert.equal((await call(evidencePath,{id,note:"Synthetic reply from helper"},helper)).status,201);
+ // External links are references only: restrict HTTPS sharing providers; preserve original link encrypted.
+ const link="https://drive.google.com/file/d/syntheticReceipt123/view?usp=sharing";
+ for(const bad of ["javascript:alert(1)","http://drive.google.com/file/d/synthetic/view","https://drive.google.com.evil.example/file/d/synthetic/view","https://drive.google.com@evil.example/file/d/synthetic/view","https://drive.google.com:444/file/d/synthetic/view","https://drive.google.com/redirect?url=https://evil.example","https://example.invalid/video.mp4",null]){
+   assert.equal((await call(evidencePath,{id,note,link:bad},buyer)).status,400);
+ }
+ const linked=await call(evidencePath,{id,note:"Synthetic scanned receipt and video reference",link},buyer);
+ assert.equal(linked.status,201,await linked.clone().text());const linkedId=(await linked.json()).id;
+ const linkedStored=one("SELECT payload FROM dispute_evidence WHERE id=?",linkedId).payload;assert.ok(linkedStored.startsWith("v1."));assert.ok(!linkedStored.includes(link));
+ const linkedPath=evidenceQuery+"&evidence="+linkedId;
+ assert.deepEqual(await (await call(linkedPath,undefined,helper)).json(),{note:"Synthetic scanned receipt and video reference",link});
+ assert.equal((await call(linkedPath,undefined,outsider)).status,404);
+ assert.ok(!(await (await call(evidenceQuery,undefined,helper)).json()).some(x=>Object.hasOwn(x,"link")));
+
  const evidenceSecret=env.CHAT_VOICE_KEY;delete env.CHAT_VOICE_KEY;
  assert.equal((await call(evidencePath,{id,note},buyer)).status,503);
  assert.equal((await call(evQuery,undefined,buyer)).status,503);env.CHAT_VOICE_KEY=evidenceSecret;
- for(let i=1;i<10;i++)assert.equal((await call(evidencePath,{id,note:"Additional statement "+i},buyer)).status,201);
+ for(let i=2;i<10;i++)assert.equal((await call(evidencePath,{id,note:"Additional statement "+i},buyer)).status,201);
  assert.equal((await call(evidencePath,{id,note},buyer)).status,409);
  assert.equal(balances(),beforeEvidence);
 

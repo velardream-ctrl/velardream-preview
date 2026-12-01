@@ -4,6 +4,21 @@ const exists=async sql=>!!await sql("SELECT 1 FROM sqlite_master WHERE type='tab
 const context=(id,dispute,sender,kind)=>new TextEncoder().encode(JSON.stringify(["apukaveri-evidence-v1",id,dispute,sender,kind]));
 const encode=s=>{const bytes=new TextEncoder().encode(s);let raw="";for(let i=0;i<bytes.length;i+=8192)raw+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(raw);};
 const decode=s=>new TextDecoder().decode(Uint8Array.from(atob(s),c=>c.charCodeAt(0)));
+// Store links only; never fetch or embed third-party material on the server.
+export function validEvidenceLink(value){
+ if(typeof value!=="string"||value.length<12||value.length>2048||/[\s\u0000-\u001f\u007f\\]/u.test(value))return false;
+ try{
+  const u=new URL(value);if(u.protocol!=="https:"||u.username||u.password||u.port)return false;
+  const p=u.pathname,h=u.hostname;
+  if(h==="drive.google.com")return /^\/file\/d\/[A-Za-z0-9_-]+(?:\/|$)/.test(p)||/^\/drive\/(?:u\/\d+\/)?folders\/[A-Za-z0-9_-]+(?:\/|$)/.test(p)||(p==="/open"&&/^[A-Za-z0-9_-]+$/.test(u.searchParams.get("id")||""));
+  if(h==="docs.google.com")return /^\/(?:document|spreadsheets|presentation)\/d\/[A-Za-z0-9_-]+(?:\/|$)/.test(p);
+  if(h==="www.dropbox.com"||h==="dropbox.com")return /^\/(?:s|sh|scl\/fi|scl\/fo)\/[A-Za-z0-9_-]+(?:\/|$)/.test(p);
+  if(h==="1drv.ms")return /^\/[A-Za-z0-9]+\/[A-Za-z0-9!_-]+(?:\/|$)/.test(p);
+  if(h==="onedrive.live.com")return p==="/"&&(u.searchParams.has("id")||u.searchParams.has("cid"))||p==="/view.aspx"&&u.searchParams.has("resid");
+  if(h==="www.icloud.com"||h==="icloud.com")return /^\/(?:iclouddrive|photos)\/[A-Za-z0-9_-]+(?:\/|$)/.test(p);
+  return false;
+ }catch{return false;}
+}
 export async function evidenceApi({path,post,b,user,sql,json,now,env,url,validPhoto}){
  const participant="/api/chat/dispute/evidence",adminPath="/api/admin/disputes/evidence";
  if(![participant,adminPath].includes(path))return;
@@ -15,9 +30,10 @@ export async function evidenceApi({path,post,b,user,sql,json,now,env,url,validPh
   if(admin||d.status!=="open")return json({error:"order_locked"},409);
   const note=typeof b.note==="string"?b.note.trim():"",kind=b.jpeg===undefined?"statement":"photo";
   if(note.length<3||note.length>1000||kind==="photo"&&!validPhoto(b.jpeg))return json({error:"invalid_evidence"},400);
+  if(b.link!==undefined&&!validEvidenceLink(b.link))return json({error:"invalid_evidence_link"},400);
   const key=await voiceKey(env.CHAT_VOICE_KEY);if(!key)return json({error:"evidence_encryption_unavailable"},503);
   if(!await exists(sql))for(const statement of schema)await sql(statement).run();
-  const token=crypto.randomUUID(),payload=await seal(key,encode(JSON.stringify({note,...(kind==="photo"?{jpeg:b.jpeg}:{})})),context(token,d.id,user.id,kind));
+  const token=crypto.randomUUID(),payload=await seal(key,encode(JSON.stringify({note,...(kind==="photo"?{jpeg:b.jpeg}:{}),...(b.link!==undefined?{link:b.link}:{})})),context(token,d.id,user.id,kind));
   if(payload.length>380000)return json({error:"invalid_evidence"},400);
   const result=await sql("INSERT INTO dispute_evidence(id,dispute_id,sender,kind,payload,created) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM order_disputes WHERE id=? AND status='open') AND (SELECT COUNT(*) FROM dispute_evidence WHERE dispute_id=? AND sender=?)<10 AND (SELECT COALESCE(SUM(length(payload)),0) FROM dispute_evidence)+?<=33554432",token,d.id,user.id,kind,payload,now,d.id,d.id,user.id,payload.length).run();
   return result.meta.changes?json({id:token},201):json({error:"evidence_limit"},409);
