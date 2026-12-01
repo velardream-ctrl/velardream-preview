@@ -151,7 +151,7 @@ export default {
       const adminRoute=path==="/api/admin"||path.startsWith("/api/admin/")||path.startsWith("/api/chat/support-");
       const adminMode=!!env.invitationPilot&&adminRoute;
       const adminSecret=env.PILOT_ADMIN_PASSWORD;
-      const teamAvailable=adminMode&&!!await teamReady(sql);
+      const teamAvailable=!!env.invitationPilot&&!!await teamReady(sql);
       const adminEnabled=typeof adminSecret==="string"&&adminSecret.length>=32&&adminSecret.length<=128;
       const cookie = adminMode?"ak_admin_session":"ak_session";
       const secret =
@@ -165,7 +165,7 @@ export default {
         : pilot
         ? await sql("SELECT id,owner,pilot_role,staff_role FROM accounts WHERE email=? AND pilot_role=? AND account_state='active'", pilot.email, pilot.role).first()
         : await sql(
-          "SELECT a.id,a.owner,a.pilot_role,a.staff_role FROM accounts a JOIN tokens t ON a.id=t.user WHERE t.hash=? AND purpose='session' AND expires>? AND a.account_state='active' AND (a.pilot_role IS NOT NULL)=? AND NOT EXISTS(SELECT 1 FROM same_person_accounts l JOIN accounts other ON other.id=l.related_id WHERE l.account_id=a.id AND other.account_state<>'active')",
+          "SELECT a.id,a.owner,a.pilot_role,a.staff_role FROM accounts a JOIN tokens t ON a.id=t.user WHERE t.hash=? AND purpose='session' AND expires>? AND a.account_state='active' AND (a.pilot_role IS NOT NULL)=? AND NOT EXISTS(SELECT 1 FROM same_person_accounts l JOIN accounts other ON other.id=l.related_id WHERE l.account_id=a.id AND other.account_state<>'active')"+(teamAvailable?" AND (NOT EXISTS(SELECT 1 FROM admin_test_pairs p WHERE a.id IN(p.customer,p.helper)) OR EXISTS(SELECT 1 FROM admin_test_sessions x JOIN tokens at ON at.hash=x.admin_session_hash JOIN admin_test_pairs p ON p.admin_id=x.admin_id JOIN admin_team_credentials c ON c.account_id=p.admin_id JOIN accounts aa ON aa.id=p.admin_id WHERE x.session_hash=t.hash AND a.id IN(p.customer,p.helper) AND at.user=p.admin_id AND at.purpose='admin_session' AND at.expires>t.expires-1800000 AND at.expires>"+now+" AND c.enabled=1 AND aa.account_state='active' AND (aa.owner=1 OR aa.staff_role='admin')))":""),
           session,
           now,
           Number(Boolean(env.invitationPilot)),
@@ -288,7 +288,7 @@ export default {
         const result=await sql("SELECT a.id FROM same_person_accounts s JOIN accounts a ON a.id=s.related_id WHERE s.account_id=? AND a.pilot_role=? AND a.account_state='active' AND a.verified=1",account.id,role).first();
         return result?.id??null;
       }
-      const teamContext={path,post,b,user,env,sql,json,now,password,digest,url,adminSecret,adminEnabled};
+      const teamContext={path,post,b,user,env,sql,json,now,password,digest,url,adminSecret,adminEnabled,session};
       if(adminMode){const auth=await teamAuth(teamContext);if(auth)return auth;}
       if(adminMode&&path==="/api/admin/login"&&post){
         if(teamAvailable&&await namedOwner(sql))return json({error:"named_owner_required"},401);
@@ -637,6 +637,7 @@ export default {
         return json({},201);
       }
       if(path==="/api/workspace/switch"&&post){
+        if(teamAvailable&&await sql("SELECT 1 FROM admin_test_pairs WHERE customer=? OR helper=?",user.id,user.id).first())return json({error:"use_admin_role_shortcut"},409);
         if(!env.invitationPilot||adminMode||!user.pilot_role||!["customer","helper"].includes(b.role))return json({},403);
         const old=await sql("SELECT expires FROM tokens WHERE hash=? AND user=? AND purpose='session' AND expires>?",session,user.id,now).first();
         if(!old)return json({},401);
@@ -654,7 +655,8 @@ export default {
       }
       if(path==="/api/admin/access"&&!post){
         if(!user.owner&&!staff)return json({},403);
-        return json({role:user.owner?"owner":user.staff_role,id:user.id});
+        const named=teamAvailable?await sql("SELECT display_name,login FROM admin_team_credentials WHERE account_id=? AND enabled=1",user.id).first():null;
+        return json({role:user.owner?"owner":user.staff_role,id:user.id,team:!!named,display_name:named?.display_name??null,login:named?.login??null});
       }
       if(path==="/api/admin/users"&&!post){
         if(!user.owner&&!staff)return json({},403);
