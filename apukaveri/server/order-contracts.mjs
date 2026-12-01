@@ -19,11 +19,11 @@ function snapshot(o){
  const group=[3,4].includes(o.category)?"animal":[1,2,7,8,21].includes(o.category)?"restricted":[9,10,11,14,18].includes(o.category)?"home":null;
  return {template_version:CONTRACT_TEMPLATE_VERSION,pilot:true,order:pick(o),category_labels:{fi:o.cat_fi,en:o.cat_en,ru:o.cat_ru},parties:{customer:{id:o.customer,alias:o.customer_alias},provider:{id:o.provider,alias:o.provider_alias}},terms:Object.fromEntries(language.map(k=>[k,[...terms[k],...(group?[safety[k][group]]:[]),...(o.labour===0&&o.reimbursement===0&&o.fee===0?[safety[k].free]:[])]]))};
 }
-const orderSelect="SELECT o.*,c.fi cat_fi,c.en cat_en,c.ru cat_ru,COALESCE(cp.alias,'#'||o.customer) customer_alias,COALESCE(hp.alias,'#'||o.provider) provider_alias,EXISTS(SELECT 1 FROM events e WHERE e.order_id=o.id AND e.kind='completion_confirmed') completed,EXISTS(SELECT 1 FROM order_disputes d WHERE d.order_id=o.id AND d.status='open') disputed FROM orders o JOIN categories c ON c.id=o.category LEFT JOIN profiles cp ON cp.user=o.customer LEFT JOIN profiles hp ON hp.user=o.provider";
+const orderSelect="SELECT o.*,c.fi cat_fi,c.en cat_en,c.ru cat_ru,COALESCE(cp.alias,'#'||o.customer) customer_alias,COALESCE(hp.alias,'#'||o.provider) provider_alias,EXISTS(SELECT 1 FROM events e WHERE e.order_id=o.id AND e.kind='completion_confirmed') completed,EXISTS(SELECT 1 FROM confirmations c WHERE c.order_id=o.id) has_confirmation,EXISTS(SELECT 1 FROM order_disputes d WHERE d.order_id=o.id AND d.status='open') disputed FROM orders o JOIN categories c ON c.id=o.category LEFT JOIN profiles cp ON cp.user=o.customer LEFT JOIN profiles hp ON hp.user=o.provider";
 const match=fields.map(k=>"o."+k+" IS ?").join(" AND ");
-const guard=match+" AND o.cancelled=0 AND o.deleted_at IS NULL AND o.start>? AND NOT EXISTS(SELECT 1 FROM confirmations c WHERE c.order_id=o.id) AND NOT EXISTS(SELECT 1 FROM order_disputes d WHERE d.order_id=o.id AND d.status='open')";
+const guard=match+" AND o.cancelled=0 AND o.deleted_at IS NULL AND o.start>? AND NOT EXISTS(SELECT 1 FROM confirmations c WHERE c.order_id=o.id) AND NOT EXISTS(SELECT 1 FROM events e WHERE e.order_id=o.id AND e.kind='completion_confirmed') AND NOT EXISTS(SELECT 1 FROM order_disputes d WHERE d.order_id=o.id AND d.status='open')";
 const params=(o,now)=>[...fields.map(k=>o[k]??null),now];
-const acceptable=(o,now)=>!o.cancelled&&o.deleted_at==null&&!o.completed&&!o.disputed&&o.start>now;
+const acceptable=(o,now)=>!o.cancelled&&o.deleted_at==null&&!o.completed&&!o.has_confirmation&&!o.disputed&&o.start>now;
 function publicVersion(row,acceptances){
  return {id:row.id,hash:row.document_hash,created:row.created,snapshot:JSON.parse(row.snapshot),acceptances:acceptances.filter(a=>a.contract_id===row.id).map(({actor,role,language,accepted_at})=>({actor,role,language,accepted_at}))};
 }
@@ -36,14 +36,14 @@ export async function contractsApi({path,post,b,user,sql,json,now,env,url}){
  if(id===null&&!post){
   const before=Number(url.searchParams.get("before")||Number.MAX_SAFE_INTEGER);
   if(!Number.isSafeInteger(before)||before<=0)return json({},400);
-  const items=(await sql(orderSelect+" WHERE o.provider IS NOT NULL AND o.id<? AND (?=1 OR o.customer=? OR o.provider=?) AND (o.deleted_at IS NULL OR EXISTS(SELECT 1 FROM order_contract_versions v WHERE v.order_id=o.id)) ORDER BY o.id DESC LIMIT 51",before,admin?1:0,user.id,user.id).all()).results;
+  const items=(await sql(orderSelect+" WHERE o.provider IS NOT NULL AND o.id<? AND (?=1 OR o.customer=? OR o.provider=?) AND (o.deleted_at IS NULL OR EXISTS(SELECT 1 FROM order_contract_versions v WHERE v.order_id=o.id)) ORDER BY o.id DESC LIMIT 21",before,admin?1:0,user.id,user.id).all()).results;
   const rows=[];
-  for(const o of items.slice(0,50)){
+  for(const o of items.slice(0,20)){
    const key=await hash(material(o));
    const v=await sql("SELECT v.id,(SELECT COUNT(*) FROM order_contract_acceptances a WHERE a.contract_id=v.id) accepted FROM order_contract_versions v WHERE v.order_id=? AND v.material_key=?",o.id,key).first();
    rows.push({id:o.id,category:{fi:o.cat_fi,en:o.cat_en,ru:o.cat_ru},start:o.start,total:o.labour+o.reimbursement+o.fee,cancelled:!!o.cancelled,completed:!!o.completed,disputed:!!o.disputed,accepted:v?.accepted??0});
   }
-  return json({items:rows,next:items.length>50?rows.at(-1).id:null});
+  return json({items:rows,next:items.length>20?rows.at(-1).id:null});
  }
  if(!Number.isSafeInteger(id)||id<=0)return json({},400);
  const o=await sql(orderSelect+" WHERE o.id=? AND o.provider IS NOT NULL AND (?=1 OR o.customer=? OR o.provider=?)",id,admin?1:0,user.id,user.id).first();
