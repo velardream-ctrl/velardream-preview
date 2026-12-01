@@ -41,6 +41,28 @@ test("personal team accounts, isolated test-role shortcuts, legal drafts and mes
  const nailHelper=session(await ok(await call("admin/team/test-role",{role:"helper"},admin)));
  const accounts=[];for(const c of [buyer,helper,nailBuyer,nailHelper]){accounts.push((await (await ok(await call("me",undefined,c))).json()).id);assert.equal((await call("admin/team/list",undefined,c)).status,401);}
  assert.equal(new Set(accounts).size,4);
+ // The system-generated display name must pass the same profile validation as any user name.
+ const qa=await (await ok(await call("me",undefined,nailHelper))).json();
+ assert.ok(qa.alias.includes(" · QA"));
+ await ok(await call("profile/cv",{bio:"Synthetic helper description for personal test profiles.",experience:"Synthetic furniture assembly experience.",qualifications:"",references:""},nailHelper));
+ const categories=await (await ok(await call("categories",undefined,buyer))).json();
+ const repair=categories.find(c=>c.ru==="Сборка мебели и мелкий ремонт");
+ assert.ok(repair&&!repair.restricted&&repair.business_paid);
+ const profile={alias:qa.alias,city:"Kitee",languages:["ru"],services:[3],specialties:[],schedule:{weekly:{},overrides:{}},available:false,keepAvailability:true};
+ await ok(await call("profile",profile,nailHelper));
+ assert.equal((await call("profile",{...profile,services:[repair.id]},nailHelper)).status,409);
+ await ok(await call("admin/helper-access",{action:"review",id:qa.id,status:"test_approved",reasonCode:"pilot_only",expectedStatus:"none",expectedBusinessId:null,expectedBusinessName:null},owner));
+ await ok(await call("profile",{...profile,services:[repair.id]},nailHelper));
+ const saved=await (await ok(await call("me",undefined,nailHelper))).json();assert.deepEqual(saved.services,[repair.id]);
+ await ok(await call("profile/availability",{schedule:{weekly:{},overrides:{}},available:true,expectedSchedule:saved.schedule,expectedAvailable:false},nailHelper));
+ const directory=await (await ok(await call("helpers/directory",undefined,buyer))).json();
+ assert.ok((directory.items||directory.helpers||directory).some(x=>x.user===qa.id));
+ const start=Math.ceil(Date.now()/60000)*60000+86400000;
+ const slot={kind:"listing",target:null,city:"Kitee",category:repair.id,start,end:start+3600000,description:"Synthetic furniture assembly test",labour:2500,reimbursement:0};
+ const order=await (await ok(await call("orders",slot,buyer),201)).json();
+ const orders=await (await ok(await call("orders",undefined,nailHelper))).json();
+ assert.ok((orders.orders||orders).some(x=>x.id===order.id));
+
  assert.equal(one("SELECT COUNT(*) n FROM admin_test_pairs").n,2);
  assert.equal(one("SELECT COUNT(*) n FROM account_identity_links").n,2);
  assert.equal(one("SELECT SUM(cents) n FROM test_wallet_entries WHERE ref LIKE 'early-access-starter-%'").n,40000);
