@@ -54,7 +54,8 @@ export async function teamApi(ctx){
  if(path==="/api/admin/team/list"&&!post){
   const members=(await sql("SELECT a.id,CASE WHEN a.owner=1 THEN 'owner' ELSE 'admin' END role,COALESCE(c.display_name,p.alias,'Owner') display_name,c.login,COALESCE(c.enabled,1) enabled FROM accounts a LEFT JOIN admin_team_credentials c ON c.account_id=a.id LEFT JOIN profiles p ON p.user=a.id WHERE a.owner=1 OR c.account_id IS NOT NULL ORDER BY a.owner DESC,a.id").all()).results;
   const invites=owner?(await sql("SELECT login,display_name,expires,used_at,revoked_at FROM admin_team_invites ORDER BY created DESC LIMIT 50").all()).results:[];
-  return json({members,invites,self:user.id,named_owner:!!await namedOwner(sql)});
+  const test_pair=await sql("SELECT customer,helper FROM admin_test_pairs WHERE admin_id=?",user.id).first();
+  return json({members,invites,self:user.id,named_owner:!!await namedOwner(sql),test_pair:test_pair??null,test_terms:{termsVersion,privacyVersion,registrationCopy}});
  }
  if(path==="/api/admin/team/owner"&&post){
   if(!owner)return json({},403);
@@ -88,6 +89,40 @@ export async function teamApi(ctx){
    sql("DELETE FROM tokens WHERE purpose='admin_session' AND user IN(SELECT c.account_id FROM admin_team_credentials c JOIN accounts a ON a.id=c.account_id WHERE c.login=? AND a.owner=0)",b.login),
    sql("INSERT INTO events(actor,kind,detail) VALUES(?,'admin_team_revoke',?)",user.id,b.login)
   ]);return json({ok:true});
+ }
+ if(path==="/api/admin/team/test-role"&&post){
+  if(!["customer","helper"].includes(b.role)||Object.keys(b).some(k=>!["role","language","acceptTerms","ackPrivacy","termsVersion","privacyVersion"].includes(k)))return json({},400);
+  const credential=await sql("SELECT display_name FROM admin_team_credentials WHERE account_id=? AND enabled=1",user.id).first();
+  if(!credential)return json({error:"personal_login_required"},409);
+  let pair=await sql("SELECT customer,helper FROM admin_test_pairs WHERE admin_id=?",user.id).first();
+  if(!pair){
+   if(b.acceptTerms!==true||b.ackPrivacy!==true||b.termsVersion!==termsVersion||b.privacyVersion!==privacyVersion||!langs.includes(b.language))return json({error:"test_terms_required",termsVersion,privacyVersion,registrationCopy},409);
+   const id=crypto.randomUUID().replaceAll("-",""),customer="demo-tc"+id.slice(0,20)+"@example.invalid",helper="demo-w"+id.slice(0,20)+"@example.invalid";
+   try{await env.DB.batch([
+    sql("INSERT INTO accounts(email,password,verified,owner,pilot_role) VALUES(?,?,1,0,'customer')",customer,"disabled-team-test-"+crypto.randomUUID()),
+    sql("INSERT INTO accounts(email,password,verified,owner,pilot_role) VALUES(?,?,1,0,'helper')",helper,"disabled-workspace-"+crypto.randomUUID()),
+    sql("INSERT INTO profiles(user,alias,available) SELECT id,?,0 FROM accounts WHERE email=?",credential.display_name.slice(0,30)+" · QA",customer),
+    sql("INSERT INTO profiles(user,alias,available) SELECT id,?,0 FROM accounts WHERE email=?",credential.display_name.slice(0,30)+" · QA",helper),
+    sql("INSERT INTO registration_terms(account_id,terms_version,privacy_version,language) SELECT id,?,?,? FROM accounts WHERE email IN (?,?)",termsVersion,privacyVersion,b.language,customer,helper),
+    sql("INSERT INTO pilot_workspace_origins(primary_account,workspace) SELECT c.id,h.id FROM accounts c JOIN accounts h ON h.email=? WHERE c.email=?",helper,customer),
+    sql("INSERT INTO admin_test_pairs(admin_id,customer,helper,created) SELECT ?,c.id,h.id,? FROM accounts c JOIN accounts h ON h.email=? WHERE c.email=?",user.id,now,helper,customer),
+    sql("INSERT INTO test_wallet_entries(account,kind,cents,ref) SELECT id,'topup',20000,'early-access-starter-'||id FROM accounts WHERE email=?",customer),
+    sql("INSERT INTO events(actor,kind,detail) VALUES(?,'admin_test_pair_created','dedicated synthetic role pair')",user.id)
+   ]);}catch{/* concurrent first launch may have created the same pair */}
+   pair=await sql("SELECT customer,helper FROM admin_test_pairs WHERE admin_id=?",user.id).first();
+   if(!pair)return json({error:"test_pair_unavailable"},409);
+  }
+  const account=pair[b.role],token=crypto.randomUUID(),hash=await digest(token),ttl=1800000;
+  // No password or bearer token in URL. The short user cookie is tied to the current admin session.
+  const allowed="EXISTS(SELECT 1 FROM tokens t JOIN accounts a ON a.id=t.user JOIN admin_team_credentials c ON c.account_id=a.id WHERE t.hash=? AND t.user=? AND t.purpose='admin_session' AND t.expires>? AND a.account_state='active' AND c.enabled=1 AND (a.owner=1 OR a.staff_role='admin')) AND EXISTS(SELECT 1 FROM accounts WHERE id=? AND account_state='active') AND EXISTS(SELECT 1 FROM accounts WHERE id=? AND account_state='active')";
+  const params=[ctx.session,user.id,now,pair.customer,pair.helper];
+  const r=await env.DB.batch([
+   sql("INSERT INTO tokens(hash,user,purpose,expires) SELECT ?,?,'session',? WHERE "+allowed,hash,account,now+ttl,...params),
+   sql("INSERT INTO admin_test_sessions(session_hash,admin_session_hash,admin_id) SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM tokens WHERE hash=?)",hash,ctx.session,user.id,hash),
+   sql("INSERT INTO events(actor,kind,detail) SELECT ?,'admin_test_role_open',? WHERE EXISTS(SELECT 1 FROM tokens WHERE hash=?)",user.id,JSON.stringify({role:b.role,account}),hash)
+  ]);
+  if(!r[0].meta.changes)return json({},403);
+  return json({ok:true,role:b.role,account,expires:now+ttl},200,{"Set-Cookie":"ak_session="+token+"; HttpOnly; SameSite=Strict; Path=/; Secure; Max-Age=1800"});
  }
  if(path==="/api/admin/team/messages"){
   const other=post?b.recipient:Number(url.searchParams.get("recipient")),before=Number(url.searchParams.get("before")||Number.MAX_SAFE_INTEGER);
