@@ -109,7 +109,7 @@ if (import.meta.main) {
         let body = "";
         for await (const chunk of input) {
           body += chunk;
-          if (body.length > (["/api/avatar","/api/chat/dispute/evidence"].includes(path)?290000:["/api/chat/send","/api/chat/pre/send"].includes(path)?250000:16384)) {
+          if (body.length > (path==="/api/chat/dispute/evidence"?7100000:path==="/api/avatar"?290000:["/api/chat/send","/api/chat/pre/send"].includes(path)?250000:16384)) {
             output.writeHead(413).end();
             return;
           }
@@ -123,7 +123,7 @@ if (import.meta.main) {
           env,
         );
         output.writeHead(r.status, Object.fromEntries(r.headers));
-        output.end(await r.text());
+        output.end(Buffer.from(await r.arrayBuffer()));
         return;
       }
       if (path === "/admin") {
