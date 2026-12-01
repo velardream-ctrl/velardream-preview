@@ -49,7 +49,7 @@ try{
   await page.evaluate(m=>document.documentElement.dataset.theme=m,mode);
   for(const width of [320,390,768,1440]){
    await page.setViewportSize({width,height:900});
-   for(const key of ["overview","users","orders","disputes","finance","services","business","analytics","logs","settings"]){
+   for(const key of ["overview","users","orders","disputes","finance","services","business","analytics","logs","settings","insurance"]){
     await page.evaluate(k=>{location.hash=k},key);
     const screen=page.locator('[data-admin-screen="'+key+'"]');await screen.waitFor({state:"visible"});
     const metrics=await screen.evaluate(e=>({viewport:innerWidth,scroll:document.documentElement.scrollWidth,width:e.getBoundingClientRect().width,buttons:[...e.querySelectorAll("button:not(.admin-kpi)")].filter(b=>b.getClientRects().length).map(b=>({height:b.getBoundingClientRect().height,width:b.getBoundingClientRect().width}))}));
@@ -78,7 +78,7 @@ try{
  await page.locator("#supportTab").click();await page.locator("#feedbackAdmin").waitFor();
  await page.goto(base+"/admin#settings");
  await page.locator('[data-settings-home]').waitFor();
- assert.equal(await page.locator('[data-settings-topic]').count(),7);
+ assert.equal(await page.locator('[data-settings-topic]').count(),8);
  assert.equal(await page.locator('#jessicaAdmin').isVisible(),false);
  for(const key of ["update","notifications","translation","jessica","account"]){
   await page.locator('[data-settings-topic="'+key+'"]').click();
@@ -88,6 +88,17 @@ try{
   assert.equal(new URL(page.url()).hash,"#settings-"+key);
   await page.locator('[data-settings-panel="'+key+'"] .admin-topic-back').click();
  }
+ await page.locator('[data-settings-topic="insurance"]').click();
+ await page.locator("#insuranceAdmin").waitFor();
+ await page.waitForFunction(()=>!document.querySelector("#insurance-rate")?.disabled);
+ await page.locator("#insurance-provider").selectOption("qover");
+ await page.locator("#insurance-rate").fill("3");
+ const insuranceSave=await Promise.all([page.waitForResponse(r=>r.url().endsWith("/api/admin/insurance")&&r.request().method()==="POST"),page.locator("#insuranceAdmin").getByRole("button",{name:"Сохранить черновик",exact:true}).click()]);
+ assert.equal(insuranceSave[0].status(),200);
+ await page.reload();await page.waitForFunction(()=>!document.querySelector("#insurance-rate")?.disabled);
+ assert.equal(await page.locator("#insurance-rate").inputValue(),"3");
+ const insuranceEstimate=await Promise.all([page.waitForResponse(r=>r.url().endsWith("/api/admin/insurance/estimate")&&r.ok()),page.locator("#insuranceAdmin").getByRole("button",{name:"Рассчитать",exact:true}).click()]);
+ assert.equal((await insuranceEstimate[0].json()).charged_cents,0);
  await page.goto(base+"/admin#settings-jessica");await page.locator("#jessicaAdmin").waitFor();
  await page.reload();await page.locator("#jessicaAdmin").waitFor();
  const speed=page.locator("#jessica-speed");await page.waitForFunction(()=>!document.querySelector("#jessica-speed")?.disabled);
