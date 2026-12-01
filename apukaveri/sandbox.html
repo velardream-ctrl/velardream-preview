@@ -820,6 +820,18 @@ html[data-theme=dark] .order-star-picker button.selected{color:#eac15d}
 #helperSettings .helper-dashboard>div>[hidden]{display:none!important}
 #helperSettings .helper-steps{position:sticky;top:max(8px,env(safe-area-inset-top,0px));z-index:6;background:#fff;border:1px solid #d6e0d8;border-radius:12px;padding:8px 4px;margin:12px 0}
 html[data-theme=dark] #helperSettings .helper-steps{background:#1c211e;border-color:#41564a}
+.calendar-step-navigation{position:sticky;top:max(8px,env(safe-area-inset-top,0px));z-index:6;background:#fff;border:1px solid #d6e0d8;border-radius:12px;padding:4px;margin:12px 0}
+.calendar-step-navigation .helper-steps{margin:0}
+html[data-theme=dark] .calendar-step-navigation{background:#1c211e;border-color:#41564a}
+.helper-review-state{font-size:.64rem;line-height:1.2;font-style:normal;overflow-wrap:anywhere;max-width:100%;padding:3px 4px;border-radius:6px;background:#e8efe9;color:#496253}
+.helper-review-state[data-review-state=pending]{background:#f8e9be;color:#755014}
+.helper-review-state[data-review-state=approved],.helper-review-state[data-review-state=test_approved]{background:#d9efdf;color:#245a38}
+.helper-review-state[data-review-state=rejected]{background:#f8dcdc;color:#8d2929}
+html[data-theme=dark] .helper-review-state{background:#293c31;color:#c5d6ca}
+html[data-theme=dark] .helper-review-state[data-review-state=pending]{background:#594719;color:#f8d98b}
+html[data-theme=dark] .helper-review-state[data-review-state=approved],html[data-theme=dark] .helper-review-state[data-review-state=test_approved]{background:#28563b;color:#b9efc8}
+html[data-theme=dark] .helper-review-state[data-review-state=rejected]{background:#572d2d;color:#ffc2c2}
+
 #helperSettings>h2{scroll-margin-top:12px}
 #walletPanel.wallet-static-for-helper-profile{position:static}
 #helperSettings .helper-dashboard .helper-cv,#helperSettings .helper-dashboard .service-fieldset{min-width:0;max-width:100%;margin-bottom:0}
