@@ -1,0 +1,30 @@
+import {voiceKey,seal,unseal} from "./chat-voice.mjs";
+const schema=["CREATE TABLE IF NOT EXISTS dispute_evidence (\n id TEXT PRIMARY KEY, dispute_id INTEGER NOT NULL REFERENCES order_disputes(id),\n sender INTEGER NOT NULL REFERENCES accounts(id), kind TEXT NOT NULL CHECK(kind IN ('statement','photo')),\n payload TEXT NOT NULL CHECK(length(payload)<=380000), created INTEGER NOT NULL\n)","CREATE INDEX IF NOT EXISTS dispute_evidence_case ON dispute_evidence(dispute_id,created)","CREATE TABLE IF NOT EXISTS dispute_evidence_access (\n id INTEGER PRIMARY KEY, evidence_id TEXT NOT NULL REFERENCES dispute_evidence(id),\n actor INTEGER NOT NULL REFERENCES accounts(id), created INTEGER NOT NULL\n)"];
+const exists=async sql=>!!await sql("SELECT 1 FROM sqlite_master WHERE type='table' AND name='dispute_evidence'").first();
+const context=(id,dispute,sender,kind)=>new TextEncoder().encode(JSON.stringify(["apukaveri-evidence-v1",id,dispute,sender,kind]));
+const encode=s=>{const bytes=new TextEncoder().encode(s);let raw="";for(let i=0;i<bytes.length;i+=8192)raw+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(raw);};
+const decode=s=>new TextDecoder().decode(Uint8Array.from(atob(s),c=>c.charCodeAt(0)));
+export async function evidenceApi({path,post,b,user,sql,json,now,env,url,validPhoto}){
+ const participant="/api/chat/dispute/evidence",adminPath="/api/admin/disputes/evidence";
+ if(![participant,adminPath].includes(path))return;
+ const admin=path===adminPath;if(admin&&!user.owner)return json({},403);
+ const id=post?b.id:Number(url.searchParams.get("id"));if(!Number.isSafeInteger(id)||id<=0)return json({},400);
+ const d=await sql("SELECT d.id,d.status,d.escalated,o.customer,o.provider FROM order_disputes d JOIN orders o ON o.id=d.order_id WHERE o.id=? AND o.deleted_at IS NULL AND (?=1 OR o.customer=? OR o.provider=?)",id,admin?1:0,user.id,user.id).first();
+ if(!d||admin&&d.escalated!==1)return json({},404);
+ if(post){
+  if(admin||d.status!=="open")return json({error:"order_locked"},409);
+  const note=typeof b.note==="string"?b.note.trim():"",kind=b.jpeg===undefined?"statement":"photo";
+  if(note.length<3||note.length>1000||kind==="photo"&&!validPhoto(b.jpeg))return json({error:"invalid_evidence"},400);
+  const key=await voiceKey(env.CHAT_VOICE_KEY);if(!key)return json({error:"evidence_encryption_unavailable"},503);
+  if(!await exists(sql))for(const statement of schema)await sql(statement).run();
+  const token=crypto.randomUUID(),payload=await seal(key,encode(JSON.stringify({note,...(kind==="photo"?{jpeg:b.jpeg}:{})})),context(token,d.id,user.id,kind));
+  if(payload.length>380000)return json({error:"invalid_evidence"},400);
+  const result=await sql("INSERT INTO dispute_evidence(id,dispute_id,sender,kind,payload,created) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM order_disputes WHERE id=? AND status='open') AND (SELECT COUNT(*) FROM dispute_evidence WHERE dispute_id=? AND sender=?)<10 AND (SELECT COALESCE(SUM(length(payload)),0) FROM dispute_evidence)+?<=33554432",token,d.id,user.id,kind,payload,now,d.id,d.id,user.id,payload.length).run();
+  return result.meta.changes?json({id:token},201):json({error:"evidence_limit"},409);
+ }
+ if(!await exists(sql))return json(url.searchParams.has("evidence")?{}:[],url.searchParams.has("evidence")?404:200);
+ if(!url.searchParams.has("evidence"))return json((await sql("SELECT id,sender,kind,created FROM dispute_evidence WHERE dispute_id=? ORDER BY created,id",d.id).all()).results);
+ const row=await sql("SELECT * FROM dispute_evidence WHERE id=? AND dispute_id=?",url.searchParams.get("evidence"),d.id).first();if(!row)return json({},404);
+ const key=await voiceKey(env.CHAT_VOICE_KEY);if(!key)return json({error:"evidence_encryption_unavailable"},503);
+ try{const data=JSON.parse(decode(await unseal(key,row.payload,context(row.id,d.id,row.sender,row.kind))));if(admin)await sql("INSERT INTO dispute_evidence_access(evidence_id,actor,created) VALUES(?,?,?)",row.id,user.id,now).run();return json(data);}catch{return json({error:"evidence_encryption_unavailable"},503);}
+}
