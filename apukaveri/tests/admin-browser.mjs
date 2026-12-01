@@ -59,6 +59,21 @@ try{
   }
  }
  await page.setViewportSize({width:390,height:844});
+ // Regression: visible field validation and date/filter reset (Nail's report).
+ await page.goto(base+"/admin#finance");
+ await page.locator('[data-admin-fold="finance-entry"] > summary').click();
+ await page.locator("#order").fill("-1");await page.locator("#amount").fill("0");
+ await page.locator("#entry").click();
+ assert.match(await page.locator("#entryStatus").innerText(),/положительный номер заказа/);
+ await page.goto(base+"/admin#orders");
+ await page.locator('[data-admin-fold="order-filter"] > summary').click();
+ assert.equal(await page.locator("#category").evaluate(e=>e.tagName),"SELECT");
+ await page.locator("#city").fill("Hel");await page.locator("#from").fill("2026-12-03");await page.locator("#to").fill("2026-12-01");
+ await page.locator("#filter").click();assert.match(await page.locator("#filterStatus").innerText(),/Начальная дата/);
+ await page.locator("#from").fill("2026-12-01");await page.locator("#to").fill("2026-12-02");
+ const report=page.waitForResponse(r=>r.url().includes("/api/admin/report?")&&r.ok());await page.locator("#filter").click();await report;
+ await page.locator('[data-admin-fold="order-list"][open]').waitFor();assert.equal(await page.locator("#city").inputValue(),"Hel");
+ await page.locator("#clearFilters").click();await page.waitForFunction(()=>document.querySelector("#city")?.value==="");assert.equal(await page.locator("#from").inputValue(),"");
  const ticket=run("INSERT INTO events(actor,kind,detail) VALUES(101,'site_feedback_created',?)",JSON.stringify({type:"idea",text:"Synthetic support inbox example"})).meta.last_row_id;
  run("INSERT INTO events(actor,kind,detail) VALUES(101,'site_feedback_closed',?)",JSON.stringify({ticket:Number(ticket),text:""}));
  await page.goto(base+"/admin#disputes");
