@@ -120,6 +120,26 @@ test("required task, correct recipient, author-only revisions and promotion",asy
  // Real per-order metadata for an authorized participant.
  const chatList=await (await call("chat/list",undefined,buyer)).json();
  const chat=chatList.find(x=>x.id===id&&!x.preliminary);assert.equal(chat.avatar,thumbnail);assert.ok(chat.message_count>=3);assert.equal(chat.dispute_status,"open");
+ // Evidence is submitted by either party and never changes the financial balance.
+ const evidencePath="chat/dispute/evidence",evidenceQuery=evidencePath+"?id="+id,note="Synthetic evidence statement: item missing after visit";
+ const balances=()=>JSON.stringify(db.prepare("SELECT * FROM test_wallet_entries ORDER BY id").bind().all().results),beforeEvidence=balances();
+ assert.equal((await call(evidencePath,{id,note},outsider)).status,404);
+ assert.equal((await call(evidencePath,{id,note:"x"},buyer)).status,400);
+ assert.equal((await call(evidencePath,{id,note,jpeg:"invalid"},buyer)).status,400);
+ const saved=await call(evidencePath,{id,note},buyer);assert.equal(saved.status,201,await saved.clone().text());const ev=(await saved.json()).id;
+ const storedEvidence=one("SELECT payload FROM dispute_evidence WHERE id=?",ev).payload;assert.ok(storedEvidence.startsWith("v1."));assert.ok(!storedEvidence.includes(note));
+ const listEvidence=await (await call(evidenceQuery,undefined,helper)).json();assert.equal(listEvidence.length,1);assert.equal(listEvidence[0].sender,101);assert.ok(!Object.hasOwn(listEvidence[0],"payload"));
+ const evQuery=evidenceQuery+"&evidence="+ev;
+ assert.equal((await call(evQuery,undefined,outsider)).status,404);
+ assert.deepEqual(await (await call(evQuery,undefined,helper)).json(),{note});
+ assert.equal((await call(evidencePath,{id,note:"Synthetic reply from helper"},helper)).status,201);
+ const evidenceSecret=env.CHAT_VOICE_KEY;delete env.CHAT_VOICE_KEY;
+ assert.equal((await call(evidencePath,{id,note},buyer)).status,503);
+ assert.equal((await call(evQuery,undefined,buyer)).status,503);env.CHAT_VOICE_KEY=evidenceSecret;
+ for(let i=1;i<10;i++)assert.equal((await call(evidencePath,{id,note:"Additional statement "+i},buyer)).status,201);
+ assert.equal((await call(evidencePath,{id,note},buyer)).status,409);
+ assert.equal(balances(),beforeEvidence);
+
  const now=Date.now();
  run("INSERT INTO orders(id,customer,provider,category,city,start,end,kind,labour,fee,percent) VALUES(904,101,102,3,'Kitee',?,?,'planned',10000,1500,15)",now-7200000,now-3600000);
  run("INSERT INTO test_card_payments(order_id,cents,expires) VALUES(904,11500,?)",Math.floor(now/1000)+86400);
