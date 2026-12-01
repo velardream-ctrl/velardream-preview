@@ -127,6 +127,8 @@ try{
    assert.equal(await page.locator("#cv-experience").inputValue(),savedExperience);
    await page.locator("#cv-bio").fill(savedBio);
    await page.locator('[data-helper-step="businessForm"]').click();await checkStep("businessForm");
+   assert.match(await page.locator("#businessForm").innerText(),/Если у вас нет Y-tunnus, платные услуги недоступны/);
+   assert.match(await page.locator("#businessForm").innerText(),/Пока проверка не завершена, можно оказывать бесплатную помощь/);
    const businessId=page.locator("#businessId"),businessName=page.locator("#businessName"),businessSave=page.locator("#saveBusiness");
    await businessName.fill("Synthetic QA company");
    await businessId.fill("1234567-8");assert.equal(await businessSave.isDisabled(),true);assert.equal(await businessId.getAttribute("aria-invalid"),"true");assert.match(await page.locator("#businessIdHint").innerText(),/Y-tunnus введён некорректно/);
