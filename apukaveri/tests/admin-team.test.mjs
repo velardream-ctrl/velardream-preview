@@ -13,7 +13,7 @@ test("personal team accounts, isolated test-role shortcuts, legal drafts and mes
  const legacy=session(await ok(await call("admin/login",{password:secret})));
  const old=session(await ok(await call("admin/login",{password:secret})));
  assert.equal((await call("admin/team/test-role",{role:"customer"},legacy)).status,409);
- const owner=session(await ok(await call("admin/team/owner",{login:"owner",display_name:"Test owner",password:ownerPass,confirm:true},legacy)));
+ const owner=session(await ok(await call("admin/team/owner",{login:"owner",display_name:"Test owner",password:ownerPass,confirm:true,recovery_code:"a".repeat(64),recovery_saved:true},legacy)));
  assert.equal((await call("admin/access",undefined,old)).status,401);
  assert.equal((await call("admin/login",{password:secret})).status,401);
  const named=session(await ok(await call("admin/team-login",{login:"owner",password:ownerPass})));
@@ -52,6 +52,16 @@ test("personal team accounts, isolated test-role shortcuts, legal drafts and mes
  assert.equal((await call("admin/access",undefined,admin)).status,401);
  assert.equal((await call("me",undefined,nailBuyer)).status,401);
  assert.equal((await call("me",undefined,nailHelper)).status,401);
+ const users=(await (await ok(await call("admin/users",undefined,owner))).json());assert.equal(users.find(x=>x.id===ownerId).staff_role,"owner");assert.equal(users.find(x=>x.id===a.id).staff_role,"admin");
+ assert.equal((await call("admin/users/manage",{id:a.id,action:"admin",reason:"QA forbidden generic change"},owner)).status,403);
+ const rec={login:"owner",bootstrap:secret,code:"a".repeat(64),new_code:"b".repeat(64),password:"qa-owner-recovered-password-123456"};
+ assert.equal((await call("admin/team-recover",{...rec,code:"c".repeat(64)})).status,401);
+ assert.equal((await call("admin/team-recover",{...rec,bootstrap:"wrong"})).status,401);
+ await ok(await call("admin/team-recover",rec));
+ assert.equal((await call("admin/team-recover",rec)).status,401);
+ assert.equal((await call("admin/team-login",{login:"owner",password:ownerPass})).status,401);
+ await ok(await call("admin/team-login",{login:"owner",password:rec.password}));
+ assert.equal((await call("admin/access",undefined,owner)).status,401);
  await ok(await call("admin/logout",{},owner));
  assert.equal((await call("me",undefined,buyer)).status,401);
  assert.equal((await call("me",undefined,helper)).status,401);

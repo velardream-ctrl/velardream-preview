@@ -193,7 +193,7 @@ try{
  assert.equal(await page.locator('header .admin-app-mark').evaluate(img=>img.complete&&img.naturalWidth>0),true);
  assert.equal(await page.evaluate(async()=>{const img=new Image();img.src="/admin-icon192.png";await img.decode();return img.naturalWidth===192&&img.naturalHeight===192;}),true);
  // Personal owner login and fast test role navigation in a new tab.
- const named=await context.request.post(base+"/api/admin/team/owner",{headers:{Origin:base},data:{login:"owner",display_name:"Browser owner",password:"qa-named-owner-password-1234",confirm:true}});assert.equal(named.status(),200,await named.text());
+ const named=await context.request.post(base+"/api/admin/team/owner",{headers:{Origin:base},data:{login:"owner",display_name:"Browser owner",password:"qa-named-owner-password-1234",confirm:true,recovery_code:"a".repeat(64),recovery_saved:true}});assert.equal(named.status(),200,await named.text());
  await context.addCookies([{name:"ak_admin_session",value:named.headers()["set-cookie"].match(/ak_admin_session=([^;]+)/)[1],url:base,httpOnly:true,sameSite:"Strict"}]);
  await page.goto(base+"/admin#team");const shortcuts=page.locator("#adminTestRoles");await shortcuts.waitFor();
  await shortcuts.locator('input[type="checkbox"]').nth(0).check();await shortcuts.locator('input[type="checkbox"]').nth(1).check();
