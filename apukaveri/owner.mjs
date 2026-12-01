@@ -564,7 +564,21 @@ const teamWords={
 const legalKeys=["terms","privacy","order","insurance","cancellation","disputes","tester_terms","tester_benefit","order_animal","order_home","order_restricted","order_free","insurance_payment"];
 const teamNode=(tag,txt)=>{const e=document.createElement(tag);if(txt!=null)e.textContent=txt;return e;};
 const teamInput=(type="text")=>{const e=teamNode(type==="textarea"?"textarea":"input");if(type!=="textarea")e.type=type;return e;};
-function teamLabel(text,input){const e=teamNode("label",text);e.append(input);return e;}
+let teamPasswordSequence=0;
+function teamLabel(text,input){
+ const e=teamNode("label",text);
+ if(input.type!=="password"){e.append(input);return e;}
+ const field=teamNode("div"),row=teamNode("div"),button=teamNode("button");
+ input.id=input.id||"admin-password-"+(++teamPasswordSequence);e.htmlFor=input.id;
+ row.style.cssText="display:flex;align-items:center;gap:6px;min-width:0";
+ input.style.cssText="flex:1 1 0;min-width:0;width:100%";
+ button.type="button";button.className="password-visibility";button.style.cssText="flex:0 0 44px;width:44px;height:44px;min-height:44px;padding:0;display:grid;place-items:center";
+ button.setAttribute("aria-controls",input.id);
+ const words={ru:["Показать пароль","Скрыть пароль"],fi:["Näytä salasana","Piilota salasana"],en:["Show password","Hide password"]}[lang]||["Show password","Hide password"];
+ const render=()=>{const shown=input.type==="text";button.setAttribute("aria-pressed",String(shown));button.setAttribute("aria-label",words[shown?1:0]);button.title=words[shown?1:0];button.innerHTML=shown?"<svg width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m3 3 18 18M10.6 5.1A12 12 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3 3.8M6.4 6.4C3.6 8.5 2 12 2 12s3.5 7 10 7a11 11 0 0 0 4.1-.8\"/><path d=\"M10 10a3 3 0 0 0 4 4\"/></svg>":"<svg width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/></svg>";};
+ button.addEventListener("click",()=>{input.type=input.type==="password"?"text":"password";render();});
+ render();row.append(input,button);field.append(e,row);return field;
+}
 function teamButton(text,fn,status){const b=teamNode("button",text);b.type="button";b.onclick=async()=>{b.disabled=true;try{await fn();}catch{status.textContent=teamWords[lang].error;}finally{if(b.isConnected)b.disabled=false;}};return b;}
 const testRoleWords={
  ru:{title:"Быстрый вход для тестирования",customer:"Открыть как заказчик",helper:"Открыть как исполнитель",hint:"У вас свои два учебных профиля. Открывается новая вкладка без ввода пароля. Админка остаётся открытой. На одном браузерном профиле одновременно активна только одна пользовательская роль.",first:"При первом входе создаются два учебных профиля и начисляется 200 условных евро заказчику.",setup:"Сначала настройте персональный административный вход.",blocked:"Разрешите открытие новой вкладки в браузере.",terms:"Принимаю условия использования учебных профилей",privacy:"Ознакомился с информацией о конфиденциальности",ready:"Согласие необходимо только при первом создании профилей.",failed:"Не удалось открыть учебный профиль. Проверьте сессию и попробуйте ещё раз."},

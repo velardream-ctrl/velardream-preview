@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { database } from "../server/local.mjs";
 import worker,{password} from "../server/worker.mjs";
+import cloud from "../server/cloud.mjs";
 import {adminIconResponse} from "../server/admin-icons.mjs";
 const db=database(),secret="qa-owner-secret-not-a-real-password-1234",pass="qa-staff-password-1234",env={MODE:"synthetic",DB:db,invitationPilot:true,PILOT_ADMIN_PASSWORD:secret,AI:{run:async()=>({response:"0"})},TRANSLATION_FREE_CONFIRMED:"true"};
 const run=(q,...a)=>db.prepare(q).bind(...a).run();
@@ -192,6 +193,22 @@ try{
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
  assert.equal(await page.locator('header .admin-app-mark').evaluate(img=>img.complete&&img.naturalWidth>0),true);
  assert.equal(await page.evaluate(async()=>{const img=new Image();img.src="/admin-icon192.png";await img.decode();return img.naturalWidth===192&&img.naturalHeight===192;}),true);
+ // Verify password visibility on the real unauthenticated Cloudflare login markup.
+ const loginPage=await context.newPage();
+ const loginResponse=await cloud.fetch(new Request("https://qa.example.invalid/admin"),{...env,MODE:"invitation-pilot",PILOT_HOST:"qa.example.invalid"});
+ assert.equal(loginResponse.status,200);await loginPage.setContent(await loginResponse.text());
+ const loginPass=loginPage.locator("#pass"),loginEye=loginPage.locator('button[aria-controls="pass"]');
+ await loginPass.fill("QA-only!äЖ123");assert.equal(await loginPass.getAttribute("type"),"password");
+ await loginEye.click();assert.equal(await loginPass.getAttribute("type"),"text");assert.equal(await loginPass.inputValue(),"QA-only!äЖ123");
+ await loginEye.click();assert.equal(await loginPass.getAttribute("type"),"password");
+ await loginPage.locator("#recovery summary").click();
+ const recoverPass=loginPage.locator("#recoverPass");await recoverPass.fill("QA-only-recovery");await loginPage.locator('button[aria-controls="recoverPass"]').click();assert.equal(await recoverPass.getAttribute("type"),"text");assert.equal(await loginPass.getAttribute("type"),"password");await loginPage.close();
+ // Owner setup: independent reveal buttons preserve typed values.
+ await page.goto(base+"/admin#team");const eyes=page.locator("#adminTeamPanel .password-visibility");await eyes.first().waitFor();assert.equal(await eyes.count(),2);
+ const fields=page.locator('#adminTeamPanel input[autocomplete="new-password"]');await fields.nth(0).fill("QA-only!äЖ123");await fields.nth(1).fill("QA-only!äЖ123");
+ await eyes.nth(0).click();assert.equal(await fields.nth(0).getAttribute("type"),"text");assert.equal(await fields.nth(1).getAttribute("type"),"password");assert.equal(await fields.nth(0).inputValue(),"QA-only!äЖ123");
+ await eyes.nth(1).click();assert.equal(await fields.nth(1).getAttribute("type"),"text");await eyes.nth(0).click();assert.equal(await fields.nth(0).getAttribute("type"),"password");assert.equal(await fields.nth(1).getAttribute("type"),"text");
+ await eyes.nth(1).click();assert.equal(await fields.nth(1).inputValue(),"QA-only!äЖ123");
  // Personal owner login and fast test role navigation in a new tab.
  const named=await context.request.post(base+"/api/admin/team/owner",{headers:{Origin:base},data:{login:"owner",display_name:"Browser owner",password:"qa-named-owner-password-1234",confirm:true,recovery_code:"a".repeat(64),recovery_saved:true}});assert.equal(named.status(),200,await named.text());
  await context.addCookies([{name:"ak_admin_session",value:named.headers()["set-cookie"].match(/ak_admin_session=([^;]+)/)[1],url:base,httpOnly:true,sameSite:"Strict"}]);
