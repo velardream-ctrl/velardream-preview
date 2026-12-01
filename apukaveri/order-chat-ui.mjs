@@ -606,3 +606,62 @@ export function createOrderChat({api,getLocale,getUser,getOwnAvatar,getCategorie
   }
   return {mount,refresh,openOrder,openCenter,showScreen,hideScreen,hasDraft,discardDrafts,labels:()=>copy[lang()]||copy.fi};
 }
+
+
+export const contractTitle={fi:"Omat sopimukset",en:"My agreements",ru:"Мои договоры"};
+const contractWords={
+ fi:{admin:"Sopimukset",pilot:"Testiasiakirja – ei todellista työ- tai maksuvelvollisuutta.",refresh:"Päivitä",empty:"Ei sovittuja tilauksia.",more:"Näytä lisää",review:"Tarkista asiakirja",revision:"Tilausversio",template:"Ehtoversio",customer:"Tilaaja",provider:"Auttaja",city:"Paikkakunta",time:"Aika",task:"Tehtävä",labour:"Työ",expenses:"Kulukorvaus",fee:"Palvelumaksu",total:"Yhteensä (testi)",hash:"Asiakirjan tarkiste",accepted:"Hyväksytty",pending:"Odottaa hyväksyntää",completed:"Päättynyt",cancelled:"Peruutettu",disputed:"Riita avoinna",consent:"Olen lukenut ja hyväksyn tämän testiasiakirjan version.",accept:"Hyväksy versio",history:"Aiemmat versiot",none:"Ei aiempia versioita.",error:"Tietoja ei voitu ladata tai versio muuttui. Päivitä ja tarkista uudelleen.",print:"Tulosta / tallenna PDF",back:"Takaisin",search:"Hae tilausnumerolla",find:"Hae",loading:"Ladataan…",unavailable:"Hyväksyntä ei ole käytettävissä.",draft:"Luonnos",mode:"Maksutapa",specialty:"Erikoisala"},
+ en:{admin:"Agreements",pilot:"Pilot document – no real work or payment obligation.",refresh:"Refresh",empty:"No assigned orders.",more:"Show more",review:"Review document",revision:"Order revision",template:"Terms version",customer:"Customer",provider:"Helper",city:"City",time:"Time",task:"Task",labour:"Labour",expenses:"Expenses",fee:"Service fee",total:"Total (test)",hash:"Document checksum",accepted:"Accepted",pending:"Awaiting consent",completed:"Completed",cancelled:"Cancelled",disputed:"Open dispute",consent:"I have read and accept this version of the pilot document.",accept:"Accept this version",history:"Previous versions",none:"No previous versions.",error:"Could not load data, or the document changed. Refresh and review again.",print:"Print / save PDF",back:"Back",search:"Search by order number",find:"Search",loading:"Loading…",unavailable:"Acceptance is unavailable.",draft:"Draft",mode:"Payment method",specialty:"Specialty"},
+ ru:{admin:"Договоры",pilot:"Тестовый документ — без обязательства выполнять реальную работу или платить настоящие деньги.",refresh:"Обновить",empty:"Нет назначенных заказов.",more:"Показать ещё",review:"Ознакомиться с документом",revision:"Редакция заказа",template:"Версия условий",customer:"Заказчик",provider:"Исполнитель",city:"Город",time:"Время",task:"Задача",labour:"Работа",expenses:"Возмещение расходов",fee:"Комиссия",total:"Итого (тест)",hash:"Контрольная сумма документа",accepted:"Согласие получено",pending:"Ожидает согласия",completed:"Завершён",cancelled:"Отменён",disputed:"Открыт спор",consent:"Я ознакомился и принимаю именно эту редакцию тестового документа.",accept:"Принять редакцию",history:"Предыдущие редакции",none:"Предыдущих редакций нет.",error:"Не удалось загрузить данные или редакция изменилась. Обновите и ознакомьтесь заново.",print:"Печать / сохранить PDF",back:"Назад",search:"Поиск по номеру заказа",find:"Найти",loading:"Загрузка…",unavailable:"Согласие недоступно.",draft:"Черновик",mode:"Способ оплаты",specialty:"Специализация"}
+};
+export function contractAdminTitle(locale){return contractWords[locale].admin;}
+// Documents are displayed from authoritative snapshots; all untrusted text is textContent.
+export function contractsPanel({api,locale,admin=false,orderId=null}){
+ const w=contractWords[locale],n=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.textContent=String(text);if(cls)e.className=cls;return e;};
+ const root=n("section",null,"contracts-panel"),status=n("p",null,"contract-status"),body=n("div"),path=admin?"admin/contracts":"contracts";
+ status.setAttribute("role","status");root.append(n("p",w.pilot,"notice"),status,body);
+ const fmt=t=>new Intl.DateTimeFormat(locale,{dateStyle:"medium",timeStyle:"short",timeZone:"Europe/Helsinki"}).format(t);
+ const money=c=>new Intl.NumberFormat(locale,{style:"currency",currency:"EUR"}).format(c/100);
+ let request=0;
+ const action=(label,fn)=>{const b=n("button",label);b.type="button";b.onclick=async()=>{b.disabled=true;try{await fn();}catch{status.textContent=w.error;}finally{if(b.isConnected)b.disabled=false;}};return b;};
+ function printDoc(documentNode){
+  const frame=n("iframe");frame.title=w.print;frame.style.cssText="position:fixed;left:0;bottom:0;width:1px;height:1px;border:0;opacity:0";document.body.append(frame);
+  const d=frame.contentDocument;d.open();d.write("<!doctype html><html><head><meta charset=utf-8><title>Apukaveri</title><style>@page{size:A4;margin:18mm}body{font:14px system-ui;color:#17231b;line-height:1.55}h1,h2,h3{color:#205942}p{overflow-wrap:anywhere;white-space:pre-wrap}section{border-top:1px solid #bccbc1;padding:8px 0}dl{margin:0}dt{font-weight:bold}dd{margin:0 0 8px;white-space:pre-wrap;overflow-wrap:anywhere}</style></head><body></body></html>");d.close();d.documentElement.lang=locale;d.body.append(d.importNode(documentNode,true));frame.contentWindow.addEventListener("afterprint",()=>frame.remove(),{once:true});try{frame.contentWindow.focus();frame.contentWindow.print();}catch{frame.remove();status.textContent=w.error;}
+ }
+ function docView(v){
+  const d=v.snapshot,o=d.order,doc=n("section",null,"contract-document");
+  doc.append(n("h2","Apukaveri · AK-"+String(o.id).padStart(6,"0")),n("p",w.pilot),n("h3",d.category_labels[locale]));
+  const dl=n("dl"),add=(key,value)=>{dl.append(n("dt",key),n("dd",value));};
+  add(w.revision,o.revision);add(w.template,d.template_version);
+  add(w.customer,d.parties.customer.alias+" (#"+o.customer+")");add(w.provider,d.parties.provider.alias+" (#"+o.provider+")");add(w.city,o.city);add(w.time,fmt(o.start)+" – "+fmt(o.end));add(w.task,o.task_description||"—");if(o.specialty)add(w.specialty,o.specialty);
+  add(w.labour,money(o.labour));add(w.expenses,money(o.reimbursement));add(w.fee,money(o.fee));add(w.total,money(o.labour+o.reimbursement+o.fee));add(w.mode,o.model);doc.append(dl);
+  const clauses=n("section");for(const [i,t] of d.terms[locale].entries())clauses.append(n("p",(i+1)+". "+t));doc.append(clauses);
+  const consent=n("section");for(const role of ["customer","provider"]){const a=v.acceptances.find(x=>x.role===role);consent.append(n("p",w[role]+": "+(a?w.accepted+" · "+fmt(a.accepted_at)+" · "+a.language.toUpperCase():w.pending)));}consent.append(n("p",w.hash+": "+v.hash));doc.append(consent);return doc;
+ }
+ function versionView(v){const group=n("div",null,"contract-version"),doc=docView(v);group.append(doc,action(w.print,()=>printDoc(doc)));return group;}
+ async function show(id){
+  const req=++request;status.textContent=w.loading;const d=await api(path+"?id="+encodeURIComponent(id));if(req!==request||!root.isConnected)return;
+  status.textContent="";body.replaceChildren();
+  if(orderId===null)body.append(action(w.back,()=>list()));
+  body.append(n("strong",w[d.status]||w.pending),versionView(d.current));
+  if(d.can_accept){
+   const label=n("label",null,"contract-consent"),check=n("input");check.type="checkbox";label.append(check,n("span",w.consent));
+   const b=action(w.accept,async()=>{if(!check.checked)return;await api(path,{id,hash:d.current.hash,language:locale,accepted:true});await show(id);});
+   b.disabled=true;check.onchange=()=>{b.disabled=!check.checked;};body.append(label,b);
+  }else if(!admin&&d.status==="pending")body.append(n("p",w.unavailable));
+  const history=n("details");history.append(n("summary",w.history+" ("+d.history.length+")"));if(!d.history.length)history.append(n("p",w.none));
+  for(const v of d.history){const part=n("details");part.append(n("summary",w.revision+" "+v.snapshot.order.revision+" · "+(v.created?fmt(v.created):w.draft)),versionView(v));history.append(part);}body.append(history);
+ }
+ async function list(before=null){
+  const req=++request;status.textContent=w.loading;const r=await api(path+(before?"?before="+encodeURIComponent(before):""));if(req!==request||!root.isConnected)return;
+  status.textContent="";body.replaceChildren();
+  const search=n("input");search.type="number";search.min="1";search.step="1";search.placeholder=w.search;search.setAttribute("aria-label",w.search);
+  const searchRow=n("div",null,"contract-search");searchRow.append(search,action(w.find,async()=>{const id=Number(search.value);if(!Number.isSafeInteger(id)||id<1)return;await show(id);}));body.append(searchRow);
+  if(!r.items.length)body.append(n("p",w.empty));
+  for(const row of r.items){const state=row.cancelled?"cancelled":row.disputed?"disputed":row.completed?"completed":row.accepted===2?"accepted":"pending";const b=action("",()=>show(row.id));b.className="contract-list-card";const left=n("span");left.append(n("strong",row.category[locale]),n("small","AK-"+String(row.id).padStart(6,"0")+" · "+fmt(row.start)),n("small",w[state]+" · "+row.accepted+"/2"));b.append(left,n("strong",money(row.total)));body.append(b);}
+  if(r.next)body.append(action(w.more,()=>list(r.next)));
+ }
+ root.prepend(action(w.refresh,()=>orderId===null?list():show(orderId)));
+ root.load=()=>{(orderId===null?list():show(orderId)).catch(()=>status.textContent=w.error);};
+ return root;
+}
