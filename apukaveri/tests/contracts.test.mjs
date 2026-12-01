@@ -45,6 +45,37 @@ test("pilot agreement is bilateral, access-controlled, immutable and revision-sp
  assert.equal(both.current.snapshot.parties.customer.alias,"Test participant 101");
  assert.equal(both.current.acceptances.find(a=>a.actor===102).language,"fi");
  assert.equal(both.can_accept,false);
+ // Insurance exercise is isolated from real insurance and the original wallet/booking ledger.
+ assert.equal(both.insurance_demo,null);
+ const demoAdmin=async()=> (await (await ok(await call("admin/insurance/demo",undefined,owner))).json());
+ const initialDemo=await demoAdmin();assert.equal(initialDemo.enabled,false);
+ assert.ok([401,403].includes((await call("admin/insurance/demo",{enabled:true,version:initialDemo.version},customer)).status));
+ await ok(await call("admin/insurance/demo",{enabled:true,version:initialDemo.version},owner));
+ assert.equal((await call("admin/insurance/demo",{enabled:false,version:initialDemo.version},owner)).status,409);
+ const quote=(await detail(customer)).insurance_demo;assert.equal(quote.snapshot.premium_cents,150);assert.equal(quote.coverage_confirmed,false);
+ assert.equal(quote.real_charge_cents,0);assert.equal(quote.wallet_debit_cents,0);
+ const ins={id:901,action:"accept",hash:quote.hash,language:"ru",accepted:true};
+ assert.equal((await call("contracts/insurance",{...ins,action:"pay"},customer)).status,409);
+ assert.equal((await call("contracts/insurance",{...ins,hash:"0".repeat(64)},customer)).status,400);
+ assert.equal((await call("contracts/insurance",ins,outsider)).status,404);
+ await ok(await call("contracts/insurance",ins,customer));
+ await ok(await call("contracts/insurance",ins,customer));
+ assert.equal((await detail(helper)).insurance_demo.consents.length,1);
+ await ok(await call("contracts/insurance",{...ins,language:"fi"},helper));
+ assert.equal((await detail(customer)).insurance_demo.status,"awaiting_simulated_payment");
+ assert.equal((await call("contracts/insurance",{...ins,action:"pay"},helper)).status,409);
+ await ok(await call("contracts/insurance",{...ins,action:"pay"},customer));
+ await ok(await call("contracts/insurance",{...ins,action:"pay"},customer));
+ const issued=(await detail(helper)).insurance_demo;assert.equal(issued.status,"simulated_issued");assert.match(issued.number,/^DEMO-INS-/);
+ assert.equal(issued.payment.cents,150);assert.equal(issued.coverage_confirmed,false);
+ assert.equal(one("SELECT COUNT(*) n FROM insurance_demo_payments").n,1);
+ assert.equal(one("SELECT COUNT(*) n FROM test_wallet_entries").n,0);
+ const real=(await (await ok(await call("admin/insurance",undefined,owner))).json());assert.equal(real.enabled,false);assert.equal(real.integration_ready,false);
+ const cfg=await demoAdmin();await ok(await call("admin/insurance/demo",{enabled:false,version:cfg.version},owner));
+ assert.equal((await detail(customer)).insurance_demo.number,issued.number);
+ assert.equal((await call("contracts/insurance",ins,customer)).status,409);
+ assert.throws(()=>run("UPDATE insurance_demo_policies SET premium_cents=0 WHERE contract_id=?",both.current.id),/immutable_demo_policy/);
+
  const listed=(await (await ok(await call("contracts",undefined,customer))).json()).items[0];
  assert.equal(listed.accepted,2);assert.equal(listed.total,6750);
  const inspected=await (await ok(await call("admin/contracts?id=901",undefined,owner))).json();
@@ -54,7 +85,7 @@ test("pilot agreement is bilateral, access-controlled, immutable and revision-sp
  assert.throws(()=>run("INSERT INTO order_contract_acceptances(contract_id,actor,role,language,document_hash,accepted_at) VALUES(?,103,'customer','ru',?,?)",both.current.id,both.current.hash,Date.now()),/invalid_contract_acceptance/);
  const move=await call("chat/propose",{id:901,kind:"move",reason:"Synthetic agreed time change",revision:one("SELECT revision FROM orders WHERE id=901").revision,start:start+7200000,end:start+10800000},customer);assert.equal(move.status,201,await move.clone().text());
  await ok(await call("chat/decide",{id:901,proposal:one("SELECT id FROM order_proposals WHERE order_id=901 AND status='pending'").id,decision:"accepted"},helper));
- const changed=await detail(customer);assert.notEqual(changed.current.hash,both.current.hash);assert.equal(changed.current.acceptances.length,0);assert.equal(changed.history.length,1);assert.equal(changed.history[0].hash,both.current.hash);
+ const changed=await detail(customer);assert.notEqual(changed.current.hash,both.current.hash);assert.equal(changed.current.acceptances.length,0);assert.equal(changed.history.length,1);assert.equal(changed.history[0].hash,both.current.hash);assert.equal(changed.history[0].insurance_demo.status,"archived");assert.equal(changed.history[0].insurance_demo.number,issued.number);
  assert.equal((await call("contracts",approval,helper)).status,409);
  await ok(await call("contracts",{...approval,hash:changed.current.hash},customer));
  const cancel=await call("chat/propose",{id:901,kind:"cancel",reason:"Synthetic cancellation",revision:one("SELECT revision FROM orders WHERE id=901").revision},customer);assert.equal(cancel.status,201,await cancel.clone().text());
