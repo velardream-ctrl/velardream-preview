@@ -171,6 +171,7 @@ try{
     const voice=b.locator(".chat-bubble.own .chat-voice-play");await voice.waitFor();
     const player=b.locator(".chat-bubble.own .chat-voice-message");await player.waitFor();assert.equal(await player.locator(".chat-voice-sender canvas").count(),1);
     assert.match(await player.locator(".chat-voice-duration").innerText(),/^0:0[12]$/);
+    for(const width of [320,375,430,768]){await b.setViewportSize({width,height:844});assert.ok(await player.evaluate(row=>{const bubble=row.closest(".voice-bubble"),parent=bubble.parentElement,br=bubble.getBoundingClientRect(),pr=parent.getBoundingClientRect(),track=row.querySelector(".chat-voice-track").getBoundingClientRect(),play=row.querySelector(".chat-voice-play").getBoundingClientRect(),avatar=row.querySelector(".chat-voice-sender").getBoundingClientRect();return br.width>=Math.min(420,pr.width*.88)-12&&br.right<=innerWidth+1&&br.left>=0&&play.right<=track.left+1&&track.right<=avatar.left+1&&track.width>40;}),"wide voice layout "+width);}await b.setViewportSize({width:430,height:844});
     for(const width of [320,375,430]){await b.setViewportSize({width,height:844});assert.ok(await player.evaluate(c=>{const r=c.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth+1&&c.scrollWidth<=c.clientWidth+1;}),"player width "+width);}
     await b.setViewportSize({width:390,height:844});
     const audioFetch=b.waitForResponse(r=>new URL(r.url()).pathname==="/api/chat/pre/voice");
