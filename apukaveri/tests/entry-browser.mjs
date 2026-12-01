@@ -140,6 +140,21 @@ try{
    const calendar=page.locator("#availabilityCalendar");
    await calendar.waitFor({state:"visible"});
    assert.equal(await calendar.locator(".cal-grid").count(),1);
+   const availabilitySwitch=calendar.getByRole("switch");
+   // A rejected enable must be explained next to the switch, not below the calendar.
+   if(await availabilitySwitch.getAttribute("aria-checked")==="true"){
+    await availabilitySwitch.click();
+    await page.waitForFunction(()=>document.querySelector(".cal-switch").getAttribute("aria-checked")==="false");
+   }
+   await page.route("**/api/profile/availability",route=>route.fulfill({status:409,contentType:"application/json",body:JSON.stringify({error:"helper_access_denied"})}));
+   await availabilitySwitch.click();
+   await calendar.locator(".cal-toggle-status.error").filter({hasText:"Выберите и сохраните"}).waitFor();
+   assert.equal(await availabilitySwitch.getAttribute("aria-checked"),"false");
+   await page.unroute("**/api/profile/availability");
+   await availabilitySwitch.click();
+   await page.waitForFunction(()=>document.querySelector(".cal-switch").getAttribute("aria-checked")==="true");
+   assert.match(await calendar.locator(".cal-toggle-status").innerText(),/Приём заказов включён/);
+   console.log("PASS "+kind+": availability toggle and visible rejection reason");
    if(await calendar.locator(".cal-always").count())assert.match(await calendar.locator(".cal-always").innerText(),/24\/7/);
    for(const width of [320,375,390,768]){await page.setViewportSize({width,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));}
    assert.equal(await calendar.locator('[data-cal-action="prev"]').isDisabled(),true);
