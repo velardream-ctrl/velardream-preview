@@ -140,6 +140,19 @@ try{
    const calendar=page.locator("#availabilityCalendar");
    await calendar.waitFor({state:"visible"});
    assert.equal(await calendar.locator(".cal-grid").count(),1);
+   const availabilitySwitch=calendar.getByRole("switch");
+   // A rejected enable must be explained next to the switch, not below the calendar.
+   if(await availabilitySwitch.getAttribute("aria-checked")==="true"){
+    await availabilitySwitch.click();
+    await page.waitForFunction(()=>document.querySelector(".cal-switch").getAttribute("aria-checked")==="false");
+   }
+   await page.route("**/api/profile/availability",route=>route.fulfill({status:409,contentType:"application/json",body:JSON.stringify({error:"helper_access_denied"})}));
+   await availabilitySwitch.click();
+   await calendar.locator(".cal-toggle-status.error").filter({hasText:"Выберите и сохраните"}).waitFor();
+   assert.equal(await availabilitySwitch.getAttribute("aria-checked"),"false");
+   await page.unroute("**/api/profile/availability");
+   assert.match(await calendar.locator(".cal-planning").innerText(),/пока Y-tunnus проверяется/);
+   assert.equal((await (await context.request.get(base+"/api/me")).json()).business.status,"pending");
    if(await calendar.locator(".cal-always").count())assert.match(await calendar.locator(".cal-always").innerText(),/24\/7/);
    for(const width of [320,375,390,768]){await page.setViewportSize({width,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));}
    assert.equal(await calendar.locator('[data-cal-action="prev"]').isDisabled(),true);
@@ -156,9 +169,14 @@ try{
    await calendar.locator('[data-cal-time="day:0:start"]').fill("09:00");await calendar.locator('[data-cal-time="day:0:end"]').fill("12:00");
    await calendar.locator('[data-cal-action="addDay"]').click();
    await calendar.locator('[data-cal-time="day:1:start"]').fill("15:00");await calendar.locator('[data-cal-time="day:1:end"]').fill("19:00");
-   const [savedCalendar]=await Promise.all([page.waitForResponse(r=>r.url().endsWith("/api/profile/availability")),calendar.locator('[data-cal-action="saveDay"]').click()]);assert.equal(savedCalendar.status(),200,await savedCalendar.text());await calendar.locator(".cal-status").filter({hasText:/\S/}).waitFor();assert.equal(await calendar.locator(".cal-status").innerText(),"График сохранён");
+   const [savedCalendar]=await Promise.all([page.waitForResponse(r=>r.url().endsWith("/api/profile/availability")),calendar.locator('[data-cal-action="saveDay"]').click()]);assert.equal(savedCalendar.status(),200,await savedCalendar.text());await calendar.locator(".cal-status:not(.cal-toggle-status)").filter({hasText:/\S/}).waitFor();assert.equal(await calendar.locator(".cal-status:not(.cal-toggle-status)").innerText(),"График сохранён");
    const stored=await (await context.request.get(base+"/api/me")).json();
    assert.deepEqual(JSON.parse(stored.schedule).overrides[date],[{start:"09:00",end:"12:00"},{start:"15:00",end:"19:00"}]);
+   assert.equal(Boolean(stored.available),false);assert.equal(stored.business.status,"pending");
+   await availabilitySwitch.click();
+   await page.waitForFunction(()=>document.querySelector(".cal-switch").getAttribute("aria-checked")==="true");
+   assert.match(await calendar.locator(".cal-toggle-status").innerText(),/Приём заказов включён/);
+   console.log("PASS "+kind+": schedule saved while verification pending and requests off; availability toggle and rejection feedback");
    await Promise.all([page.waitForResponse(r=>r.url().endsWith("/api/profile/availability")),calendar.locator('[data-cal-action="offDay"]').click()]);
    const changed=await (await context.request.get(base+"/api/me")).json();assert.deepEqual(JSON.parse(changed.schedule).overrides[date],[]);
    const ownerContext=await browser.newContext({ignoreHTTPSErrors:true,serviceWorkers:"block"});
