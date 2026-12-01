@@ -238,13 +238,27 @@ try{
     await panel.locator(".contract-list-card").filter({hasText:"AK-"+String(agreementId).padStart(6,"0")}).click();
     await panel.locator(".contract-document").first().waitFor();
     assert.match(await panel.locator(".contract-document").first().innerText(),/Synthetic agreement UI check/);
-    const checkbox=panel.locator(".contract-consent input"),submit=panel.locator(".contract-consent+button");
+    const checkbox=panel.locator(":scope > div > .contract-consent input"),submit=panel.locator(":scope > div > .contract-consent+button");
     assert.equal(await submit.isEnabled(),false);await checkbox.check();assert.equal(await submit.isEnabled(),true);
     await submit.click();await checkbox.waitFor({state:"detached"});
     for(const width of [320,390,768]){await page.setViewportSize({width,height:844});assert.ok(await panel.evaluate(e=>document.documentElement.scrollWidth<=innerWidth+1&&e.getBoundingClientRect().right<=innerWidth+1),"agreement layout "+width);}
    }
+   run("UPDATE insurance_demo_settings SET enabled=1,version=version+1 WHERE id=1");
    await reviewAgreement(a);await reviewAgreement(b);
-   const v=await (await buyer.request.get(base+"/api/contracts?id="+agreementId)).json();assert.equal(v.status,"accepted");assert.equal(v.current.acceptances.length,2);
+   const v=await (await buyer.request.get(base+"/api/contracts?id="+agreementId)).json();assert.equal(v.status,"accepted");assert.equal(v.current.acceptances.length,2);assert.equal(v.insurance_demo.snapshot.premium_cents,75);
+   async function insuranceExercise(page,actionName){
+    const panel=page.locator('[data-app-screen="contracts"] .contracts-panel');
+    await panel.getByRole("button",{name:"Обновить",exact:true}).click();
+    await panel.locator(".contract-list-card").filter({hasText:"AK-"+String(agreementId).padStart(6,"0")}).click();
+    const submit=panel.getByRole("button",{name:actionName,exact:true});await submit.waitFor();
+    assert.equal(await submit.isEnabled(),false);await panel.locator(".contract-version .contract-consent input").check();
+    const response=page.waitForResponse(r=>r.url().endsWith("/api/contracts/insurance")&&r.request().method()==="POST");
+    await submit.click();assert.equal((await response).status(),200);
+    await submit.waitFor({state:"detached"});
+   }
+   await insuranceExercise(a,"Принять условия");await insuranceExercise(b,"Принять условия");await insuranceExercise(a,"Имитировать оплату взноса");
+   const q=(await (await buyer.request.get(base+"/api/contracts?id="+agreementId)).json()).insurance_demo;assert.equal(q.status,"simulated_issued");assert.equal(q.real_charge_cents,0);assert.equal(q.wallet_debit_cents,0);
+   run("UPDATE insurance_demo_settings SET enabled=0,version=version+1 WHERE id=1");
    assert.deepEqual(errors,[]);
    await buyer.close();await helper.close();
    console.log("PASS "+kind+": task field, mandatory validation, recipient identity, message edit and deletion");
