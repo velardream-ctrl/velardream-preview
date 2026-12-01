@@ -12,6 +12,7 @@ import { validLanguages } from "../profile-languages.mjs";
 import { finance } from "./finance.mjs";
 import { insuranceApi } from "./insurance.mjs";
 import { contractsApi } from "./order-contracts.mjs";
+import { insuranceDemoAdmin } from "./insurance-demo.mjs";
 import {
   intervalsForDate,
   normalizeIntervals,
@@ -448,6 +449,7 @@ export default {
       // Explicit route allowlist: delegated roles cannot reach finance, policy, dispute decisions or owner secrets.
       const staff=adminMode&&user.owner!==1&&["admin","moderator"].includes(user.staff_role);
       if(staff&&!["/api/admin","/api/admin/access","/api/admin/users","/api/admin/users/manage"].includes(path))return json({},403);
+      const insuranceDemo=await insuranceDemoAdmin({path,post,b,user,env,sql,json});if(insuranceDemo)return insuranceDemo;
       const contract = await contractsApi({path,post,b,user,sql,json,now,env,url});
       if(contract)return contract;
       const insurance = await insuranceApi(path,post,b,user,sql,json,env);
