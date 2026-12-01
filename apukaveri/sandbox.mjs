@@ -1,7 +1,7 @@
 import {reviewReasonText} from "./business-review-reasons.mjs";
 import {mountCalendar,calendarTitle} from "./availability-calendar.mjs";
 import {specialtyAxes,validSpecialty,specialtyLabel,volunteerIcon} from "./service-categories.mjs";
-import { createOrderChat, disputeStage, disputeAmountLines, paidDisputeDetails, messengerBubble, messengerSend, translationText, translationPreference, configureTranslation, setTextPolicy, textLimit, characterCounter } from "./order-chat-ui.mjs";
+import { createOrderChat, disputeStage, disputeAmountLines, paidDisputeDetails, messengerBubble, messengerSend, translationText, translationPreference, configureTranslation, setTextPolicy, textLimit, characterCounter, contractsPanel, contractTitle } from "./order-chat-ui.mjs";
 import { initTheme } from "./theme.mjs";
 import { termsVersion, privacyVersion, registrationCopy } from "./registration-terms.mjs";
 import { showLanguageChoices, readLanguageChoices } from "./profile-languages.mjs";
@@ -775,7 +775,7 @@ ru:{title:"Написать в поддержку",adminTitle:"Отзывы о �
 fi:{title:"Ota yhteyttä tukeen",adminTitle:"Sivustopalaute",hint:"Ilmoita virheestä, ehdota parannusta tai kysy. Älä anna henkilötietoja, pankki- tai terveystietoja.",type:"Aihe",bug:"Virhe",idea:"Kehitysehdotus",question:"Kysymys",other:"Muu",message:"Viestisi",send:"Lähetä",history:"Omat tukipyynnöt",empty:"Ei tukipyyntöjä",new:"Odottaa vastausta",answered:"Vastattu",closed:"Suljettu",reply:"Vastaa",close:"Sulje pyyntö",confirm:"Suljetaanko tukipyyntö?",admin:"Tuki",you:"Sinä",sent:"Viesti lähetetty",error:"Toiminto epäonnistui. Yritä uudelleen.",refresh:"Päivitä",notice:"Uusi vastaus tuelta"},
 en:{title:"Contact support",adminTitle:"Website feedback",hint:"Report a bug, suggest an improvement or ask a question. Do not include personal, banking or medical information.",type:"Request type",bug:"Bug",idea:"Suggestion",question:"Question",other:"Other",message:"Your message",send:"Send",history:"My requests",empty:"No requests yet",new:"Awaiting response",answered:"Answered",closed:"Closed",reply:"Reply",close:"Close request",confirm:"Close this request?",admin:"Support",you:"You",sent:"Message sent",error:"Action failed. Try again.",refresh:"Refresh",notice:"New support reply"}
 };
-const screenKeys=["home","orders","chat","balance","profile","create","calendar","support","helpers","helper-profile"];
+const screenKeys=["home","orders","chat","balance","profile","create","calendar","support","helpers","helper-profile","contracts"];
 let activeNav="home",activeScreen="home",chatUnread=0,homeCounts={active:0,pending:0,incoming:0};
 function allowedScreen(key,role){
   return screenKeys.includes(key)&&!(key==="create"&&role==="helper")&&!(key==="calendar"&&role!=="helper")&&!((key==="helpers"||key==="helper-profile")&&role!=="customer")?key:"home";
@@ -788,7 +788,7 @@ function updateHomeCounts(){
   }
 }
 function selectNav(key){
-  activeNav=key==="create"?"orders":key==="calendar"||key==="support"?"profile":key;
+  activeNav=key==="create"?"orders":key==="calendar"||key==="support"||key==="contracts"?"profile":key;
   for(const b of document.querySelectorAll("#bottomNav button,#brandMenu button")) {
     if(b.dataset.nav===activeNav)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current");
   }
@@ -864,7 +864,7 @@ function navigateScreen(key,{historyMode="push",resetScroll=true}={}){
   const changed=activeScreen!==key;
   activeScreen=key;
   el("walletPanel")?.classList.toggle("wallet-static-for-helper-profile",key==="profile"&&me.pilot_role==="helper");
-  el("walletPanel")?.classList.toggle("wallet-hidden-for-support",key==="support"||key==="helpers"||key==="helper-profile");
+  el("walletPanel")?.classList.toggle("wallet-hidden-for-support",key==="support"||key==="helpers"||key==="helper-profile"||key==="contracts");
   for(const section of document.querySelectorAll("[data-app-screen]"))section.hidden=section.dataset.appScreen!==key;
   selectNav(key);
   const hash="#"+(key==="helper-profile"?"helper-profile-"+directoryProfileId:key);
@@ -873,6 +873,7 @@ function navigateScreen(key,{historyMode="push",resetScroll=true}={}){
   if(resetScroll&&changed)window.scrollTo(0,0);
   if(key==="calendar")calendarController?.refresh();
   if(key==="support")refreshSiteFeedback().catch(()=>{});
+  if(key==="contracts")document.querySelector('[data-app-screen="contracts"] .contracts-panel')?.load?.();
   if(key==="helpers")loadHelperDirectory().catch(()=>{});
   if(key==="helper-profile")loadDirectoryProfile().catch(()=>{});
   if(key==="chat")chatUI.showScreen();
@@ -935,8 +936,9 @@ function roleMenuMarkup(){
  const cards=["customer","helper"].map(r=>'<button type="button" class="role-choice '+r+'" data-switch-role="'+r+'" aria-pressed="'+(r===role)+'">'+uiIcon(r==="customer"?"taskList":"helpingHand")+'<strong>'+names[r]+'</strong><small>'+(r===role?'✓ '+w.active:me.linked_account?w.switch:w.activate)+'</small></button>').join("");
  const destinations=role==="helper"?[["orders","incoming","taskList","incoming"],["calendar","","calendar"],["orders","active","taskList","active"],["chat","","people","unread"],["balance","","wallet"],["profile","","person","","helperCv"]]:[["create","","taskList","","orderCatalogue","paid"],["create","","helpingHand","","orderCatalogue","free"],["orders","pending","calendar","pending"],["chat","","people","unread"],["balance","","wallet"],["profile","","person"]];
  const support=feedbackLink(true).outerHTML;
+ const agreements='<button type="button" data-screen-link="contracts">'+uiIcon("taskList")+'<span>'+contractTitle[locale]+'</span><span aria-hidden="true">›</span></button>';
  const find=role==="customer"?'<button type="button" class="role-directory-link" data-screen-link="helpers">'+uiIcon("search")+'<span><strong>'+directoryWords[locale].title+'</strong><small class="role-link-hint">'+directoryWords[locale].hint+'</small></span><span aria-hidden="true">›</span></button>':"";
- return '<section class="role-menu"><div class="role-choices" role="group" aria-label="'+names.label+'">'+cards+'</div><div class="role-links '+role+'">'+find+destinations.map(([screen,tab,icon,count,focus,mode],i)=>'<button type="button" data-screen-link="'+screen+'"'+(tab?' data-target-tab="'+tab+'"':'')+(focus?' data-focus-field="'+focus+'"':'')+(mode?' data-catalogue-open="'+mode+'"':'')+'>'+(mode==="free"?volunteerIcon:uiIcon(icon))+'<span>'+w[role][i]+(mode?'<small class="role-link-hint">'+catalogueCopy[locale][mode==="paid"?"paidHint":"freeHint"]+'</small>':'')+(count?' <strong id="homeCount-'+count+'" class="home-count">0</strong>':'')+'</span><span aria-hidden="true">›</span></button>').join("")+support+'</div></section>';
+ return '<section class="role-menu"><div class="role-choices" role="group" aria-label="'+names.label+'">'+cards+'</div><div class="role-links '+role+'">'+find+destinations.map(([screen,tab,icon,count,focus,mode],i)=>'<button type="button" data-screen-link="'+screen+'"'+(tab?' data-target-tab="'+tab+'"':'')+(focus?' data-focus-field="'+focus+'"':'')+(mode?' data-catalogue-open="'+mode+'"':'')+'>'+(mode==="free"?volunteerIcon:uiIcon(icon))+'<span>'+w[role][i]+(mode?'<small class="role-link-hint">'+catalogueCopy[locale][mode==="paid"?"paidHint":"freeHint"]+'</small>':'')+(count?' <strong id="homeCount-'+count+'" class="home-count">0</strong>':'')+'</span><span aria-hidden="true">›</span></button>').join("")+agreements+support+'</div></section>';
 }
 function homeMarkup(){
   const w=screenCopy[locale],n=navCopy[locale],helper=me.pilot_role==="helper";
@@ -1164,10 +1166,10 @@ function organizeScreens(){
   const walletDetails=wallet.querySelector(".wallet-details");
   const wrap=(key,title)=>{const section=document.createElement("section");section.dataset.appScreen=key;section.className="app-screen";section.hidden=true;const heading=document.createElement("h1");heading.className="screen-title";heading.textContent=title;section.append(heading);return section;};
   const n=navCopy[locale],w=screenCopy[locale];
-  const pages=Object.fromEntries(screenKeys.map((key,i)=>[key,wrap(key,key==="create"?w.create:key==="calendar"?calendarTitle(locale):key==="support"?feedbackWords[locale].title:key==="helpers"?directoryWords[locale].title:key==="helper-profile"?directoryCompactWords[locale].profile:n[i])]));
+  const pages=Object.fromEntries(screenKeys.map((key,i)=>[key,wrap(key,key==="create"?w.create:key==="calendar"?calendarTitle(locale):key==="support"?feedbackWords[locale].title:key==="helpers"?directoryWords[locale].title:key==="helper-profile"?directoryCompactWords[locale].profile:key==="contracts"?contractTitle[locale]:n[i])]));
   pages.home.innerHTML=homeMarkup();
   if(me.pilot_role==="customer"){if(pilotRole){const button=document.createElement("button");button.type="button";button.dataset.screenLink="helpers";button.className="home-primary role-directory-link";button.textContent=directoryWords[locale].title;pages.home.prepend(button);}pages.helpers.append(makeHelperDirectory());const profileRoot=document.createElement("div");profileRoot.id="directoryProfile";pages["helper-profile"].append(profileRoot);}
-  if(me.pilot_role){if(pilotRole)pages.home.append(feedbackLink());pages.profile.append(feedbackLink(),translationPreference(locale,"user-"+me.id));pages.support.append(makeJessica(),makeFeedbackPage());}
+  if(me.pilot_role){if(pilotRole)pages.home.append(feedbackLink());pages.profile.append(feedbackLink(),translationPreference(locale,"user-"+me.id));pages.support.append(makeJessica(),makeFeedbackPage());if(!pilotRole){const link=document.createElement("button");link.type="button";link.dataset.screenLink="contracts";link.textContent=contractTitle[locale]+" ›";pages.profile.prepend(link);pages.contracts.append(contractsPanel({api,locale}));}}
   if(offer)pages.home.append(offer);
   const orderArticle=document.createElement("article");orderArticle.id="orderListPanel";
   const tabs=document.createElement("div");tabs.id="orderTabs";tabs.setAttribute("role","tablist");orderArticle.append(tabs);
