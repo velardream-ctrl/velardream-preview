@@ -91,12 +91,16 @@ try{
  await page.locator('[data-settings-topic="insurance"]').click();
  await page.locator("#insuranceAdmin").waitFor();
  await page.waitForFunction(()=>!document.querySelector("#insurance-rate")?.disabled);
+ assert.equal(await page.locator("#insurance-enabled").isChecked(),false);
+ assert.equal(await page.locator("#insurance-enabled").isDisabled(),true);
  await page.locator("#insurance-provider").selectOption("qover");
  await page.locator("#insurance-rate").fill("3");
  const insuranceSave=await Promise.all([page.waitForResponse(r=>r.url().endsWith("/api/admin/insurance")&&r.request().method()==="POST"),page.locator("#insuranceAdmin").getByRole("button",{name:"Сохранить черновик",exact:true}).click()]);
  assert.equal(insuranceSave[0].status(),200);
  await page.reload();await page.waitForFunction(()=>!document.querySelector("#insurance-rate")?.disabled);
  assert.equal(await page.locator("#insurance-rate").inputValue(),"3");
+ assert.equal(await page.locator("#insurance-enabled").isChecked(),false);
+ assert.equal(await page.locator("#insurance-enabled").isDisabled(),true);
  const insuranceEstimate=await Promise.all([page.waitForResponse(r=>r.url().endsWith("/api/admin/insurance/estimate")&&r.ok()),page.locator("#insuranceAdmin").getByRole("button",{name:"Рассчитать",exact:true}).click()]);
  assert.equal((await insuranceEstimate[0].json()).charged_cents,0);
  await page.goto(base+"/admin#settings-jessica");await page.locator("#jessicaAdmin").waitFor();
