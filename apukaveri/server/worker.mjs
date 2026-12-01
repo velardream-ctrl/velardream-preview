@@ -11,6 +11,7 @@ import { termsVersion, privacyVersion, registrationCopy } from "../registration-
 import { validLanguages } from "../profile-languages.mjs";
 import { finance } from "./finance.mjs";
 import { insuranceApi } from "./insurance.mjs";
+import { contractsApi } from "./order-contracts.mjs";
 import {
   intervalsForDate,
   normalizeIntervals,
@@ -447,6 +448,8 @@ export default {
       // Explicit route allowlist: delegated roles cannot reach finance, policy, dispute decisions or owner secrets.
       const staff=adminMode&&user.owner!==1&&["admin","moderator"].includes(user.staff_role);
       if(staff&&!["/api/admin","/api/admin/access","/api/admin/users","/api/admin/users/manage"].includes(path))return json({},403);
+      const contract = await contractsApi({path,post,b,user,sql,json,now,env,url});
+      if(contract)return contract;
       const insurance = await insuranceApi(path,post,b,user,sql,json,env);
       if(insurance)return insurance;
       // Both source-text limits and translation budgets are owner-configurable, bounded in free mode.
