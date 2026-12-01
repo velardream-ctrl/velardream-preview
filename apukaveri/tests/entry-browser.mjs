@@ -120,6 +120,7 @@ try{
    assert.deepEqual(await page.locator("#helperSettings .helper-steps button small").allTextContents(),["О себе","Статус","Услуги","Проверка"]);
    const checkStep=async id=>{for(const key of stepIds)assert.equal(await page.locator("#"+key).isVisible(),key===id,key);assert.equal(await page.locator('#helperSettings [data-helper-step="'+id+'"]').getAttribute("aria-current"),"step");assert.equal(await page.locator("#helperSettings .helper-steps button").count(),4);};
    await checkStep("helperCv");
+   assert.equal(await page.locator("#helperSettings .helper-review-state").isVisible(),false);
    const savedBio=await page.locator("#cv-bio").inputValue(),savedExperience=await page.locator("#cv-experience").inputValue();
    await page.locator("#cv-bio").fill(savedBio+" Unsaved draft.");
    for(const id of ["serviceFieldset","helperReview","businessForm","helperCv"]){await page.locator('#helperSettings [data-helper-step="'+id+'"]').click();await checkStep(id);}
@@ -136,7 +137,9 @@ try{
    await businessSave.click();await page.locator("#businessForm .cv-status").filter({hasText:"Ожидает проверки"}).waitFor();
    await checkStep("businessForm");
    assert.match(await page.locator("#pendingSchedule").innerText(),/Пока вы ожидаете проверку Y-tunnus, можете заполнить своё расписание/);
+   assert.equal(await page.locator("#helperSettings .helper-review-state").isVisible(),true);
    assert.equal(await page.locator("#helperSettings .helper-review-state").innerText(),"На проверке");
+   assert.equal(await page.locator("#businessForm .business-status-cards .status-card").nth(1).evaluate(e=>e.classList.contains("selected")),true);
    await page.locator("#pendingSchedule button").click();await page.locator("#availabilityCalendar").waitFor({state:"visible"});
    const calendarSteps=page.locator(".calendar-step-navigation");
    assert.deepEqual(await calendarSteps.locator("button").evaluateAll(nodes=>nodes.map(n=>n.dataset.helperStep)),stepIds);
@@ -161,13 +164,14 @@ try{
    await page.waitForFunction(id=>!document.querySelector('#serviceChoices input[value="'+id+'"]').disabled,furniture.id,{timeout:35000});
    assert.equal(await page.locator('#serviceChoices input[value="13"]').isChecked(),true);
    assert.equal(await paidChoice.isChecked(),false);
-   assert.match(await page.locator("#businessForm .cv-status").textContent(),/Подтвержд/);
+   assert.match(await page.locator("#businessForm .cv-status").textContent(),/подтвержд/i);
    assert.equal(await page.locator("#helperSettings .helper-review-state").innerText(),"Подтверждён");
    await page.locator(".service-tile").filter({has:paidChoice}).locator(".service-tile-content").click();assert.equal(await paidChoice.isChecked(),true);
    const approvedBusiness=(await (await context.request.get(base+"/api/me")).json()).business;
    const revoke=await approvalContext.request.post(base+"/api/admin/helper-access",{headers:{Origin:base},data:{...decision,status:"rejected",reasonCode:"other_rejected",reason:"Synthetic QA revocation",expectedStatus:"approved",expectedReason:approvedBusiness.review_reason}});assert.equal(revoke.status(),200,await revoke.text());
    await page.waitForFunction(id=>document.querySelector('#serviceChoices input[value="'+id+'"]').disabled,furniture.id,{timeout:35000});
    assert.equal(await paidChoice.isChecked(),false);assert.equal(await page.locator('#serviceChoices input[value="13"]').isChecked(),true);
+   assert.equal(await page.locator("#helperSettings .helper-review-state").innerText(),"Не пройдена");
    await approvalContext.close();
    // Restore the original persisted choices rather than saving test drafts.
    await volTile.locator(".service-tile-content").click();assert.equal(await page.locator('#serviceChoices input[value="13"]').isChecked(),false);

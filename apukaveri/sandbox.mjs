@@ -737,12 +737,12 @@ const reviewStepCopy={
 function paintReviewStep(){
  const status=me.business?.status||"none",copy=reviewStepCopy[locale];
  for(const badge of document.querySelectorAll(".helper-review-state")){
-  badge.dataset.reviewState=status;badge.textContent=copy[status]||copy.none;
+  badge.dataset.reviewState=status;badge.hidden=status==="none";badge.textContent=copy[status]||copy.none;
  }
 }
 function helperSteps(){
  const w=panelCopy[locale],ids=helperStepIds;
- return '<nav class="helper-steps" aria-label="'+cvCopy[locale].title+'">'+w.steps.map((label,i)=>'<button type="button" data-helper-step="'+ids[i]+'" aria-controls="'+ids[i]+'" '+(ids[i]===selectedHelperStep?'aria-current="step"':"")+'><span>'+(i+1)+'</span><small>'+label+'</small>'+(ids[i]==="helperReview"?'<em class="helper-review-state" data-review-state="'+(me.business?.status||"none")+'">'+(reviewStepCopy[locale][me.business?.status||"none"]||reviewStepCopy[locale].none)+'</em>':"")+'</button>').join("")+'</nav>';
+ return '<nav class="helper-steps" aria-label="'+cvCopy[locale].title+'">'+w.steps.map((label,i)=>'<button type="button" data-helper-step="'+ids[i]+'" aria-controls="'+ids[i]+'" '+(ids[i]===selectedHelperStep?'aria-current="step"':"")+'><span>'+(i+1)+'</span><small>'+label+'</small>'+(ids[i]==="helperReview"?'<em class="helper-review-state" '+((me.business?.status||"none")==="none"?"hidden ":"")+'data-review-state="'+(me.business?.status||"none")+'">'+(reviewStepCopy[locale][me.business?.status||"none"]||reviewStepCopy[locale].none)+'</em>':"")+'</button>').join("")+'</nav>';
 }
 function paintServiceAccess(tile,input,category,access){
  const locked=me.pilot_role==="helper"&&!access?.free_allowed&&!access?.paid_allowed;
@@ -782,7 +782,7 @@ function applyBusinessAccess(current){
  if(box){
   const planning=el("pendingSchedule");if(planning)planning.hidden=status!=="pending";
   const approved=["approved","test_approved"].includes(status),cards=box.querySelectorAll(".business-status-cards .status-card");
-  cards[0]?.classList.toggle("selected",!approved);cards[1]?.classList.toggle("selected",approved);
+  cards[0]?.classList.toggle("selected",status==="none");cards[1]?.classList.toggle("selected",status!=="none");
   const label=box.querySelector(".cv-status");if(label)label.textContent=businessCopy[locale][status]||businessCopy[locale].none;
   const decision=el("businessDecisionReason");if(decision){decision.textContent=reviewReasonText(me.business?.review_reason,locale);decision.hidden=!decision.textContent;}
  }
@@ -991,7 +991,7 @@ const pendingScheduleCopy={
 };
 function businessMarkup(){
  const w=businessCopy[locale],v=panelCopy[locale],status=me.business?.status||"none";const approved=["approved","test_approved"].includes(status);
- return '<section class="helper-cv" id="businessForm"><h3>'+w.title+'</h3><p class="cv-status">'+w[status]+'</p><p id="businessDecisionReason" hidden></p><div id="pendingSchedule" '+(status==="pending"?"":"hidden")+'><p class="pilot-policy-note">'+pendingScheduleCopy[locale].hint+'</p><button type="button" data-screen-link="calendar">'+pendingScheduleCopy[locale].button+'</button></div><div class="business-status-cards"><div class="status-card '+(!approved?"selected":"")+'">'+volunteerIcon+'<div><strong>'+v.volunteerStatus+'</strong><small>'+v.freeHint+'</small></div></div><div class="status-card '+(approved?"selected":"")+'">'+uiIcon("taskList")+'<div><strong>'+v.businessStatus+'</strong><small>'+v.businessHint+'</small></div></div></div><p>'+w.hint+'</p><label>'+w.id+'<input id="businessId" maxlength="9" placeholder="1234567-1" autocomplete="off" aria-describedby="businessIdHint"><small id="businessIdHint" aria-live="polite"></small></label><label>'+w.name+'<input id="businessName" maxlength="160" autocomplete="organization" aria-describedby="businessNameHint"><small id="businessNameHint" aria-live="polite"></small></label><p class="business-verify-note">'+w.verify+'</p><button type="button" id="saveBusiness" disabled>'+w.save+'</button></section>';
+ return '<section class="helper-cv" id="businessForm"><h3>'+w.title+'</h3><p class="cv-status">'+w[status]+'</p><p id="businessDecisionReason" hidden></p><div id="pendingSchedule" '+(status==="pending"?"":"hidden")+'><p class="pilot-policy-note">'+pendingScheduleCopy[locale].hint+'</p><button type="button" data-screen-link="calendar">'+pendingScheduleCopy[locale].button+'</button></div><div class="business-status-cards"><div class="status-card '+(status==="none"?"selected":"")+'">'+volunteerIcon+'<div><strong>'+v.volunteerStatus+'</strong><small>'+v.freeHint+'</small></div></div><div class="status-card '+(status!=="none"?"selected":"")+'">'+uiIcon("taskList")+'<div><strong>'+v.businessStatus+'</strong><small>'+v.businessHint+'</small></div></div></div><p>'+w.hint+'</p><label>'+w.id+'<input id="businessId" maxlength="9" placeholder="1234567-1" autocomplete="off" aria-describedby="businessIdHint"><small id="businessIdHint" aria-live="polite"></small></label><label>'+w.name+'<input id="businessName" maxlength="160" autocomplete="organization" aria-describedby="businessNameHint"><small id="businessNameHint" aria-live="polite"></small></label><p class="business-verify-note">'+w.verify+'</p><button type="button" id="saveBusiness" disabled>'+w.save+'</button></section>';
 }
 const cvFields=["bio","experience","qualifications","references"];
 function cvReady(account){return (account?.helper_bio||"").trim().length>=30&&(account?.helper_experience||"").trim().length>=10;}
