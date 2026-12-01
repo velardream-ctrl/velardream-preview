@@ -9,6 +9,7 @@ import { testWallet } from "./test-wallet.mjs";
 import { termsVersion, privacyVersion, registrationCopy } from "../registration-terms.mjs";
 import { validLanguages } from "../profile-languages.mjs";
 import { finance } from "./finance.mjs";
+import { insuranceApi } from "./insurance.mjs";
 import {
   intervalsForDate,
   normalizeIntervals,
@@ -439,6 +440,8 @@ export default {
       // Explicit route allowlist: delegated roles cannot reach finance, policy, dispute decisions or owner secrets.
       const staff=adminMode&&user.owner!==1&&["admin","moderator"].includes(user.staff_role);
       if(staff&&!["/api/admin","/api/admin/access","/api/admin/users","/api/admin/users/manage"].includes(path))return json({},403);
+      const insurance = await insuranceApi(path,post,b,user,sql,json,env);
+      if(insurance)return insurance;
       // Both source-text limits and translation budgets are owner-configurable, bounded in free mode.
       let policyRow=null;
       if(env.invitationPilot)try{policyRow=await sql("SELECT enabled,policy FROM translation_settings WHERE id=1").first();}catch{/* Legacy deployments keep ordinary text limits until migration. */}
