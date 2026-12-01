@@ -142,6 +142,11 @@ try{
    assert.equal(await calendar.locator(".cal-grid").count(),1);
    if(await calendar.locator(".cal-always").count())assert.match(await calendar.locator(".cal-always").innerText(),/24\/7/);
    for(const width of [320,375,390,768]){await page.setViewportSize({width,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));}
+   assert.equal(await calendar.locator('[data-cal-action="prev"]').isDisabled(),true);
+   await calendar.locator('[data-cal-action="next"]').click();
+   await calendar.locator('[data-cal-action="today"]').click();
+   assert.equal(await calendar.locator('[data-cal-action="prev"]').isDisabled(),true);
+   assert.equal(await calendar.locator('[data-cal-date][aria-pressed="true"]').count(),1);
    await calendar.locator('[data-cal-action="next"]').click();
    const days=calendar.locator("[data-cal-date]");
    const date=await days.first().getAttribute("data-cal-date");await days.first().click();
