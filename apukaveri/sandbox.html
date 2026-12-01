@@ -865,12 +865,12 @@ html[data-theme=dark] .chat-voice-cancel,html[data-theme=dark] .chat-voice-recor
 @media(max-width:360px){.chat-voice-record{gap:3px}.chat-voice-field{padding:0 6px;gap:4px}.chat-voice-wave{gap:1px}.chat-voice-icon{flex-basis:36px;width:36px}}
 
 /* Received and sent voice notes share the same inline player. */
-.chat-bubble.voice-bubble{width:292px;max-width:92%;box-sizing:border-box;padding:9px 10px 6px}
+.chat-bubble.voice-bubble{width:92%;max-width:420px;min-width:0;box-sizing:border-box;padding:7px 10px 5px}
 .chat-bubble.voice-bubble:has(.message-menu){padding-right:10px}
-.chat-voice-message{display:flex;align-items:center;gap:8px;min-width:0}
+.chat-voice-message{display:flex;align-items:center;gap:8px;min-width:0;width:100%}
 .chat-voice-message .chat-voice-play{display:grid;place-items:center;flex:0 0 42px;width:42px;height:44px;min-height:44px!important;padding:0!important;background:transparent!important;color:inherit;border:0!important;border-radius:50%}
 .chat-voice-play svg{width:24px;height:24px}
-.chat-voice-track{flex:1;min-width:0;display:grid;gap:2px}
+.chat-voice-track{flex:1 1 0;min-width:0;display:grid;gap:2px}
 .chat-voice-lane{height:34px;position:relative;display:flex;align-items:center;min-width:0}
 .chat-voice-play-wave{height:32px;display:flex;align-items:center;justify-content:space-between;gap:2px;width:100%;overflow:hidden}
 .chat-voice-play-wave i{display:block;flex:1 1 2px;min-width:1px;max-width:3px;height:3px;background:currentColor;border-radius:3px;opacity:.38}
