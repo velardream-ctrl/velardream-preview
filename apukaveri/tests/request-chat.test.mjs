@@ -68,6 +68,22 @@ test("required task, correct recipient, author-only revisions and promotion",asy
  const pairReq=translate(next.body,next.id);
  const simultaneous=await Promise.all([call("translation",pairReq,buyer),call("translation",pairReq,helper)]);const pairData=await Promise.all(simultaneous.map(r=>r.json()));
  assert.equal(pairData.filter(x=>x.status==="ok"&&!x.cached).length,1);assert.ok(pairData.every(x=>["ok","busy"].includes(x.status)));assert.equal(aiCalls.length,3);
+ // A call must be scoped to the same writable preliminary conversation.
+ env.CALLS_PILOT_ENABLED="true";env.CALLS_SIGNAL_KEY=Buffer.alloc(32,23).toString("base64");
+ const preCall={order:id,helper:102,mode:"audio"};
+ assert.equal((await call("calls/start",{order:id,mode:"audio"},buyer)).status,404);
+ assert.equal((await call("calls/start",preCall,outsider)).status,404);
+ assert.equal((await call("calls/start",{...preCall,helper:103},buyer)).status,404);
+ const preStarted=await call("calls/start",preCall,buyer);assert.equal(preStarted.status,201,await preStarted.clone().text());const preCallId=(await preStarted.json()).id;
+ assert.equal((await (await call("calls/current",undefined,outsider)).json()).call,null);
+ assert.equal((await call("calls/accept",{id:preCallId},helper)).status,200);
+ assert.equal((await call("calls/end",{id:preCallId},helper)).status,200);
+ const helperStarted=await call("calls/start",preCall,helper);assert.equal(helperStarted.status,201,await helperStarted.clone().text());const helperCallId=(await helperStarted.json()).id;
+ run("UPDATE profiles SET available=0 WHERE user=102");
+ assert.equal((await (await call("calls/current",undefined,buyer)).json()).call,null);
+ assert.equal(one("SELECT state FROM pilot_calls WHERE id=?",helperCallId).state,"failed");
+ run("UPDATE profiles SET available=1 WHERE user=102");
+ delete env.CALLS_PILOT_ENABLED;delete env.CALLS_SIGNAL_KEY;
  const claim=await call("claim",{id,revision:1},helper);assert.equal(claim.status,200,await claim.clone().text());
  assert.equal((await (await call(pre,undefined,buyer)).json()).promoted,true);
  // Experimental signaling is disabled by default; only the assigned pair can use it.
