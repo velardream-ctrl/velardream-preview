@@ -24,6 +24,8 @@ test("closed pilot protects routes and supports orders in both owner roles", asy
   const [ownerEmail, customerEmail, helperEmail] = [
     "demo-owner@example.invalid", "demo-customer@example.invalid", "demo-helper@example.invalid",
   ];
+  // The closed-pilot scenario creates its own fixtures, including fixed participant IDs.
+  env.DB.prepare("DELETE FROM accounts WHERE email IN (?,?)").bind(customerEmail, helperEmail).run();
   const fixturePassword = "synthetic password for tests";
   for (const [index, email] of [ownerEmail, customerEmail, helperEmail].entries()) {
     await env.DB.prepare("INSERT INTO accounts(email,password,verified,owner) VALUES(?,?,1,?)")
@@ -262,6 +264,10 @@ test("closed pilot protects routes and supports orders in both owner roles", asy
   assert.equal((await (await helperRequest("me")).json()).alias,helperAccount.alias);
   assert.equal((await buyerRequest("claim", {})).status, 403);
   assert.equal((await helperRequest("orders", {})).status, 403);
+  env.DB.prepare("UPDATE profiles SET helper_bio=?,helper_experience=? WHERE user=?")
+    .bind("Synthetic helper available for dog walking", "Three years of volunteer work", helperAccount.id).run();
+  env.DB.prepare("INSERT INTO helper_business(helper,business_id,business_name,status) VALUES(?,?,?,'test_approved')")
+    .bind(helperAccount.id, "1234567-1", "Synthetic test business").run();
   assert.equal((await helperRequest("profile", {
     alias: "Demo " + helperAccount.id, city: "Kitee", category: 3, schedule, available: true,
   })).status, 200);
@@ -290,9 +296,9 @@ test("invitation pilot uses separate accounts and enforces roles without Access"
   const invitePassword = "test credential only";
   for (const role of ["customer", "helper"]) {
     const email = "demo-" + role + "@example.invalid";
-    await env.DB.prepare("INSERT INTO accounts(email,password,verified,pilot_role) VALUES(?,?,1,?)")
-      .bind(email, await password(invitePassword, crypto.randomUUID()), role).run();
-    await env.DB.prepare("INSERT INTO profiles(user) SELECT id FROM accounts WHERE email=?").bind(email).run();
+    const updated = await env.DB.prepare("UPDATE accounts SET password=? WHERE email=? AND pilot_role=?")
+      .bind(await password(invitePassword, crypto.randomUUID()), email, role).run();
+    assert.equal(updated.meta.changes, 1);
   }
   const send = (path, body, cookie) => cloud.fetch(new Request("https://" + host + path, {
     headers: { Origin: "https://" + host, "Content-Type": "application/json", ...(cookie ? { Cookie: cookie } : {}) },
@@ -309,7 +315,7 @@ test("invitation pilot uses separate accounts and enforces roles without Access"
     const cookie = login.headers.get("Set-Cookie").split(";")[0];
     assert.equal((await (await send("/api/me", null, cookie)).json()).pilot_role, role);
     assert.equal((await send(role === "customer" ? "/api/claim" : "/api/orders", {}, cookie)).status, 403);
-    assert.match(await (await send("/admin",null,cookie)).text(),/Owner sign-in/);
+    assert.match(await (await send("/admin",null,cookie)).text(),/<form id="login">/);
     assert.equal((await send("/api/admin/report",null,cookie)).status,401);
     assert.equal((await send("/api/logout", {}, cookie)).status, 200);
     assert.equal((await send("/api/me", null, cookie)).status, 401);
