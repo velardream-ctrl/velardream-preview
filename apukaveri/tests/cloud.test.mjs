@@ -21,7 +21,7 @@ test("local Cloudflare entry serves the sandbox and protects owner assets", asyn
 
   assert.equal(await (await local("/")).text(), "/index.html");
   assert.equal(await (await local("/sandbox.html")).text(), "/sandbox.html");
-  assert.equal((await (await local("/api/categories")).json()).length, 18);
+  assert.equal((await (await local("/api/categories")).json()).length, 22);
   assert.ok([401, 403].includes((await local("/admin")).status));
   assert.equal((await local("/admin.html")).status, 404);
   assert.equal((await local("/%61dmin.html")).status, 404);
@@ -32,10 +32,10 @@ test("local Cloudflare entry serves the sandbox and protects owner assets", asyn
   const hash = Buffer.from(await crypto.subtle.digest(
     "SHA-256", new TextEncoder().encode(session),
   )).toString("hex");
-  await env.DB.prepare("INSERT INTO accounts(email,password,owner) VALUES(?,?,1)")
-    .bind("demo-owner@example.invalid", "test fixture").run();
-  await env.DB.prepare("INSERT INTO tokens(hash,user,purpose,expires) VALUES(?,1,'session',?)")
-    .bind(hash, Date.now() + 60000).run();
+  const ownerId = (await env.DB.prepare("INSERT INTO accounts(email,password,owner) VALUES(?,?,1)")
+    .bind("demo-owner@example.invalid", "test fixture").run()).meta.last_row_id;
+  await env.DB.prepare("INSERT INTO tokens(hash,user,purpose,expires) VALUES(?,?,'session',?)")
+    .bind(hash, ownerId, Date.now() + 60000).run();
   const owner = await local("/admin", { Cookie: "ak_session=" + session });
   assert.equal(await owner.text(), "/admin.html");
   assert.equal(owner.headers.get("Cache-Control"), "private, no-store");
