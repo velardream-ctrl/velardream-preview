@@ -280,6 +280,19 @@ try{
      });
      assert.equal(recoveryChecks.length,8);assert.ok(recoveryChecks.every(Boolean),"call recovery lifecycle");
      console.log("PASS Chromium: bounded reconnect grace, recovery, timeout and stale callback cancellation");
+     const pollChecks=await a.evaluate(async()=>{
+      const {isTransientCallPollError,createCallRecovery}=await import("/order-chat-ui.mjs");
+      const cases=[[{status:503},true],[{status:500},true],[{status:599},true],[{name:"TypeError"},true],[{name:"NetworkError"},true],[{name:"AbortError"},true],[{code:"offline"},true],[{status:401,name:"TypeError"},false],[{status:403},false],[{status:404},false],[{status:409},false],[{status:429},false],[{},false],[{status:600},false]];
+      const checks=cases.map(([error,expected])=>isTransientCallPollError(error)===expected);
+      let callback,delay,expired=0,cancelled=0;
+      const grace=createCallRecovery({grace:10000,schedule:(fn,ms)=>{callback=fn;delay=ms;return 1;},cancel:()=>cancelled++,onExpired:()=>expired++});
+      grace.update("disconnected");const stale=callback;grace.update("disconnected");checks.push(delay===10000&&callback===stale);
+      grace.reset();stale();checks.push(cancelled===1&&expired===0);
+      grace.update("disconnected");callback();checks.push(expired===1&&!grace.reconnecting);
+      return checks;
+     });
+     assert.equal(pollChecks.length,17);assert.ok(pollChecks.every(Boolean),"bounded transient signaling poll classification and grace");
+
      const callEvents=[];for(const [page,label] of [[a,"customer"],[b,"helper"]])page.on("response",response=>{const path=new URL(response.url()).pathname;if(path.startsWith("/api/calls/")&&path!=="/api/calls/current")callEvents.push({label,path,status:response.status()});});
      // The preliminary request is still open; use its existing authorized chat.
      for(const page of [a,b]){await page.locator(".chat-back").first().click();await page.locator('.chat-list-item[data-chat-order-id="'+id+'"]').click();await page.locator(".ak-call-actions").waitFor();}
