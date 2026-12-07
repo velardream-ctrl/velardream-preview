@@ -48,14 +48,14 @@ export async function callApi({path,post,b,user,sql,json,now,env,session,url,cov
  const invalidate=async c=>sql("UPDATE pilot_calls SET state='failed',offer=NULL,answer=NULL WHERE id=? AND state IN "+active,c.id).run();
  if(path==="/api/calls/current"&&!post){
   const c=await sql("SELECT c.* FROM pilot_calls c WHERE c.state IN "+active+" AND "+participant+" ORDER BY c.created DESC LIMIT 1",...args).first();
-  if(!c)return json({enabled:true,call:null});
+  if(!c)return json({enabled:true,stun:env.CALLS_STUN_ENABLED==="true",call:null});
   if(!await allowed(c.order_id,c.caller,c.callee)){await invalidate(c);return json({enabled:true,call:null});}
   const caller=c.caller===user.id,peer=caller?c.callee:c.caller;
   const name=await sql("SELECT alias FROM profiles WHERE user=?",peer).first();
   const data={id:c.id,order_id:c.order_id,peer,alias:name?.alias||"#"+peer,mode:c.mode,state:c.state,incoming:!caller,created:c.created,accepted:c.accepted,expires:c.expires,peer_video:!!(caller?c.callee_video:c.caller_video)};
   const kind=caller?"answer":"offer",value=c[kind];
   if(c.state==="accepted"&&value)try{data[kind]=atob(await unseal(key,value,aad(c.id,kind)));}catch{return json({},503);}
-  return json({enabled:true,call:data});
+  return json({enabled:true,stun:env.CALLS_STUN_ENABLED==="true",call:data});
  }
  if(!post)return json({},405);
  if(path==="/api/calls/start"){

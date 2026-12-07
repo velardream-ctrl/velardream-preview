@@ -244,13 +244,75 @@ try{
       const native=await page.evaluate(async()=>{const s=await navigator.mediaDevices.getUserMedia({audio:true,video:true});const tracks={audio:s.getAudioTracks().length,video:s.getVideoTracks().length};s.getTracks().forEach(t=>t.stop());return tracks;});assert.deepEqual(native,{audio:1,video:1});
       await page.locator('.chat-list-item[data-chat-order-id="'+agreementId+'"]').click();await page.locator(".ak-call-actions").waitFor();
      }
+     const diagnoses=await a.evaluate(async()=>{const {callFailureText}=await import("/order-chat-ui.mjs");const result={};for(const lang of ["ru","fi","en"]){result[lang]=[callFailureText(lang,"media",{name:"NotAllowedError",message:"PRIVATE_FIXTURE"}),callFailureText(lang,"media",{name:"NotReadableError"}),callFailureText(lang,"request",{status:409}),callFailureText(lang,"request",{status:503}),callFailureText(lang,"connection"),callFailureText(lang,"request",{status:403}),callFailureText(lang,"unexpected",{message:"PRIVATE_FIXTURE"})];}return result;});
+     for(const labels of Object.values(diagnoses)){assert.equal(new Set(labels).size,7);assert.ok(labels.every(t=>typeof t==="string"&&t.length>10&&!t.includes("PRIVATE_FIXTURE")));}
+     console.log("PASS Chromium: localized, allowlisted call diagnostics without raw errors");
+     const ringtone=await a.evaluate(async()=>{
+      const {createCallRinger}=await import("/order-chat-ui.mjs");let now=100,next=0,created=0,starts=0,stops=0,closed=0;const timers=new Map();
+      const param=()=>({setValueAtTime(){},linearRampToValueAtTime(){}});
+      const context={state:"suspended",currentTime:0,destination:{},resume(){this.state="running";return Promise.resolve();},close(){this.state="closed";closed++;return Promise.resolve();},createOscillator(){return {frequency:param(),connect(){},disconnect(){},start(){starts++;},stop(){stops++;}};},createGain(){return {gain:param(),connect(){},disconnect(){}};}};
+      const ringer=createCallRinger({makeContext:()=>{created++;return context;},schedule:fn=>{timers.set(++next,fn);return next;},cancel:id=>timers.delete(id),clock:()=>now});
+      const checks=[];ringer.setRinging(true,200);checks.push(created===0&&starts===0&&timers.size===0);
+      await ringer.arm();checks.push(ringer.ready&&created===1&&starts===1&&timers.size===1);
+      ringer.setRinging(true,200);checks.push(starts===1&&timers.size===1);
+      ringer.stop();checks.push(timers.size===0&&stops>=2);
+      ringer.setRinging(true,200);checks.push(starts===2&&timers.size===1);
+      now=200;for(const tick of [...timers.values()])tick();checks.push(timers.size===0&&starts===2);
+      ringer.setRinging(true,200);checks.push(starts===2&&timers.size===0);
+      ringer.setRinging(true,300);checks.push(starts===3&&timers.size===1);
+      ringer.dispose();checks.push(!ringer.ready&&closed===1&&timers.size===0);
+      return checks;
+     });
+     assert.equal(ringtone.length,9);assert.ok(ringtone.every(Boolean),"ringtone lifecycle assertions");
+     console.log("PASS Chromium: ringtone gesture gate, duplicate prevention, expiry and cleanup");
+     const recoveryChecks=await a.evaluate(async()=>{
+      const {createCallRecovery}=await import("/order-chat-ui.mjs");let next=0,expired=0;const timers=new Map(),changes=[],checks=[];
+      const recovery=createCallRecovery({schedule:(fn,ms)=>{timers.set(++next,{fn,ms});return next;},cancel:id=>timers.delete(id),onChange:v=>changes.push(v),onExpired:()=>expired++});
+      recovery.update("connected");checks.push(!recovery.reconnecting&&timers.size===0);
+      recovery.update("disconnected");const stale=[...timers.values()][0];checks.push(recovery.reconnecting&&stale.ms===15000);
+      recovery.update("disconnected");recovery.update("connecting");checks.push(timers.size===1);
+      recovery.update("connected");stale.fn();checks.push(!recovery.reconnecting&&timers.size===0&&expired===0);
+      recovery.update("disconnected");const timeout=[...timers.values()][0];timers.clear();timeout.fn();timeout.fn();checks.push(!recovery.reconnecting&&expired===1);
+      recovery.update("disconnected");const old=[...timers.values()][0];recovery.reset();old.fn();checks.push(!recovery.reconnecting&&expired===1&&timers.size===0);
+      recovery.update("failed");checks.push(expired===2);
+      checks.push(JSON.stringify(changes)==="[true,false,true,false,true,false]");
+      return checks;
+     });
+     assert.equal(recoveryChecks.length,8);assert.ok(recoveryChecks.every(Boolean),"call recovery lifecycle");
+     console.log("PASS Chromium: bounded reconnect grace, recovery, timeout and stale callback cancellation");
+     const pollChecks=await a.evaluate(async()=>{
+      const {isTransientCallPollError,createCallRecovery}=await import("/order-chat-ui.mjs");
+      const cases=[[{status:503},true],[{status:500},true],[{status:599},true],[{name:"TypeError"},true],[{name:"NetworkError"},true],[{name:"AbortError"},true],[{code:"offline"},true],[{status:401,name:"TypeError"},false],[{status:403},false],[{status:404},false],[{status:409},false],[{status:429},false],[{},false],[{status:600},false]];
+      const checks=cases.map(([error,expected])=>isTransientCallPollError(error)===expected);
+      let callback,delay,expired=0,cancelled=0;
+      const grace=createCallRecovery({grace:10000,schedule:(fn,ms)=>{callback=fn;delay=ms;return 1;},cancel:()=>cancelled++,onExpired:()=>expired++});
+      grace.update("disconnected");const stale=callback;grace.update("disconnected");checks.push(delay===10000&&callback===stale);
+      grace.reset();stale();checks.push(cancelled===1&&expired===0);
+      grace.update("disconnected");callback();checks.push(expired===1&&!grace.reconnecting);
+      return checks;
+     });
+     assert.equal(pollChecks.length,17);assert.ok(pollChecks.every(Boolean),"bounded transient signaling poll classification and grace");
+
      const callEvents=[];for(const [page,label] of [[a,"customer"],[b,"helper"]])page.on("response",response=>{const path=new URL(response.url()).pathname;if(path.startsWith("/api/calls/")&&path!=="/api/calls/current")callEvents.push({label,path,status:response.status()});});
      // The preliminary request is still open; use its existing authorized chat.
      for(const page of [a,b]){await page.locator(".chat-back").first().click();await page.locator('.chat-list-item[data-chat-order-id="'+id+'"]').click();await page.locator(".ak-call-actions").waitFor();}
+     await b.goto(base+"/#home");await b.waitForFunction(()=>location.hash==="#home"&&!document.querySelector('[data-app-screen="home"]')?.hidden);
      const preStarted=a.waitForResponse(r=>new URL(r.url()).pathname==="/api/calls/start"&&r.request().method()==="POST");
      await a.locator(".ak-call-actions .ak-call-audio").click();const preResponse=await preStarted;assert.equal(preResponse.status(),201);assert.equal(preResponse.request().postDataJSON().helper,102);
+     await b.evaluate(()=>Object.defineProperty(navigator.mediaDevices,"getUserMedia",{configurable:true,value:async()=>{throw new DOMException("PRIVATE_FIXTURE","NotAllowedError");}}));
      await b.locator('.ak-call-controls button[aria-label="Принять"]').click();
+     await b.locator(".ak-call-diagnostic[role=alert]").filter({hasText:"Разрешите доступ к микрофону"}).waitFor();
+     assert.equal(await b.locator('.ak-call-controls button[aria-label="Принять"]').isEnabled(),true);
+     assert.equal(await b.locator(".ak-call-status").textContent(),"Входящий звонок");
+     assert.equal(callEvents.filter(e=>e.label==="helper"&&e.path==="/api/calls/accept").length,0);
+     assert.equal(await b.getByText("PRIVATE_FIXTURE",{exact:true}).count(),0);
+     await b.evaluate(()=>{delete navigator.mediaDevices.getUserMedia;});
+     await b.locator('.ak-call-controls button[aria-label="Принять"]').click();
+     await b.locator(".ak-call-diagnostic").waitFor({state:"hidden"});
+     console.log("PASS Chromium: permission failure leaves incoming call available for retry");
      for(const page of [a,b])await page.waitForFunction(()=>/^\d+:\d\d$/.test(document.querySelector(".ak-call-status")?.textContent||""),{},{timeout:30000});
+     assert.equal(await b.evaluate(()=>location.hash),"#home");await b.goto(base+"/#chat");await b.waitForFunction(()=>/^\d+:\d\d$/.test(document.querySelector(".ak-call-status")?.textContent||""));
+     console.log("PASS Chromium: incoming call outside chat and navigation preserves connection");
      const preEnded=a.waitForResponse(r=>new URL(r.url()).pathname==="/api/calls/end"&&r.request().method()==="POST");await a.locator(".ak-call-controls .ak-call-end").click();assert.equal((await preEnded).status(),200);await b.locator(".ak-call-screen").waitFor({state:"detached"});
      console.log("PASS Chromium: audio call before accepting order");
      for(const page of [a,b]){await page.locator(".chat-back").first().click();await page.locator('.chat-list-item[data-chat-order-id="'+agreementId+'"]').click();await page.locator(".ak-call-actions").waitFor();}
