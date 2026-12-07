@@ -265,6 +265,21 @@ try{
      });
      assert.equal(ringtone.length,9);assert.ok(ringtone.every(Boolean),"ringtone lifecycle assertions");
      console.log("PASS Chromium: ringtone gesture gate, duplicate prevention, expiry and cleanup");
+     const recoveryChecks=await a.evaluate(async()=>{
+      const {createCallRecovery}=await import("/order-chat-ui.mjs");let next=0,expired=0;const timers=new Map(),changes=[],checks=[];
+      const recovery=createCallRecovery({schedule:(fn,ms)=>{timers.set(++next,{fn,ms});return next;},cancel:id=>timers.delete(id),onChange:v=>changes.push(v),onExpired:()=>expired++});
+      recovery.update("connected");checks.push(!recovery.reconnecting&&timers.size===0);
+      recovery.update("disconnected");const stale=[...timers.values()][0];checks.push(recovery.reconnecting&&stale.ms===15000);
+      recovery.update("disconnected");recovery.update("connecting");checks.push(timers.size===1);
+      recovery.update("connected");stale.fn();checks.push(!recovery.reconnecting&&timers.size===0&&expired===0);
+      recovery.update("disconnected");const timeout=[...timers.values()][0];timers.clear();timeout.fn();timeout.fn();checks.push(!recovery.reconnecting&&expired===1);
+      recovery.update("disconnected");const old=[...timers.values()][0];recovery.reset();old.fn();checks.push(!recovery.reconnecting&&expired===1&&timers.size===0);
+      recovery.update("failed");checks.push(expired===2);
+      checks.push(JSON.stringify(changes)==="[true,false,true,false,true,false]");
+      return checks;
+     });
+     assert.equal(recoveryChecks.length,8);assert.ok(recoveryChecks.every(Boolean),"call recovery lifecycle");
+     console.log("PASS Chromium: bounded reconnect grace, recovery, timeout and stale callback cancellation");
      const callEvents=[];for(const [page,label] of [[a,"customer"],[b,"helper"]])page.on("response",response=>{const path=new URL(response.url()).pathname;if(path.startsWith("/api/calls/")&&path!=="/api/calls/current")callEvents.push({label,path,status:response.status()});});
      // The preliminary request is still open; use its existing authorized chat.
      for(const page of [a,b]){await page.locator(".chat-back").first().click();await page.locator('.chat-list-item[data-chat-order-id="'+id+'"]').click();await page.locator(".ak-call-actions").waitFor();}
