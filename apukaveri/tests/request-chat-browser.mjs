@@ -244,13 +244,25 @@ try{
       const native=await page.evaluate(async()=>{const s=await navigator.mediaDevices.getUserMedia({audio:true,video:true});const tracks={audio:s.getAudioTracks().length,video:s.getVideoTracks().length};s.getTracks().forEach(t=>t.stop());return tracks;});assert.deepEqual(native,{audio:1,video:1});
       await page.locator('.chat-list-item[data-chat-order-id="'+agreementId+'"]').click();await page.locator(".ak-call-actions").waitFor();
      }
+     const diagnoses=await a.evaluate(async()=>{const {callFailureText}=await import("/order-chat-ui.mjs");const result={};for(const lang of ["ru","fi","en"]){result[lang]=[callFailureText(lang,"media",{name:"NotAllowedError",message:"PRIVATE_FIXTURE"}),callFailureText(lang,"media",{name:"NotReadableError"}),callFailureText(lang,"request",{status:409}),callFailureText(lang,"request",{status:503}),callFailureText(lang,"connection"),callFailureText(lang,"request",{status:403}),callFailureText(lang,"unexpected",{message:"PRIVATE_FIXTURE"})];}return result;});
+     for(const labels of Object.values(diagnoses)){assert.equal(new Set(labels).size,7);assert.ok(labels.every(t=>typeof t==="string"&&t.length>10&&!t.includes("PRIVATE_FIXTURE")));}
+     console.log("PASS Chromium: localized, allowlisted call diagnostics without raw errors");
      const callEvents=[];for(const [page,label] of [[a,"customer"],[b,"helper"]])page.on("response",response=>{const path=new URL(response.url()).pathname;if(path.startsWith("/api/calls/")&&path!=="/api/calls/current")callEvents.push({label,path,status:response.status()});});
      // The preliminary request is still open; use its existing authorized chat.
      for(const page of [a,b]){await page.locator(".chat-back").first().click();await page.locator('.chat-list-item[data-chat-order-id="'+id+'"]').click();await page.locator(".ak-call-actions").waitFor();}
      await b.goto(base+"/#home");await b.waitForFunction(()=>location.hash==="#home"&&!document.querySelector('[data-app-screen="home"]')?.hidden);
      const preStarted=a.waitForResponse(r=>new URL(r.url()).pathname==="/api/calls/start"&&r.request().method()==="POST");
      await a.locator(".ak-call-actions .ak-call-audio").click();const preResponse=await preStarted;assert.equal(preResponse.status(),201);assert.equal(preResponse.request().postDataJSON().helper,102);
+     await b.evaluate(()=>Object.defineProperty(navigator.mediaDevices,"getUserMedia",{configurable:true,value:async()=>{throw new DOMException("PRIVATE_FIXTURE","NotAllowedError");}}));
      await b.locator('.ak-call-controls button[aria-label="Принять"]').click();
+     await b.locator(".toast-body").filter({hasText:"Разрешите доступ к микрофону"}).waitFor();
+     assert.equal(await b.locator('.ak-call-controls button[aria-label="Принять"]').isEnabled(),true);
+     assert.equal(await b.locator(".ak-call-status").textContent(),"Входящий звонок");
+     assert.equal(callEvents.filter(e=>e.label==="helper"&&e.path==="/api/calls/accept").length,0);
+     assert.equal(await b.getByText("PRIVATE_FIXTURE",{exact:true}).count(),0);
+     await b.evaluate(()=>{delete navigator.mediaDevices.getUserMedia;});
+     await b.locator('.ak-call-controls button[aria-label="Принять"]').click();
+     console.log("PASS Chromium: permission failure leaves incoming call available for retry");
      for(const page of [a,b])await page.waitForFunction(()=>/^\d+:\d\d$/.test(document.querySelector(".ak-call-status")?.textContent||""),{},{timeout:30000});
      assert.equal(await b.evaluate(()=>location.hash),"#home");await b.goto(base+"/#chat");await b.waitForFunction(()=>/^\d+:\d\d$/.test(document.querySelector(".ak-call-status")?.textContent||""));
      console.log("PASS Chromium: incoming call outside chat and navigation preserves connection");

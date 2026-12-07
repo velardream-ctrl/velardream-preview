@@ -222,6 +222,25 @@ const voiceCopy={
  en:{message:"Voice message",record:"Record voice message",stop:"Stop",cancel:"Discard recording",send:"Send voice message",play:"Play",expired:"Recording unavailable or expired",error:"Could not record or play audio",limit:"Voice message limit reached",unsupported:"This browser cannot record audio",hint:"Up to 30 seconds · kept for 30 days",recording:"Recording…"}
 };
 const isVoice=body=>typeof body==="string"&&/^\[\[ak-voice:[a-f0-9-]{36}\]\]$/.test(body);
+// RUN-031: report only bounded, localized failure categories; never display raw errors or network metadata.
+const callFailureCopy={
+ ru:{permission:"Разрешите доступ к микрофону и, для видео, к камере в настройках браузера. Затем повторите попытку.",device:"Микрофон или камера недоступны. Проверьте подключение и закройте другие приложения, использующие их.",session:"Звонок недоступен. Проверьте вход в аккаунт и доступ к переписке.",busy:"Вызов уже недоступен или один из участников занят.",service:"Сервис звонков временно недоступен. Повторите попытку позже.",network:"Не удалось установить соединение. Проверьте интернет или попробуйте другую сеть.",unknown:"Не удалось выполнить звонок. Повторите попытку."},
+ fi:{permission:"Salli mikrofonin ja videopuhelussa kameran käyttö selaimen asetuksissa. Yritä sitten uudelleen.",device:"Mikrofoni tai kamera ei ole käytettävissä. Tarkista laitteet ja sulje niitä käyttävät muut sovellukset.",session:"Puhelu ei ole käytettävissä. Tarkista kirjautuminen ja keskustelun käyttöoikeus.",busy:"Puhelu ei ole enää käytettävissä tai toinen osallistuja on varattu.",service:"Puhelupalvelu ei ole tilapäisesti käytettävissä. Yritä myöhemmin uudelleen.",network:"Yhteyttä ei voitu muodostaa. Tarkista internetyhteys tai kokeile toista verkkoa.",unknown:"Puhelu epäonnistui. Yritä uudelleen."},
+ en:{permission:"Allow microphone access and, for video, camera access in browser settings. Then try again.",device:"The microphone or camera is unavailable. Check your devices and close other apps using them.",session:"The call is unavailable. Check your sign-in and conversation access.",busy:"The call is no longer available or a participant is busy.",service:"The calling service is temporarily unavailable. Try again later.",network:"Could not establish a connection. Check your internet connection or try a different network.",unknown:"The call could not be completed. Try again."}
+};
+export function callFailureText(locale,phase,error){
+ let reason="unknown";
+ if(phase==="media"){
+  if(["NotAllowedError","PermissionDeniedError","SecurityError"].includes(error?.name))reason="permission";
+  else if(["NotFoundError","DevicesNotFoundError","NotReadableError","TrackStartError","OverconstrainedError","AbortError","MediaTrackUnavailable"].includes(error?.name))reason="device";
+ }else if(["request","signal","connection","poll"].includes(phase)){
+  if([401,403,404].includes(error?.status))reason="session";
+  else if(error?.status===409||error?.code==="call_unavailable")reason="busy";
+  else if(error?.status===429||Number.isInteger(error?.status)&&error.status>=500)reason="service";
+  else if(phase==="connection"||phase==="signal"||["TypeError","AbortError","NetworkError"].includes(error?.name)||error?.code==="offline")reason="network";
+ }
+ return (callFailureCopy[locale]||callFailureCopy.fi)[reason];
+}
 // RUN-031: authenticated foreground calls survive navigation. Optional public STUN; no TURN or recording.
 function createCallController({api,lang,peerAvatar,onEnabled,onNotice,beforeMedia}){
  const words=()=>({ru:{audio:"Голосовой звонок",video:"Видеозвонок",incoming:"Входящий звонок",ring:"Вызов…",connecting:"Соединение…",accept:"Принять",end:"Завершить",decline:"Отклонить",mic:"Микрофон",camera:"Камера",sound:"Включить звук",error:"Звонок недоступен. Проверьте разрешения и соединение.",closed:"Звонок завершён"},fi:{audio:"Äänipuhelu",video:"Videopuhelu",incoming:"Saapuva puhelu",ring:"Soitetaan…",connecting:"Yhdistetään…",accept:"Vastaa",end:"Lopeta",decline:"Hylkää",mic:"Mikrofoni",camera:"Kamera",sound:"Ota ääni käyttöön",error:"Puhelu ei onnistu. Tarkista käyttöoikeudet ja yhteys.",closed:"Puhelu päättyi"},en:{audio:"Audio call",video:"Video call",incoming:"Incoming call",ring:"Calling…",connecting:"Connecting…",accept:"Accept",end:"End",decline:"Decline",mic:"Microphone",camera:"Camera",sound:"Enable sound",error:"Call unavailable. Check permissions and connection.",closed:"Call ended"}}[lang()]||{});
@@ -232,8 +251,9 @@ function createCallController({api,lang,peerAvatar,onEnabled,onNotice,beforeMedi
  const capable=()=>typeof RTCPeerConnection!=="undefined"&&!!navigator.mediaDevices?.getUserMedia;
  function clear(){epoch++;working=false;call=null;negotiated=remoteApplied=false;started=0;failures=0;if(pc){pc.onconnectionstatechange=null;pc.ontrack=null;pc.close();pc=null;}stream?.getTracks().forEach(t=>t.stop());stream=null;remoteStream=null;if(remote)remote.srcObject=null;if(local)local.srcObject=null;overlay?.remove();overlay=remote=local=avatar=status=controls=null;}
  function end(notice=false){const id=call?.id;clear();if(id){const request=api("calls/end",{id}).catch(()=>{});ending=request;request.finally(()=>{if(ending===request)ending=null;});}if(notice)onNotice?.(words().closed);}
- function fail(){end();onNotice?.(words().error,true);}
- async function acquire(mode,version){beforeMedia?.();const s=await navigator.mediaDevices.getUserMedia({audio:true,video:mode==="video"});if(version!==epoch||!s.getAudioTracks().some(t=>t.readyState==="live")||mode==="video"&&!s.getVideoTracks().some(t=>t.readyState==="live")){s.getTracks().forEach(t=>t.stop());throw Error("Required media track unavailable");}stream=s;}
+ function reportFailure(phase,error){onNotice?.(callFailureText(lang(),phase,error),true);}
+ function fail(phase="connection",error){end();reportFailure(phase,error);}
+ async function acquire(mode,version){beforeMedia?.();const s=await navigator.mediaDevices.getUserMedia({audio:true,video:mode==="video"});if(version!==epoch||!s.getAudioTracks().some(t=>t.readyState==="live")||mode==="video"&&!s.getVideoTracks().some(t=>t.readyState==="live")){s.getTracks().forEach(t=>t.stop());throw Object.assign(Error("Required media track unavailable"),{name:"MediaTrackUnavailable"});}stream=s;}
  function portrait(info){const box=make("div","ak-call-avatar"),pixels=peerAvatar(info.peer);if(hasAvatar(pixels)){const canvas=make("canvas");canvas.width=canvas.height=48;displayThumbnail(canvas,pixels);box.append(canvas);}else box.textContent=(info.alias||"?").charAt(0).toUpperCase();return box;}
  function show(){
   if(!call)return;const w=words();
@@ -248,12 +268,12 @@ function createCallController({api,lang,peerAvatar,onEnabled,onNotice,beforeMedi
   status.textContent=call.state==="ringing"?(call.incoming?w.incoming:w.ring):started?Math.floor((Date.now()-started)/60000)+":"+String(Math.floor((Date.now()-started)/1000)%60).padStart(2,"0"):w.connecting;
   const stateKey=call.state+":"+call.incoming;
   if(controls.dataset.state!==stateKey){controls.dataset.state=stateKey;controls.replaceChildren();
-   if(call.state==="ringing"&&call.incoming){const accept=action("audio",w.accept,async b=>{if(working)return;working=true;b.disabled=true;const v=epoch,id=call.id;try{await acquire(call.mode,v);await api("calls/accept",{id});if(v!==epoch){return;}call.state="accepted";show();}catch{if(v===epoch){ignoredCallId=id;clear();onNotice?.(words().error,true);}}finally{if(v===epoch)working=false;}});controls.append(accept);}
+   if(call.state==="ringing"&&call.incoming){const accept=action("audio",w.accept,async b=>{if(working)return;working=true;b.disabled=true;const v=epoch,id=call.id;let phase="media";try{await acquire(call.mode,v);phase="request";await api("calls/accept",{id});if(v!==epoch){return;}call.state="accepted";show();}catch(error){if(v===epoch){if(phase==="media"){b.disabled=false;reportFailure(phase,error);}else{ignoredCallId=id;clear();reportFailure(phase,error);}}}finally{if(v===epoch)working=false;}});controls.append(accept);}
    if(call.state==="accepted"){for(const type of ["mic",...(call.mode==="video"?["video"]:[])]){const b=action(type,type==="mic"?w.mic:w.camera,button=>{const tracks=type==="mic"?stream?.getAudioTracks():stream?.getVideoTracks();if(!tracks?.length)return;const enabled=!tracks[0].enabled;tracks.forEach(t=>t.enabled=enabled);button.setAttribute("aria-pressed",String(!enabled));if(type==="video"){local.hidden=!enabled;api("calls/camera",{id:call.id,enabled}).catch(()=>{onNotice?.(words().error,true);});}});b.setAttribute("aria-pressed","false");controls.append(b);}const sound=make("button","ak-call-sound",w.sound);sound.type="button";sound.onclick=()=>remote.play().catch(()=>{});controls.append(sound);}
    controls.append(action("end",call.state==="ringing"&&call.incoming?w.decline:w.end,()=>end()));
   }
  }
- async function start(order,mode,alias,peer,helper){if(!enabled||!capable()||call||working||ending)return;working=true;const v=++epoch;try{await acquire(mode,v);const result=await api("calls/start",{order,mode,...(helper?{helper}:{})});if(v!==epoch){api("calls/end",{id:result.id}).catch(()=>{});return;}call={id:result.id,order_id:order,peer,alias,mode,state:"ringing",incoming:false};show();}catch{if(v===epoch)fail();}finally{if(v===epoch)working=false;}}
+ async function start(order,mode,alias,peer,helper){if(!enabled||!capable()||call||working||ending)return;working=true;const v=++epoch;let phase="media";try{await acquire(mode,v);phase="request";const result=await api("calls/start",{order,mode,...(helper?{helper}:{})});if(v!==epoch){api("calls/end",{id:result.id}).catch(()=>{});return;}call={id:result.id,order_id:order,peer,alias,mode,state:"ringing",incoming:false};show();}catch(error){if(v===epoch)fail(phase,error);}finally{if(v===epoch)working=false;}}
  function ensurePeer(){
   if(pc)return pc;
   pc=new RTCPeerConnection({iceServers:stunEnabled?[{urls:"stun:stun.cloudflare.com:3478"}]:[]});const connection=pc,version=epoch;remoteStream=new MediaStream();
@@ -264,7 +284,7 @@ function createCallController({api,lang,peerAvatar,onEnabled,onNotice,beforeMedi
  }
  async function gather(connection){if(connection.iceGatheringState==="complete")return;await new Promise(resolve=>{let timeout;const done=()=>{clearTimeout(timeout);connection.removeEventListener("icegatheringstatechange",check);resolve();};const check=()=>{if(connection.iceGatheringState==="complete")done();};connection.addEventListener("icegatheringstatechange",check);timeout=setTimeout(done,8000);});}
  async function tick(){
-  if(polling||working||ending||!timer||navigator.onLine===false||(document.hidden&&!call))return;polling=true;const v=epoch;
+  if(polling||working||ending||!timer||navigator.onLine===false||(document.hidden&&!call))return;polling=true;const v=epoch;let phase="poll";
   try{const data=await api("calls/current");if(v!==epoch||!timer||working||ending)return;const next=!!data.enabled&&capable();stunEnabled=next&&data.stun===true;if(next!==enabled){enabled=next;onEnabled?.();}
    if(!next||!data.call){ignoredCallId=null;if(call){clear();onNotice?.(words().closed);}return;}
    if(call&&call.id!==data.call.id){clear();return;}
@@ -274,11 +294,11 @@ function createCallController({api,lang,peerAvatar,onEnabled,onNotice,beforeMedi
    call=data.call;show();
    if(call.state!=="accepted")return;
    if(!stream||!started&&call.accepted&&Date.now()-call.accepted>40000){fail();return;}
-   const connection=ensurePeer(),id=call.id;
+   phase="signal";const connection=ensurePeer(),id=call.id;
    if(!call.incoming&&!negotiated){negotiated=true;await connection.setLocalDescription(await connection.createOffer());await gather(connection);if(v!==epoch)return;await api("calls/signal",{id,kind:"offer",sdp:connection.localDescription.sdp});}
    if(call.incoming&&call.offer&&!negotiated){negotiated=true;await connection.setRemoteDescription({type:"offer",sdp:call.offer});await connection.setLocalDescription(await connection.createAnswer());await gather(connection);if(v!==epoch)return;await api("calls/signal",{id,kind:"answer",sdp:connection.localDescription.sdp});}
    if(!call.incoming&&call.answer&&!remoteApplied){remoteApplied=true;await connection.setRemoteDescription({type:"answer",sdp:call.answer});}failures=0;
-  }catch{if(v===epoch&&call){if(negotiated&&!started||++failures>=2)fail();}}finally{polling=false;}
+  }catch(error){if(v===epoch&&call){if(negotiated&&!started||++failures>=2)fail(phase,error);}}finally{polling=false;}
  }
  window.addEventListener("pagehide",()=>{if(stream||pc)end();else clear();});
  document.addEventListener("visibilitychange",()=>{if(!document.hidden)tick();});
