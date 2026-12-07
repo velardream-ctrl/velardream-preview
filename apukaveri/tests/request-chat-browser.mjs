@@ -247,6 +247,24 @@ try{
      const diagnoses=await a.evaluate(async()=>{const {callFailureText}=await import("/order-chat-ui.mjs");const result={};for(const lang of ["ru","fi","en"]){result[lang]=[callFailureText(lang,"media",{name:"NotAllowedError",message:"PRIVATE_FIXTURE"}),callFailureText(lang,"media",{name:"NotReadableError"}),callFailureText(lang,"request",{status:409}),callFailureText(lang,"request",{status:503}),callFailureText(lang,"connection"),callFailureText(lang,"request",{status:403}),callFailureText(lang,"unexpected",{message:"PRIVATE_FIXTURE"})];}return result;});
      for(const labels of Object.values(diagnoses)){assert.equal(new Set(labels).size,7);assert.ok(labels.every(t=>typeof t==="string"&&t.length>10&&!t.includes("PRIVATE_FIXTURE")));}
      console.log("PASS Chromium: localized, allowlisted call diagnostics without raw errors");
+     const ringtone=await a.evaluate(async()=>{
+      const {createCallRinger}=await import("/order-chat-ui.mjs");let now=100,next=0,created=0,starts=0,stops=0,closed=0;const timers=new Map();
+      const param=()=>({setValueAtTime(){},linearRampToValueAtTime(){}});
+      const context={state:"suspended",currentTime:0,destination:{},resume(){this.state="running";return Promise.resolve();},close(){this.state="closed";closed++;return Promise.resolve();},createOscillator(){return {frequency:param(),connect(){},disconnect(){},start(){starts++;},stop(){stops++;}};},createGain(){return {gain:param(),connect(){},disconnect(){}};}};
+      const ringer=createCallRinger({makeContext:()=>{created++;return context;},schedule:fn=>{timers.set(++next,fn);return next;},cancel:id=>timers.delete(id),clock:()=>now});
+      const checks=[];ringer.setRinging(true,200);checks.push(created===0&&starts===0&&timers.size===0);
+      await ringer.arm();checks.push(ringer.ready&&created===1&&starts===1&&timers.size===1);
+      ringer.setRinging(true,200);checks.push(starts===1&&timers.size===1);
+      ringer.stop();checks.push(timers.size===0&&stops>=2);
+      ringer.setRinging(true,200);checks.push(starts===2&&timers.size===1);
+      now=200;for(const tick of [...timers.values()])tick();checks.push(timers.size===0&&starts===2);
+      ringer.setRinging(true,200);checks.push(starts===2&&timers.size===0);
+      ringer.setRinging(true,300);checks.push(starts===3&&timers.size===1);
+      ringer.dispose();checks.push(!ringer.ready&&closed===1&&timers.size===0);
+      return checks;
+     });
+     assert.equal(ringtone.length,9);assert.ok(ringtone.every(Boolean),"ringtone lifecycle assertions");
+     console.log("PASS Chromium: ringtone gesture gate, duplicate prevention, expiry and cleanup");
      const callEvents=[];for(const [page,label] of [[a,"customer"],[b,"helper"]])page.on("response",response=>{const path=new URL(response.url()).pathname;if(path.startsWith("/api/calls/")&&path!=="/api/calls/current")callEvents.push({label,path,status:response.status()});});
      // The preliminary request is still open; use its existing authorized chat.
      for(const page of [a,b]){await page.locator(".chat-back").first().click();await page.locator('.chat-list-item[data-chat-order-id="'+id+'"]').click();await page.locator(".ak-call-actions").waitFor();}
