@@ -255,13 +255,14 @@ try{
      await a.locator(".ak-call-actions .ak-call-audio").click();const preResponse=await preStarted;assert.equal(preResponse.status(),201);assert.equal(preResponse.request().postDataJSON().helper,102);
      await b.evaluate(()=>Object.defineProperty(navigator.mediaDevices,"getUserMedia",{configurable:true,value:async()=>{throw new DOMException("PRIVATE_FIXTURE","NotAllowedError");}}));
      await b.locator('.ak-call-controls button[aria-label="Принять"]').click();
-     await b.locator(".toast-body").filter({hasText:"Разрешите доступ к микрофону"}).waitFor();
+     await b.locator(".ak-call-diagnostic[role=alert]").filter({hasText:"Разрешите доступ к микрофону"}).waitFor();
      assert.equal(await b.locator('.ak-call-controls button[aria-label="Принять"]').isEnabled(),true);
      assert.equal(await b.locator(".ak-call-status").textContent(),"Входящий звонок");
      assert.equal(callEvents.filter(e=>e.label==="helper"&&e.path==="/api/calls/accept").length,0);
      assert.equal(await b.getByText("PRIVATE_FIXTURE",{exact:true}).count(),0);
      await b.evaluate(()=>{delete navigator.mediaDevices.getUserMedia;});
      await b.locator('.ak-call-controls button[aria-label="Принять"]').click();
+     await b.locator(".ak-call-diagnostic").waitFor({state:"hidden"});
      console.log("PASS Chromium: permission failure leaves incoming call available for retry");
      for(const page of [a,b])await page.waitForFunction(()=>/^\d+:\d\d$/.test(document.querySelector(".ak-call-status")?.textContent||""),{},{timeout:30000});
      assert.equal(await b.evaluate(()=>location.hash),"#home");await b.goto(base+"/#chat");await b.waitForFunction(()=>/^\d+:\d\d$/.test(document.querySelector(".ak-call-status")?.textContent||""));
