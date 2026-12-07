@@ -303,6 +303,10 @@ export function createCallRecovery({schedule=setTimeout,cancel=clearTimeout,onCh
  }
  return {get reconnecting(){return reconnecting;},update,reset};
 }
+// Only transient read failures may extend an already established call, never authorization failures.
+export function isTransientCallPollError(error){
+ return Number.isInteger(error?.status)?error.status>=500&&error.status<=599:["TypeError","NetworkError","AbortError"].includes(error?.name)||error?.code==="offline";
+}
 // RUN-031: authenticated foreground calls survive navigation. Optional public STUN; no TURN or recording.
 function createCallController({api,lang,peerAvatar,onEnabled,onNotice,beforeMedia}){
  const words=()=>({ru:{audio:"Голосовой звонок",video:"Видеозвонок",incoming:"Входящий звонок",ring:"Вызов…",connecting:"Соединение…",reconnecting:"Восстановление соединения…",accept:"Принять",end:"Завершить",decline:"Отклонить",mic:"Микрофон",camera:"Камера",sound:"Включить звук",ringtone:"Включить звук вызова",error:"Звонок недоступен. Проверьте разрешения и соединение.",closed:"Звонок завершён"},fi:{audio:"Äänipuhelu",video:"Videopuhelu",incoming:"Saapuva puhelu",ring:"Soitetaan…",connecting:"Yhdistetään…",reconnecting:"Yhteyttä palautetaan…",accept:"Vastaa",end:"Lopeta",decline:"Hylkää",mic:"Mikrofoni",camera:"Kamera",sound:"Ota ääni käyttöön",ringtone:"Ota soittoääni käyttöön",error:"Puhelu ei onnistu. Tarkista käyttöoikeudet ja yhteys.",closed:"Puhelu päättyi"},en:{audio:"Audio call",video:"Video call",incoming:"Incoming call",ring:"Calling…",connecting:"Connecting…",reconnecting:"Reconnecting…",accept:"Accept",end:"End",decline:"Decline",mic:"Microphone",camera:"Camera",sound:"Enable sound",ringtone:"Enable ringtone",error:"Call unavailable. Check permissions and connection.",closed:"Call ended"}}[lang()]||{});
@@ -313,8 +317,9 @@ function createCallController({api,lang,peerAvatar,onEnabled,onNotice,beforeMedi
  const capable=()=>typeof RTCPeerConnection!=="undefined"&&!!navigator.mediaDevices?.getUserMedia;
  const ringer=createCallRinger();
  const recovery=createCallRecovery({onChange:()=>{if(call&&overlay)show();},onExpired:()=>{if(call)fail();}});
+ const pollRecovery=createCallRecovery({grace:10000,onExpired:()=>{if(call)fail("poll");}});
  function syncRinger(){ringer.setRinging(!!timer&&enabled&&!working&&!document.hidden&&navigator.onLine!==false&&call?.incoming===true&&call.state==="ringing",call?.expires);const button=controls?.querySelector(".ak-call-ringtone");if(button)button.hidden=ringer.ready;}
- function clear(){ringer.stop();epoch++;working=false;call=null;recovery.reset();negotiated=remoteApplied=false;started=0;failures=0;if(pc){pc.onconnectionstatechange=null;pc.ontrack=null;pc.close();pc=null;}stream?.getTracks().forEach(t=>t.stop());stream=null;remoteStream=null;if(remote)remote.srcObject=null;if(local)local.srcObject=null;overlay?.remove();overlay=remote=local=avatar=status=diagnostic=controls=null;}
+ function clear(){ringer.stop();epoch++;working=false;call=null;recovery.reset();pollRecovery.reset();negotiated=remoteApplied=false;started=0;failures=0;if(pc){pc.onconnectionstatechange=null;pc.ontrack=null;pc.close();pc=null;}stream?.getTracks().forEach(t=>t.stop());stream=null;remoteStream=null;if(remote)remote.srcObject=null;if(local)local.srcObject=null;overlay?.remove();overlay=remote=local=avatar=status=diagnostic=controls=null;}
  function end(notice=false){const id=call?.id;clear();if(id){const request=api("calls/end",{id}).catch(()=>{});ending=request;request.finally(()=>{if(ending===request)ending=null;});}if(notice)onNotice?.(words().closed);}
  function reportFailure(phase,error){const text=callFailureText(lang(),phase,error);if(phase==="media"&&call?.incoming&&call.state==="ringing"&&diagnostic){diagnostic.textContent=text;diagnostic.hidden=false;}else onNotice?.(text,true);}
  function clearDiagnostic(){if(diagnostic){diagnostic.hidden=true;diagnostic.textContent="";}}
@@ -352,7 +357,7 @@ function createCallController({api,lang,peerAvatar,onEnabled,onNotice,beforeMedi
  async function gather(connection){if(connection.iceGatheringState==="complete")return;await new Promise(resolve=>{let timeout;const done=()=>{clearTimeout(timeout);connection.removeEventListener("icegatheringstatechange",check);resolve();};const check=()=>{if(connection.iceGatheringState==="complete")done();};connection.addEventListener("icegatheringstatechange",check);timeout=setTimeout(done,8000);});}
  async function tick(){
   if(polling||working||ending||!timer||navigator.onLine===false||(document.hidden&&!call))return;polling=true;const v=epoch;let phase="poll";
-  try{const data=await api("calls/current");if(v!==epoch||!timer||working||ending)return;const next=!!data.enabled&&capable();stunEnabled=next&&data.stun===true;if(next!==enabled){enabled=next;onEnabled?.();}
+  try{const data=await api("calls/current");if(v!==epoch||!timer||working||ending)return;pollRecovery.reset();const next=!!data.enabled&&capable();stunEnabled=next&&data.stun===true;if(next!==enabled){enabled=next;onEnabled?.();}
    if(!next||!data.call){ignoredCallId=null;if(call){clear();onNotice?.(words().closed);}return;}
    if(call&&call.id!==data.call.id){clear();return;}
    // Another tab may share this login. Never terminate its accepted call merely because this tab has no media.
@@ -365,7 +370,7 @@ function createCallController({api,lang,peerAvatar,onEnabled,onNotice,beforeMedi
    if(!call.incoming&&!negotiated){negotiated=true;await connection.setLocalDescription(await connection.createOffer());await gather(connection);if(v!==epoch)return;await api("calls/signal",{id,kind:"offer",sdp:connection.localDescription.sdp});}
    if(call.incoming&&call.offer&&!negotiated){negotiated=true;await connection.setRemoteDescription({type:"offer",sdp:call.offer});await connection.setLocalDescription(await connection.createAnswer());await gather(connection);if(v!==epoch)return;await api("calls/signal",{id,kind:"answer",sdp:connection.localDescription.sdp});}
    if(!call.incoming&&call.answer&&!remoteApplied){remoteApplied=true;await connection.setRemoteDescription({type:"answer",sdp:call.answer});}failures=0;
-  }catch(error){if(v===epoch&&call){if(negotiated&&!started||++failures>=2)fail(phase,error);}}finally{polling=false;}
+  }catch(error){if(v===epoch&&call){if(phase==="poll"&&started&&call.state==="accepted"){if(isTransientCallPollError(error))pollRecovery.update("disconnected");else fail(phase,error);}else if(negotiated&&!started||++failures>=2)fail(phase,error);}}finally{polling=false;}
  }
  function unlockRinger(event){if(event.isTrusted&&timer&&enabled&&!working&&!document.hidden&&(!call||call.state==="ringing"))void ringer.arm().then(syncRinger);}
  document.addEventListener("pointerdown",unlockRinger,{passive:true});document.addEventListener("keydown",unlockRinger);
