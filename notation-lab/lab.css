@@ -16,3 +16,40 @@ audio,progress{width:100%;margin-top:8px}audio{display:block}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:10px}
 .hint,#status{color:#d2cbe0}.error{color:#ffbfae!important}
 summary{cursor:pointer}table{width:100%;margin-top:8px;border-collapse:collapse;text-align:left}td,th{padding:5px;border-bottom:1px solid #54526a}
+
+h3{margin:.5em 0}
+.lyric-editor{border:1px solid #52506a;border-radius:12px;padding:12px;margin:12px 0}
+.lyric-editor textarea{display:block;width:100%;margin-top:5px;font:inherit;color:inherit;background:#26253b;border:1px solid #68647f;border-radius:9px;padding:7px;resize:vertical;min-height:44px}
+.note-editor{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px;align-items:center}
+.note-editor label{grid-column:1/-1;grid-row:1}
+.note-editor input{width:100%;min-width:0}
+.score-paper{background:#fff;color:#16131c;border-radius:10px;padding:12px 10px 0}
+.score-header{margin:0 10px}.score-header h3{margin:.15em 0;overflow-wrap:anywhere}
+.score-header span{font-size:.875rem}
+.staff{overflow:auto}
+.staff-system{display:block;width:100%;min-width:340px;height:auto;color:#17151e}
+.ink,.stem,.clef-drawing,.rest-shape,.flag,.tie,.lyric-extend{stroke:currentColor;fill:none;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
+.clef-drawing{stroke-width:2.4}.rest-shape,.flag{stroke-width:2}.dot{fill:currentColor}.open-note{fill:#fff;stroke:currentColor;stroke-width:1.8}
+.time-sign{font:700 15px Georgia,serif}.tempo-label,.bar-label{font:12px system-ui}.bar-label{fill:#444}.accidental{font:17px sans-serif}
+.syllable{font:15px system-ui;text-anchor:middle;fill:#16131c}
+.staff-note{cursor:pointer;outline:none}
+.staff-note .hit{fill:transparent;stroke:none}
+.staff-note:focus .hit,.staff-note.current .hit{fill:#e6d5f9;stroke:#714c92}
+@media print{
+ @page{size:A4 portrait;margin:13mm}
+ :root,body,main{background:white!important;color:black!important}
+ main{width:100%;margin:0}
+ main>header,main>section:not(#results),#results>:not(.score-paper){display:none!important}
+ #results,.score-paper{display:block!important;background:white!important;color:black!important;border:0;margin:0;padding:0}
+ #results[hidden]{display:none!important}
+ .score-header{margin:0 0 12px}.score-paper .staff{overflow:visible}
+ .staff-system{display:block;width:100%;min-width:0;break-inside:avoid;page-break-inside:avoid}
+ .staff-note .hit,.staff-note.current .hit{display:none!important}
+}
+
+.transpose{min-width:0;margin:16px 0;padding:8px 12px;border:1px solid #52506a;border-radius:12px}
+.transpose legend{font-weight:700}
+.transpose output{display:block;color:#dbbcff;font-weight:700;font-variant-numeric:tabular-nums}
+.shift-row{display:flex;align-items:center;gap:8px}
+.shift-row button{min-width:44px;font-size:1.28rem}
+.shift-row input{width:100%;min-width:0;padding:0;accent-color:#dbbcff}

@@ -1,7 +1,10 @@
-import {demoWav,quantize,nameOf,toMidi,toMusicXml} from './core.mjs';
+import {demoWav,quantize,nameOf,toMidi,toMusicXml,parseLyricDraft} from './core.mjs';
+import {renderStaff} from './staff.mjs';
 const $=id=>document.getElementById(id);
 const limit=120*1024*1024,maxSeconds=600;
 const Audio=window.AudioContext||window.webkitAudioContext;
+let playback=null;
+let selected=null, lyrics=Object.create(null);
 let source=null, notes=[], worker=null, token=0, busy=false, sampleUrl='';
 function state(text,error=false){$('status').textContent=text;$('status').classList.toggle('error',error);}
 function buttons(){
@@ -9,12 +12,34 @@ function buttons(){
  $('analyze').disabled=busy||!source;$('demo').disabled=busy;$('audioFile').disabled=busy;
 }
 function clear(){
- notes=[];$('results').hidden=true;$('preview').hidden=true;$('preview').removeAttribute('src');$('preview').load();if(sampleUrl)URL.revokeObjectURL(sampleUrl);sampleUrl='';
+ stopNotes();$('transpose').value=0;notes=[];selected=null;lyrics=Object.create(null);$('lyricReport').textContent='Для правки нажми на ноту на нотном стане.';$('results').hidden=true;$('preview').hidden=true;$('preview').removeAttribute('src');$('preview').load();if(sampleUrl)URL.revokeObjectURL(sampleUrl);sampleUrl='';
 }
-function score(){return quantize(notes,{bpm:$('bpm').value,offset:$('offset').value,grid:$('grid').value,beats:$('meter').value,clef:$('clef').value});}
+function score(){return quantize(notes,{bpm:$('bpm').value,offset:$('offset').value,grid:$('grid').value,beats:$('meter').value,clef:$('clef').value,transpose:$('transpose').value});}
+function draw(s=score()){
+ $('scoreTitle').textContent=$('title').value.trim()||'Вокальная мелодия';
+ renderStaff($('staff'),s,lyrics,selected,id=>{
+  selected=id;draw();refreshEditor();$('noteLyric').focus();
+ });
+}
+function refreshEditor(){
+ const visible=score().notes, idx=visible.findIndex(n=>n.id===selected), item=visible[idx], l=lyrics[selected];
+ $('noteLyric').value=l?.extend?'~':(l?.text||'')+(['begin','middle'].includes(l?.syllabic)?'-':'');
+ $('noteLyric').disabled=!item;
+ $('selectedNote').textContent=item?'Слог · нота '+(idx+1)+' из '+visible.length+' ('+nameOf(item.pitch)+')':'Слог';
+ $('prevNote').disabled=idx<=0;$('nextNote').disabled=idx<0||idx===visible.length-1;
+}
 function update(){
- const s=score();$('report').textContent='В нотный лист попадёт '+s.notes.length+' из '+notes.length+' найденных нот.';
- $('midi').disabled=$('xml').disabled=!s.notes.length;
+ const s=score(), shift=Number($('transpose').value);
+ const shiftText=(shift>0?'+':shift<0?'−':'')+Math.abs(shift);
+ $('transposeValue').textContent=shiftText+' пт.';
+ $('transpose').setAttribute('aria-valuetext',shiftText+' полутонов');
+ $('shiftDown').disabled=shift<=-12;$('shiftUp').disabled=shift>=12;$('resetShift').disabled=shift===0;
+ $('listenNotes').disabled=!s.notes.length||!Audio;
+ const pitches=s.notes.map(n=>n.pitch);
+ $('scoreRange').textContent=pitches.length?'Диапазон нот: '+nameOf(Math.min(...pitches))+' – '+nameOf(Math.max(...pitches)):'';
+ if(!s.notes.some(n=>n.id===selected))selected=s.notes[0]?.id??null;$('report').textContent='В нотный лист попадёт '+s.notes.length+' из '+notes.length+' найденных нот.';
+ $('midi').disabled=$('xml').disabled=$('print').disabled=!s.notes.length;
+ draw(s);refreshEditor();
 }
 function output(){
  $('notes').textContent='';
@@ -76,8 +101,79 @@ $('audioFile').onchange=()=>{
  buttons();
 };
 $('analyze').onclick=run;
-$('demo').onclick=()=>{$('audioFile').value='';source=new Blob([demoWav()],{type:'audio/wav'});$('title').value='Тест: два фрагмента';$('bpm').value=100;$('offset').value=0;run();};
+$('demo').onclick=()=>{$('audioFile').value='';$('lyricsText').value='Ти-хо ~ па-да';source=new Blob([demoWav()],{type:'audio/wav'});$('title').value='Тест: два фрагмента';$('bpm').value=100;$('offset').value=0;run();};
 $('cancel').onclick=()=>{token++;worker?.terminate();worker=null;busy=false;buttons();state('Анализ остановлен. Можно запустить снова.');};
-for (const id of ['bpm','offset','grid','meter','clef']) $(id).oninput=update;
+function stopNotes() {
+ if(playback){const {ctx,timer}=playback;playback=null;clearTimeout(timer);ctx.close().catch(()=>{});}
+ $('listenNotes').textContent='Прослушать ноты';
+}
+function shift(n){$('transpose').value=String(Math.max(-12,Math.min(12,n)));stopNotes();update();}
+$('shiftDown').onclick=()=>shift(Number($('transpose').value)-1);
+$('shiftUp').onclick=()=>shift(Number($('transpose').value)+1);
+$('resetShift').onclick=()=>shift(0);
+$('transpose').oninput=()=>{stopNotes();update();};
+$('listenNotes').onclick=async()=>{
+ if(playback){stopNotes();return;}
+ const s=score();if(!Audio||!s.notes.length)return;
+ $('preview').pause();
+ const ctx=new Audio();
+ try{
+  await ctx.resume();
+  const t=ctx.currentTime+.06, end=Math.min(24,s.notes.at(-1).end*s.units)+.1;
+  for(const n of s.notes){
+   const start=n.start*s.units;if(start>=24)break;
+   const stop=Math.min(n.end*s.units,24);
+   const osc=ctx.createOscillator(),gain=ctx.createGain();
+   osc.type='triangle';osc.frequency.value=440*2**((n.pitch-69)/12);
+   osc.connect(gain);gain.connect(ctx.destination);
+   gain.gain.setValueAtTime(0,t+start);
+   gain.gain.linearRampToValueAtTime(.13,t+start+Math.min(.018,(stop-start)/3));
+   gain.gain.setTargetAtTime(0,t+Math.max(start+.02,stop-.025),.008);
+   osc.start(t+start);osc.stop(t+stop+.035);
+  }
+  playback={ctx,timer:setTimeout(stopNotes,(end+.06)*1000)};
+  $('listenNotes').textContent='Остановить ноты';
+ }catch(_){ctx.close().catch(()=>{});state('Браузер не смог воспроизвести ноты.',true);}
+};
+$('preview').addEventListener('play',stopNotes);
+for (const id of ['bpm','offset','grid','meter','clef']) $(id).oninput=()=>{stopNotes();update();};
 $('midi').onclick=()=>save(toMidi(score()),'mid','audio/midi');
-$('xml').onclick=()=>save(toMusicXml(score(),$('title').value.trim()||'Вокальная мелодия'),'musicxml','application/vnd.recordare.musicxml+xml');
+$('xml').onclick=()=>save(toMusicXml(score(),$('title').value.trim()||'Вокальная мелодия',lyrics),'musicxml','application/vnd.recordare.musicxml+xml');
+$('title').oninput=()=>{$('scoreTitle').textContent=$('title').value.trim()||'Вокальная мелодия';};
+$('print').onclick=()=>window.print();
+$('placeLyrics').onclick=()=>{
+ const items=parseLyricDraft($('lyricsText').value),visible=score().notes;
+ if(!items.length){$('lyricReport').textContent='Сначала вставь или напиши текст.';return;}
+ if(visible.some(n=>lyrics[n.id])&&!window.confirm('Заменить расстановку слогов на видимых нотах?'))return;
+ visible.forEach((n,i)=>{if(items[i])lyrics[n.id]=items[i];else delete lyrics[n.id];});
+ const excess=items.length-visible.length;
+ $('lyricReport').textContent=excess>0?'Не хватило нот для '+excess+' слогов. Проверь текст и распознавание.':
+ excess<0?'Остались ноты без текста: '+(-excess)+'. Проверь протяжные слоги и паузы.':
+ 'Слоги расставлены по порядку. Сверь их со звучанием.';
+ draw();refreshEditor();
+};
+function step(delta){
+ const n=score().notes, i=n.findIndex(x=>x.id===selected), next=n[i+delta];
+ if(!next)return;
+ selected=next.id;draw();refreshEditor();$('noteLyric').focus();
+}
+$('prevNote').onclick=()=>step(-1);$('nextNote').onclick=()=>step(1);
+$('noteLyric').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();step(1);}};
+$('noteLyric').oninput=e=>{
+ if(selected===null)return;
+ const value=e.target.value.trim();
+ if(!value)delete lyrics[selected];
+ else if(value==='~')lyrics[selected]={text:'',extend:true};
+ else{
+   const continues=/[-‐‑]$/.test(value);
+   const sequence=score().notes,i=sequence.findIndex(n=>n.id===selected);
+   const before=lyrics[sequence[i-1]?.id];
+   const began=before&&['begin','middle'].includes(before.syllabic);
+   lyrics[selected]={text:continues?value.slice(0,-1):value,syllabic:continues?(began?'middle':'begin'):(began?'end':'single')};
+ }
+ draw();
+};
+let refreshTimer;
+window.addEventListener('resize',()=>{clearTimeout(refreshTimer);refreshTimer=setTimeout(()=>{if(notes.length)draw();},120);});
+window.addEventListener('pagehide',stopNotes);
+window.addEventListener('beforeprint',()=>{if(notes.length)draw();});

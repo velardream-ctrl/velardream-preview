@@ -11,7 +11,7 @@
 <p>Выбери один WAV из финального монтажа. Нужен ведущий голос без фонограммы и бэк-вокала. Склейка из разных генераций подходит, если это один готовый файл.</p>
 <label class="file"><span>Вокальный WAV</span><input id="audioFile" type="file" accept=".wav,audio/wav,audio/x-wav"></label>
 <div class="buttons"><button id="analyze" type="button" class="primary" disabled>Распознать мелодию</button><button id="demo" type="button">Попробовать пример</button><button id="cancel" type="button" hidden>Отменить</button></div>
-<audio id="preview" controls preload="metadata" hidden></audio>
+<audio id="preview" aria-label="Исходный WAV без транспонирования" controls preload="metadata" hidden></audio>
 <progress id="progress" max="1" value="0" hidden></progress><p id="status" role="status">Для первого теста можно взять фрагмент куплета и припева.</p>
 <noscript>Для распознавания нужен JavaScript.</noscript>
 </section>
@@ -25,7 +25,35 @@
 <label>Ключ<select id="clef"><option value="G">Скрипичный</option><option value="F">Басовый</option></select></label>
 <label>Название<input id="title" type="text" maxlength="160" placeholder="Название песни"></label>
 </div>
+<fieldset class="transpose">
+<legend>Транспонирование</legend>
+<output id="transposeValue" for="transpose">0 полутонов</output>
+<div class="shift-row">
+<button type="button" id="shiftDown" aria-label="Ниже на полутон">−</button>
+<input id="transpose" type="range" min="-12" max="12" value="0" step="1" aria-label="Транспонирование в полутонах">
+<button type="button" id="shiftUp" aria-label="Выше на полутон">+</button>
+</div>
+<p class="hint" id="scoreRange"></p>
+<div class="buttons"><button type="button" id="resetShift">Сбросить</button><button type="button" id="listenNotes">Прослушать ноты</button></div>
+<p class="hint">Меняются ноты и экспорт, исходный WAV выше остаётся без изменений.</p>
+</fieldset>
 <p id="report" role="status"></p><div class="buttons"><button id="midi" type="button" class="primary">Скачать MIDI</button><button id="xml" type="button">Скачать MusicXML</button></div>
-<p class="hint">Открой MusicXML в MuseScore, чтобы увидеть ноты на стане, внести правки и сохранить PDF. Слова под нотами и аккорды пока не расставляются.</p>
+<div class="buttons"><button id="print" type="button">Печать / PDF</button></div>
+<p class="hint">«Печать / PDF» открывает системное окно сохранения. MusicXML можно дальше редактировать в MuseScore.</p>
+<div class="lyric-editor" aria-labelledby="lyric-title">
+<h3 id="lyric-title">Слова под нотами</h3>
+<label for="lyricsText">Вставь текст в том порядке, как он спет</label>
+<textarea id="lyricsText" rows="3" maxlength="16000" placeholder="Например: Ти-хо па-да-ет снег"></textarea>
+<p class="hint">Дефисы разделяют слоги. Если слог тянется на ещё одну ноту, поставь отдельный знак ~. Черновая расстановка идёт по порядку, без сверки со звуком.</p>
+<div class="buttons"><button id="placeLyrics" type="button">Расставить по порядку</button></div>
+<p id="lyricReport" class="hint" role="status">Для правки нажми на ноту на нотном стане.</p>
+<div class="note-editor">
+ <button id="prevNote" type="button" aria-label="Предыдущая нота">Пред.</button>
+ <label for="noteLyric" id="selectedNote">Слог</label><input id="noteLyric" type="text" maxlength="40" placeholder="Слог или ~" aria-describedby="lyricReport">
+ <button id="nextNote" type="button" aria-label="Следующая нота">След.</button>
+</div>
+</div>
+<div class="score-paper"><header class="score-header"><h3 id="scoreTitle">Вокальная мелодия</h3><span>Голос</span></header>
+<div id="staff" class="staff" aria-label="Нотный стан"></div></div>
 <details><summary>Посмотреть первые распознанные ноты</summary><table><thead><tr><th>От, сек</th><th>До, сек</th><th>Нота</th></tr></thead><tbody id="notes"></tbody></table></details>
 </section></main></body></html>

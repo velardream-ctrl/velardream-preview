@@ -65,13 +65,14 @@ export function transcribe(samples, sampleRate, onProgress=()=>{}){
   onProgress(1);return notes;
 }
 const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
-export function quantize(notes,{bpm=100,offset=0,grid=4,beats=4,clef='G'}={}){
+export function quantize(notes,{bpm=100,offset=0,grid=4,beats=4,clef='G',transpose=0}={}){
   bpm=clamp(Number(bpm)||100,30,260);offset=clamp(Number(offset)||0,0,120);grid=Number(grid)===2?2:4;beats=Number(beats)===3?3:4;
+  transpose=clamp(Math.round(Number(transpose)||0),-12,12);
   const units=60/bpm/grid, result=[];let cursor=0;
-  for(const n of notes){
+  for(const [id,n] of notes.entries()){
     if(n.end<=offset)continue;
     const start=Math.max(cursor,Math.round((n.start-offset)/units)), end=Math.max(start+1,Math.round((n.end-offset)/units));
-    result.push({pitch:n.pitch,start,end});cursor=end;
+    result.push({id,pitch:clamp(n.pitch+transpose,0,127),start,end});cursor=end;
   }
   return {notes:result,bpm,grid,beats,clef:clef==='F'?'F':'G',needle:offset,units};
 }
@@ -79,33 +80,75 @@ const xml=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'
 const names=['C','C','D','D','E','F','F','G','G','A','A','B'];
 const sharps=[0,1,0,1,0,0,1,0,1,0,1,0];
 export const nameOf=p=>names[p%12]+(sharps[p%12]?'♯':'')+(Math.floor(p/12)-1);
-export function toMusicXml(score,title='Вокальная мелодия'){
-  const {notes,bpm,grid,beats,clef}=score, span=grid*beats;
-  let cursor=0, measures=[[]];
-  const chunks=[[grid*4,'whole',false],[grid*3,'half',true],[grid*2,'half',false],[grid*1.5,'quarter',true],[grid,'quarter',false],[grid/2,'eighth',false],[grid/4,'16th',false]].filter(([v])=>Number.isInteger(v)&&v>0);
-  function put(len,p=null){
+// A common measure model keeps screen notation and MusicXML in sync.
+export function scoreMeasures(score){
+  const {notes,grid,beats}=score, span=grid*beats;
+  let cursor=0;
+  const measures=[[]], chunks=[[grid*4,'whole',false],[grid*3,'half',true],[grid*2,'half',false],[grid*1.5,'quarter',true],[grid,'quarter',false],[grid/2,'eighth',false],[grid/4,'16th',false]].filter(([v])=>Number.isInteger(v)&&v>0);
+  function put(len,p=null,id=null){
     const origin=cursor;let left=len;
     while(left>0){
-      const bound=Math.min(left,span-cursor%span);
-      const [dur,type,dot]=chunks.find(([n])=>n<=bound);
+      const inBar=cursor%span, room=span-inBar, onBeat=inBar%grid===0;
+      const bound=Math.min(left,room,onBeat?room:grid-inBar%grid);
+      const [duration,type,dot]=chunks.find(([n])=>n<=bound);
       const slot=Math.floor(cursor/span); if(!measures[slot])measures[slot]=[];
-      let inner=p===null?'<rest/>': '<pitch><step>'+names[p%12]+'</step>'+ (sharps[p%12]?'<alter>1</alter>':'')+'<octave>'+(Math.floor(p/12)-1)+'</octave></pitch>';
-      inner+='<duration>'+dur+'</duration>';
-      const stop=p!==null&&cursor>origin,start=p!==null&&left>dur;
-      if(stop)inner+='<tie type="stop"/>';if(start)inner+='<tie type="start"/>';
-      inner+='<voice>1</voice><type>'+type+'</type>'+(dot?'<dot/>':'');
-      if(stop||start)inner+='<notations>'+(stop?'<tied type="stop"/>':'')+(start?'<tied type="start"/>':'')+'</notations>';
-      measures[slot].push('<note>'+inner+'</note>');
-      cursor+=dur;left-=dur;
+      measures[slot].push({pitch:p,id,start:cursor,duration,type,dot,tieStop:p!==null&&cursor>origin,tieStart:p!==null&&left>duration});
+      cursor+=duration;left-=duration;
     }
   }
-  for(const n of notes){put(n.start-cursor);put(n.end-n.start,n.pitch);}
+  for(const [i,n] of notes.entries()){put(n.start-cursor);put(n.end-n.start,n.pitch,n.id??i);}
   if(cursor%span||!cursor)put(span-cursor%span);
+  for(const bar of measures){
+    const altered=new Map();
+    for(const n of bar){
+      if(n.pitch===null)continue;
+      const p=n.pitch,key=names[p%12]+Math.floor(p/12),acc=Boolean(sharps[p%12]);
+      if(!n.tieStop&&acc!==Boolean(altered.get(key)))n.accidental=acc?'sharp':'natural';
+      altered.set(key,acc);
+    }
+  }
+  return measures;
+}
+
+export function parseLyricDraft(value){
+  const result=[];
+  // A hyphen inside a word separates syllables. A standalone ~ continues the
+  // preceding sung syllable. No alignment with the waveform is asserted here.
+  for(const word of String(value).trim().split(/\s+/u)){
+    if(!word)continue;
+    if(word==='~'){result.push({text:'',extend:true});continue;}
+    const bits=word.split(/[-‐‑]/u).filter(Boolean);
+    bits.forEach((text,i)=>result.push({text,syllabic:bits.length===1?'single':i===0?'begin':i===bits.length-1?'end':'middle'}));
+  }
+  return result;
+}
+
+export function toMusicXml(score,title='Вокальная мелодия',lyrics={}){
+  const {bpm,grid,beats,clef}=score, measures=scoreMeasures(score);
+  function note(item,index,list) {
+    const {pitch:p,duration,type,dot,tieStop:stop,tieStart:start,id}=item;
+    let inner=p===null?'<rest/>': '<pitch><step>'+names[p%12]+'</step>'+ (sharps[p%12]?'<alter>1</alter>':'')+'<octave>'+(Math.floor(p/12)-1)+'</octave></pitch>';
+    inner+='<duration>'+duration+'</duration>';
+    if(stop)inner+='<tie type="stop"/>';if(start)inner+='<tie type="start"/>';
+    inner+='<voice>1</voice><type>'+type+'</type>'+(dot?'<dot/>':'');
+    if(item.accidental)inner+='<accidental>'+item.accidental+'</accidental>';
+    if(stop||start)inner+='<notations>'+(stop?'<tied type="stop"/>':'')+(start?'<tied type="start"/>':'')+'</notations>';
+    const word=p!==null?lyrics[id]:null;
+    const next=list[index+1], nextContinues=next?.pitch!==null&&Boolean(lyrics[next?.id]?.extend)&&next.id!==id;
+    if(word){
+      if(!stop&&word.text){
+        const part=['begin','middle','end'].includes(word.syllabic)?word.syllabic:'single';
+        inner+='<lyric number="1"><syllabic>'+part+'</syllabic><text>'+xml(word.text)+'</text>'+(start||nextContinues?'<extend type="start"/>':'')+'</lyric>';
+      }else if(word.extend||stop&&word.text)inner+='<lyric number="1"><extend type="'+(start||nextContinues?'continue':'stop')+'"/></lyric>';
+    }
+    return '<note>'+inner+'</note>';
+  }
   const attrs='<attributes><divisions>'+grid+'</divisions><time><beats>'+beats+'</beats><beat-type>4</beat-type></time><clef><sign>'+clef+'</sign><line>'+(clef==='F'?4:2)+'</line></clef></attributes>';
   const tempo='<direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>'+bpm+'</per-minute></metronome></direction-type><sound tempo="'+bpm+'"/></direction>';
+  const flat=measures.flat();let at=0;
   return '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">\n'+
     '<score-partwise version="4.0"><work><work-title>'+xml(title)+'</work-title></work><part-list><score-part id="P1"><part-name>Голос</part-name></score-part></part-list><part id="P1">'+
-    measures.map((m,i)=>'<measure number="'+(i+1)+'">'+(i===0?attrs+tempo:'')+m.join('')+'</measure>').join('\n')+'</part></score-partwise>\n';
+    measures.map((m,i)=>'<measure number="'+(i+1)+'">'+(i===0?attrs+tempo:'')+m.map(n=>note(n,at++,flat)).join('')+'</measure>').join('\n')+'</part></score-partwise>\n';
 }
 export function toMidi(score){
   const ticks=480, tempo=Math.round(60000000/score.bpm), out=[0,255,81,3,tempo>>16,(tempo>>8)&255,tempo&255,0,255,88,4,score.beats,2,24,8];
