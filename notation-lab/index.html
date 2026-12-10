@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ноты из вокала · Velar Dream Lab</title><link rel="stylesheet" href="./lab.css">
+<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; worker-src 'self'; media-src blob:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<script type="module" src="./lab.mjs"></script>
+</head><body><main>
+<header><span>VELAR DREAM · LAB</span><h1>Ноты из вокала</h1><p>Черновик нот для певца из отдельной вокальной дорожки. WAV остаётся на твоём устройстве.</p></header>
+<section aria-labelledby="input-heading"><h2 id="input-heading">1. Вокальная дорожка</h2>
+<p>Выбери один WAV из финального монтажа. Нужен ведущий голос без фонограммы и бэк-вокала. Склейка из разных генераций подходит, если это один готовый файл.</p>
+<label class="file"><span>Вокальный WAV</span><input id="audioFile" type="file" accept=".wav,audio/wav,audio/x-wav"></label>
+<div class="buttons"><button id="analyze" type="button" class="primary" disabled>Распознать мелодию</button><button id="demo" type="button">Попробовать пример</button><button id="cancel" type="button" hidden>Отменить</button></div>
+<audio id="preview" controls preload="metadata" hidden></audio>
+<progress id="progress" max="1" value="0" hidden></progress><p id="status" role="status">Для первого теста можно взять фрагмент куплета и припева.</p>
+<noscript>Для распознавания нужен JavaScript.</noscript>
+</section>
+<section id="results" aria-labelledby="out-heading" hidden><h2 id="out-heading">2. Настрой и скачай</h2>
+<p>Если перед мелодией есть тишина или вступление, укажи начало нотного листа. Ноты до этой отметки не попадут в экспорт; для затакта пока оставь 0. Эта версия использует один темп и один размер на всю песню.</p>
+<div class="grid">
+<label>Темп, уд/мин<input id="bpm" type="number" min="30" max="260" value="100" step="1"></label>
+<label>Первый такт, сек<input id="offset" type="number" min="0" max="120" value="0" step=".01"></label>
+<label>Размер<select id="meter"><option value="4">4/4</option><option value="3">3/4</option></select></label>
+<label>Точность ритма<select id="grid"><option value="2">До восьмых</option><option selected value="4">До шестнадцатых</option></select></label>
+<label>Ключ<select id="clef"><option value="G">Скрипичный</option><option value="F">Басовый</option></select></label>
+<label>Название<input id="title" type="text" maxlength="160" placeholder="Название песни"></label>
+</div>
+<p id="report" role="status"></p><div class="buttons"><button id="midi" type="button" class="primary">Скачать MIDI</button><button id="xml" type="button">Скачать MusicXML</button></div>
+<p class="hint">Открой MusicXML в MuseScore, чтобы увидеть ноты на стане, внести правки и сохранить PDF. Слова под нотами и аккорды пока не расставляются.</p>
+<details><summary>Посмотреть первые распознанные ноты</summary><table><thead><tr><th>От, сек</th><th>До, сек</th><th>Нота</th></tr></thead><tbody id="notes"></tbody></table></details>
+</section></main></body></html>
