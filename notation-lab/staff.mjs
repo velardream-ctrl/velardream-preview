@@ -46,6 +46,7 @@ export function renderStaff(root,score,lyrics,selected,choose){
   const svg=node('svg',{viewBox:'0 '+y0+' '+real+' '+height, 'width':real,'height':height, role:'group','aria-label':'Такты '+row[0].number+'–'+row.at(-1).number,class:'staff-system'});
   const slots=[],tail=real-LEFT; let xs=104, total=row.reduce((n,m)=>n+m.weight,0);
   for(let k=0;k<5;k++)line(svg,LEFT,C+k*G,tail,C+k*G);
+  svg.append(node('line',{x1:0,x2:0,y1:C-16,y2:lyricY+6,class:'play-cursor',visibility:'hidden'}));
   clef(svg,score.clef);text(svg,73,62,score.beats,'time-sign');text(svg,73,78,'4','time-sign');
   if(row[0].number===1)text(svg,103,23,'♩ = '+score.bpm,'tempo-label');
   for(const m of row){
@@ -61,10 +62,10 @@ export function renderStaff(root,score,lyrics,selected,choose){
   }
   if(row.at(-1).number===measures.length)line(svg,tail-4,C,tail-4,C+4*G);
   for(const [j,{ev,x}] of slots.entries()){
-    if(ev.pitch===null){drawRest(svg,x,ev);continue;}
+    if(ev.pitch===null){const r=node('g',{'data-play-unit':ev.start,'data-play-x':x});drawRest(r,x,ev);svg.append(r);continue;}
     const drawnY=position(ev.pitch);
     const stemUp=drawnY>=64;
-    const g=node('g',{class:'staff-note'+(selected===ev.id?' current':''),role:'button',tabindex:'0','aria-label':'Нота '+nameOf(ev.pitch)+', № '+(ev.id+1),'data-note':ev.id});
+    const g=node('g',{class:'staff-note'+(selected===ev.id?' current':''),role:'button',tabindex:'0','aria-label':'Нота '+nameOf(ev.pitch)+', № '+(ev.id+1),'data-note':ev.id,'data-play-unit':ev.start,'data-play-x':x});
     const select=()=>choose(ev.id);
     g.addEventListener('click',select);
     g.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();select();}});

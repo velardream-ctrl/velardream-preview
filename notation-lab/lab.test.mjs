@@ -68,3 +68,18 @@ test('transpose changes pitch in both exports without moving rhythm or lyric IDs
  const bytes=toMidi(raised);assert.equal(bytes[bytes.indexOf(144)+1],62);
  assert.equal(quantize(input,{transpose:90}).notes[0].pitch,72);
 });
+
+test('playback uses the same offsets as the rendered staff, including ties and rests',async()=>{
+ const {playbackPlan,eventAt}=await import('./player.mjs');
+ const s=quantize([{pitch:60,start:.49,end:3},{pitch:64,start:3.55,end:4}],{bpm:120,transpose:2});
+ const p=playbackPlan(s);
+ assert.equal(p.notes[0].pitch,62);
+ assert.equal(p.notes[0].start,.5);
+ assert.equal(p.duration,4);
+ assert.equal(p.events[eventAt(p.events,0)].pitch,null);
+ assert.equal(p.events[eventAt(p.events,.5)].unit,4);
+ assert.equal(p.events[eventAt(p.events,2)].pitch,62); // second bar, same held note
+ assert.equal(p.events[eventAt(p.events,3.25)].pitch,null);
+ assert.equal(p.events[eventAt(p.events,3.6)].pitch,66);
+ assert.equal(eventAt(p.events,4),-1);
+});

@@ -34,7 +34,7 @@
 <button type="button" id="shiftUp" aria-label="Выше на полутон">+</button>
 </div>
 <p class="hint" id="scoreRange"></p>
-<div class="buttons"><button type="button" id="resetShift">Сбросить</button><button type="button" id="listenNotes">Прослушать ноты</button></div>
+<div class="buttons"><button type="button" id="resetShift">Сбросить</button></div>
 <p class="hint">Меняются ноты и экспорт, исходный WAV выше остаётся без изменений.</p>
 </fieldset>
 <p id="report" role="status"></p><div class="buttons"><button id="midi" type="button" class="primary">Скачать MIDI</button><button id="xml" type="button">Скачать MusicXML</button></div>
@@ -54,6 +54,11 @@
 </div>
 </div>
 <div class="score-paper"><header class="score-header"><h3 id="scoreTitle">Вокальная мелодия</h3><span>Голос</span></header>
+<div class="score-player" aria-label="Проигрывание нот">
+<div class="player-actions"><button type="button" id="scorePlay" class="primary">Проиграть ноты</button><button type="button" id="fromNote">С выбранной ноты</button></div>
+<div class="player-position"><input id="scoreSeek" type="range" min="0" max=".01" step=".01" value="0" aria-label="Позиция проигрывания"><output id="scoreTime" for="scoreSeek">0:00 / 0:00</output></div>
+<label class="follow"><input id="scoreFollow" type="checkbox" checked> Следить за нотами</label>
+</div>
 <div id="staff" class="staff" aria-label="Нотный стан"></div></div>
 <details><summary>Посмотреть первые распознанные ноты</summary><table><thead><tr><th>От, сек</th><th>До, сек</th><th>Нота</th></tr></thead><tbody id="notes"></tbody></table></details>
 </section></main></body></html>
