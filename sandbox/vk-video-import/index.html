@@ -6,6 +6,7 @@
 <h1>Проверка импорта VK Видео</h1>
 <p>Только предварительная сверка. Страница ничего не отправляет в Интернет, не меняет каталог и не публикует ссылки.</p>
 <label for="playlist">Ссылка на плейлист</label><input id="playlist" type="url" autocomplete="off">
+<label for="expected">Сколько видео показывает VK (необязательно)</label><input id="expected" type="number" min="1" step="1" inputmode="numeric">
 <label for="vk">JSON со списком видео VK (одна или несколько выгруженных страниц)</label><textarea id="vk" spellcheck="false"></textarea>
 <label for="catalog">JSON каталога: список песен с id, title, artist и links (необязательно)</label><textarea id="catalog" spellcheck="false"></textarea>
 <button id="go" type="button">Проверить</button>
@@ -85,12 +86,19 @@ el('go').onclick=()=>{
   try {
     const playlist=el('playlist').value.trim(), vk=el('vk').value.trim(), catalog=el('catalog').value.trim();
     const config=playlist?parsePlaylist(playlist):null;
+    const inputCount=el('expected').value.trim(), expected=inputCount?Number(inputCount):null;
+    if(expected!==null&&(!Number.isSafeInteger(expected)||expected<1)) throw Error('Укажите целое число видео.');
     const prefix=config?'Ссылка распознана. ID плейлиста: '+config.owner_id+'_'+config.album_id+'\n':'';
-    if(!vk) { output.textContent=prefix+'Чтобы проверить состав, вставьте результат официальной выгрузки VK. Здесь нет входа или запроса токена.';return; }
+    if(!vk) {
+      const params=config?'\n\nПараметры для официального video.get:\nowner_id: '+config.owner_id+'\nalbum_id: '+config.album_id+'\ncount: 200\noffset: 0\nПоле videos оставьте пустым.':'';
+      output.textContent=prefix+'Вставьте только результат официального запроса VK, без пароля, токена или ссылки запроса.'+params;
+      return;
+    }
     const report=readVk(JSON.parse(vk));
     const list=catalog?audit(report,JSON.parse(catalog)):report.rows;
     const totals='Уникальных видео: '+report.rows.length+(report.expected===null?'':' из '+report.expected)+'. Повторов: '+report.duplicates+'. Не приняты: '+report.invalid+'. ';
-    const summary=totals+(report.complete?'Число совпало с выгрузкой VK.':'Полнота списка не подтверждена.');
+    const expectedMismatch=expected!==null && report.rows.length!==expected;
+    const summary=totals+(expectedMismatch?'На странице VK указано '+expected+'; список неполный или изменился.':(report.complete?'Число совпало с выгрузкой VK.':'Полнота списка не подтверждена.'));
     output.textContent=prefix+summary+'\n\n'+list.map(row=>row.title+' · '+row.url+(row.status?' · '+labels[row.status]:'')).join('\n');
   } catch(e) { output.textContent=e instanceof SyntaxError?'Вставьте корректную выгрузку в формате JSON.':e.message; }
 };
