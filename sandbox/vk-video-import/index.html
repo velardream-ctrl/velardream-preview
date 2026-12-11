@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Velar Dream · проверка импорта VK Видео</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<style>body{font:17px system-ui;max-width:48rem;margin:2rem auto;padding:0 1rem;color:#faf8ff;background:#191327}textarea,input,button{box-sizing:border-box;font:inherit;padding:.65rem}textarea,input:not([type=file]){width:100%;margin:.4rem 0 1rem}textarea{min-height:6rem}button{border:0;border-radius:.5rem;background:#d6befc;color:#191327;cursor:pointer}pre{white-space:pre-wrap;overflow-wrap:anywhere}label{display:block;margin:.75rem 0 .25rem}</style>
+<h1>Проверка импорта VK Видео</h1>
+<p>Только предварительная сверка. Страница ничего не отправляет в Интернет, не меняет каталог и не публикует ссылки.</p>
+<label for="playlist">Ссылка на плейлист</label><input id="playlist" type="url" autocomplete="off">
+<label for="vk">JSON со списком видео VK (одна или несколько выгруженных страниц)</label><textarea id="vk" spellcheck="false"></textarea>
+<label for="catalog">JSON каталога: список песен с id, title, artist и links (необязательно)</label><textarea id="catalog" spellcheck="false"></textarea>
+<button id="go" type="button">Проверить</button>
+<pre id="result" aria-live="polite"></pre>
+<script>
+'use strict';
+
+function vkUrl(raw) {
+  let u;
+  try { u = new URL(String(raw).trim()); } catch { return null; }
+  if (u.protocol !== 'https:' || u.port || u.username || u.password ||
+      !['vkvideo.ru','www.vkvideo.ru','vk.ru','www.vk.ru','vk.com','www.vk.com'].includes(u.hostname)) return null;
+  return u;
+}
+function parsePlaylist(raw) {
+  const match=vkUrl(raw)?.pathname.match(/^\/(?:video\/)?playlist\/(-?[1-9]\d{0,15})_([1-9]\d{0,9})\/?$/);
+  if (!match || Number(match[2])>2147483647) throw Error('Нужна прямая ссылка на плейлист VK Видео.');
+  return {owner_id:match[1],album_id:Number(match[2]),count:100,offset:0};
+}
+function videoUrl(raw) {
+  const m=vkUrl(raw)?.pathname.match(/^\/video(-?[1-9]\d{0,15})_([1-9]\d{0,11})\/?$/);
+  return m ? 'https://vkvideo.ru/video'+m[1]+'_'+m[2] : '';
+}
+function normalizeTitle(s) {
+  return typeof s==='string' ? s.normalize('NFKC').toLowerCase().replace(/ё/g,'е').replace(/[‐‑‒–—−]/g,'-').replace(/\s+/g,' ').trim() : '';
+}
+function readVk(input) {
+  const pages=Array.isArray(input)&&input.length&&input.every(p=>p?.response||p?.items||p?.error) ? input : [input];
+  const seen=new Set(),rows=[];
+  let expected=null,received=0,invalid=0,duplicates=0,unstable=false;
+  for (const p of pages) {
+    if(p?.error) throw Error('VK не выдал список видео. Проверьте авторизацию и права на плейлист.');
+    const body=p?.response??p, items=Array.isArray(body)?body:body?.items;
+    if(!Array.isArray(items)) throw Error('Нужен список видео или выгрузка VK с полем items.');
+    if(Number.isSafeInteger(body.count)&&body.count>=0) {
+      if(expected!==null&&expected!==body.count) unstable=true;
+      expected=body.count;
+    }
+    for(const entry of items) {
+      const row=entry?.video??entry;
+      received++;
+      const url=videoUrl(row?.url || ('https://vkvideo.ru/video'+row?.owner_id+'_'+row?.id));
+      const title=typeof row?.title==='string'?row.title.trim():'';
+      if(!url||!title||row?.is_private===1||row?.is_private===true){invalid++;continue;}
+      if(seen.has(url)){duplicates++;continue;}
+      seen.add(url);
+      rows.push({title,url,duration:Number.isSafeInteger(row.duration)&&row.duration>0?row.duration:null});
+    }
+  }
+  return {rows,expected,received,invalid,duplicates,complete:!unstable&&expected!==null&&rows.length===expected&&!invalid&&!duplicates};
+}
+function audit(vk,catalog) {
+  if(!Array.isArray(catalog)) throw Error('Каталог должен быть списком песен.');
+  const byTitle=new Map(),vkTitles=new Map();
+  for(const row of catalog) {
+    const k=normalizeTitle(row?.title);
+    if(!k || typeof row.id!=='string' || !row.id.trim())continue;
+    const group=byTitle.get(k)||[];
+    group.push(row);byTitle.set(k,group);
+  }
+  for(const row of vk.rows) {
+    const k=normalizeTitle(row.title);
+    vkTitles.set(k,(vkTitles.get(k)||0)+1);
+  }
+  return vk.rows.map(row=>{
+    const k=normalizeTitle(row.title), group=byTitle.get(k)||[];
+    if(group.length>1||vkTitles.get(k)>1)return {...row,status:'ambiguous'};
+    if(!group.length)return {...row,status:'not_found'};
+    const song=group[0],existing=song.links?.vkVideo||song.vkVideo;
+    return {...row,songId:song.id,artist:String(song.artist||''),status:existing?(videoUrl(existing)===row.url?'unchanged':'conflict'):'candidate'};
+  });
+}
+const el=id=>document.getElementById(id);
+const labels={candidate:'кандидат: совпало название',ambiguous:'проверить: несколько версий',conflict:'проверить: уже есть другая ссылка',unchanged:'уже есть',not_found:'песня не найдена'};
+el('go').onclick=()=>{
+  const output=el('result');
+  try {
+    const playlist=el('playlist').value.trim(), vk=el('vk').value.trim(), catalog=el('catalog').value.trim();
+    const config=playlist?parsePlaylist(playlist):null;
+    const prefix=config?'Ссылка распознана. ID плейлиста: '+config.owner_id+'_'+config.album_id+'\n':'';
+    if(!vk) { output.textContent=prefix+'Чтобы проверить состав, вставьте результат официальной выгрузки VK. Здесь нет входа или запроса токена.';return; }
+    const report=readVk(JSON.parse(vk));
+    const list=catalog?audit(report,JSON.parse(catalog)):report.rows;
+    const totals='Уникальных видео: '+report.rows.length+(report.expected===null?'':' из '+report.expected)+'. Повторов: '+report.duplicates+'. Не приняты: '+report.invalid+'. ';
+    const summary=totals+(report.complete?'Число совпало с выгрузкой VK.':'Полнота списка не подтверждена.');
+    output.textContent=prefix+summary+'\n\n'+list.map(row=>row.title+' · '+row.url+(row.status?' · '+labels[row.status]:'')).join('\n');
+  } catch(e) { output.textContent=e instanceof SyntaxError?'Вставьте корректную выгрузку в формате JSON.':e.message; }
+};
+</script></html>
