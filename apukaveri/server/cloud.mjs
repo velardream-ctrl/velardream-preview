@@ -1,5 +1,6 @@
 import {purgeVoice} from "./chat-voice.mjs";
 import {purgeCalls} from "./call-signaling.mjs";
+import {purgeNativeDevices} from "./native-call-push.mjs";
 export { LiveUpdates } from "./live-updates.mjs";
 import { pushWorker, adminPushWorker } from "./pilot-push.mjs";
 import worker from "./worker.mjs";
@@ -7,7 +8,7 @@ import { adminIconResponse } from "./admin-icons.mjs";
 import { pilotIdentity } from "./access.mjs";
 
 export default {
-  async scheduled(_event,env){if(env.MODE==="invitation-pilot"&&env.DB){const sql=(q,...args)=>env.DB.prepare(q).bind(...args);await purgeVoice(sql,Date.now(),1000);await purgeCalls(sql,Date.now());}},
+  async scheduled(_event,env){if(env.MODE==="invitation-pilot"&&env.DB){const sql=(q,...args)=>env.DB.prepare(q).bind(...args);await purgeVoice(sql,Date.now(),1000);await purgeCalls(sql,Date.now());if(env.NATIVE_VOIP_ENABLED==="true"&&env.PILOT_HOST==="apukaveri-calls-qa-1212.velardream.workers.dev")await purgeNativeDevices(sql,Date.now());}},
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
@@ -41,6 +42,10 @@ export default {
       CALLS_PILOT_ENABLED:env.CALLS_PILOT_ENABLED,
       CALLS_STUN_ENABLED:env.CALLS_STUN_ENABLED,
       CALLS_SIGNAL_KEY:env.CALLS_SIGNAL_KEY,
+      NATIVE_VOIP_ENABLED:env.NATIVE_VOIP_ENABLED,
+      NATIVE_VOIP_HOST:env.PILOT_HOST,
+      NATIVE_VOIP_DEVICE_KEY:env.NATIVE_VOIP_DEVICE_KEY,
+      NATIVE_VOIP_RELAY:env.NATIVE_VOIP_RELAY,
       AI: env.AI,
       TRANSLATION_FREE_CONFIRMED: env.TRANSLATION_FREE_CONFIRMED,
       supportMail: invitationPilot&&env.RESEND_API_KEY&&env.SUPPORT_EMAIL_FROM&&env.SUPPORT_EMAIL_TO&&env.SUPPORT_EMAIL_FREE_CONFIRMED==="true"?async(ticket,origin)=>{
