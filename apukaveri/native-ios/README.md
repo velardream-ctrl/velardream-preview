@@ -1,12 +1,25 @@
-# Apukaveri: iOS incoming-call module (sandbox)
+# Apukaveri QA — входящий аудиозвонок на iPhone
 
-Not an installable app yet. This package provides PushKit registration hooks, a strict APNs payload contract, and CallKit state handling for an existing Apukaveri call. It does not sign an iOS app, send APNs notifications, authenticate to the server, or transport media. Browser calls and the web banner are unchanged.
+Откройте `ApukaveriQA.xcodeproj` и выберите общую схему **ApukaveriQA**. Приложение использует существующие PushKit/CallKit, WebRTC и сигнализацию тестового Worker. Медиа идёт через нативный WebRTC. После ответа микрофон и звук включаются при активации аудиосессии CallKit.
 
-## Complete the signed pilot
-1. Add this package to the Apukaveri iOS host. Enable the Push Notifications capability and the Voice over IP background mode. Start the coordinator at app startup with a restorable account session, scoped to the sandbox. Never store an APNs provider key in the app.
-2. Implement an authenticated token registration and revocation path, one device installation per session with an isolated development topic, and removal on logout or APNs invalidation. The server uses the existing call UUID and only sends a VoIP push after the existing callee/authorization checks. Use `apns-push-type: voip`, a VoIP topic for the signed bundle, and `apns-expiration: 0` for the pilot. Use one initial push, not cancellation or generic message updates. See [Apple's PushKit guidance](https://developer.apple.com/documentation/pushkit/responding-to-voip-notifications-from-pushkit).
-3. Use exactly this custom envelope alongside Apple-required fields: `{"type":"apukaveri.incoming_call.v1","call_id":"<UUID from call signaling>","mode":"audio","expires_at_ms":"<absolute Unix milliseconds as a string>"}`. Do not send names, order text, tokens or SDP in the payload. Prefer the fixed generic label until verified; keep voice/video behind explicit user answer.
-4. Implement the `SystemCallHost` bridge with native WebRTC media. `prepareAnswer` verifies the ringing UUID and accepts once on the same origin; the session starts audio only after CallKit calls `didActivate`. If another device answered, dismiss without reopening the call. If the caller cancels or the call times out, dismiss using authenticated state updates. Video presentation needs the app in the foreground; don't rely on a WebView to start a microphone from the lock screen.
-5. Sign on an Apple development team and test on a physical iPhone: browser→iPhone foreground/locked/suspended, no duplicates, DND/silent settings, decline, remote cancel, stale push, expired/revoked session and a simultaneous answer from a second device. Verify actual talking audio with the screen locked; only then extend to video and Android.
+## Сборка и установка
 
-No production endpoints, Apple credentials, deployment, or paid enrollment belong in this sandbox.
+1. На Mac с Xcode 16 или новее переключитесь на `sandbox/apukaveri-ios-system-calls`. Откройте проект в `apukaveri/native-ios`. Минимальная версия iOS — 15. Xcode загрузит пакет [WebRTC 159.0.0](https://github.com/stasel/WebRTC/releases/tag/159.0.0) с бинарным XCFramework. Версия зафиксирована в проекте, SHA-256 задан в манифесте пакета.
+2. Для проверки компиляции без подписи, из этого каталога:
+
+   ```sh
+   xcodebuild -project ApukaveriQA.xcodeproj -scheme ApukaveriQA \
+     -configuration Debug -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
+   ```
+
+3. В **Signing & Capabilities** выберите существующую команду Apple с поддержкой Push Notifications и development-профилем для зарегистрированного iPhone. Согласуйте bundle ID с оператором QA-реле. Значение проекта — `com.apukaveri.qa.calls`. Подпись должна дать entitlement `aps-environment=development`; APNs-тема — точный bundle ID с суффиксом `.voip`. Background Modes Voice over IP и Audio заданы в проекте.
+4. Подключите физический iPhone к Mac, подтвердите доверие, при необходимости включите Developer Mode. Выберите этот iPhone как устройство запуска и нажмите **Run** в Xcode. Запустите приложение, войдите под отдельной синтетической учётной записью из QA и разрешите микрофон. Дождитесь сообщения **VoIP device registered in QA**. При повторном запуске приложение берёт сессию из Keychain, доступной после первого разблокирования телефона с момента загрузки. Пароль используется только при входе.
+5. Если регистрация не проходит, проверьте подпись, доступность QA-Worker, срок сессии, миграцию и приватное реле по [SERVER-INTEGRATION.md](SERVER-INTEGRATION.md). Для смены аккаунта используйте **Sign out**, чтобы сначала отозвать регистрацию и завершить сессию на сервере.
+
+## Проверка на устройствах
+
+- На Safari с iPad откройте `https://apukaveri-calls-qa-1212.velardream.workers.dev` и войдите под вторым синтетическим аккаунтом. Нужна пара из разных активных аккаунтов customer/helper с доступом к одному тестовому заказу или разрешённому предварительному чату.
+- Для первого прогона подключите оба устройства к одной Wi‑Fi сети. Сверните приложение на iPhone, заблокируйте экран и начните **аудиозвонок** из чата в Safari. На iPhone должен появиться системный экран CallKit. Ответьте с экрана блокировки и произнесите по фразе с каждого устройства. Обе фразы должны быть слышны на противоположном устройстве. Завершите вызов с одной стороны и проверьте завершение с другой.
+- Повторите при открытом и при свёрнутом приложении, затем проверьте отклонение, отмену до ответа, пропущенный вызов, истёкшую сессию и попытку ответить со второго устройства на тот же вызов. Отдельно проверьте обычный звонок Safari → Safari в песочнице. Межсетевой звук и видео в этот критерий не входят.
+
+Для физической проверки требуются Mac с Xcode, iPhone, iPad, development-подпись и настроенное приватное APNs-реле песочницы. Эта ветка предназначена для установки через Xcode.

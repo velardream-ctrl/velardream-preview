@@ -1,0 +1,6 @@
+.build/
+DerivedData/
+xcuserdata/
+*.mobileprovision
+*.p8
+*.p12

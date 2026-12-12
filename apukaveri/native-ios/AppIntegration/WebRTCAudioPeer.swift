@@ -1,5 +1,4 @@
-// Add to the signed iOS app target alongside an iOS WebRTC.xcframework built from pinned upstream.
-#if os(iOS) && canImport(WebRTC)
+// Compiled by ApukaveriQA against the exact WebRTC version in the Xcode project.
 import AVFAudio
 import Foundation
 import WebRTC
@@ -82,4 +81,3 @@ import ApukaveriSystemCalls
         track = nil
     }
 }
-#endif

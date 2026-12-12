@@ -43,6 +43,7 @@ private final class NoSignalRedirect: NSObject, URLSessionTaskDelegate {
     private let cookies: () async throws -> String
     private let makePeer: () throws -> NativeAudioPeer
     private var registration: Task<Void, Never>?
+    public var onRegistration: ((Bool) -> Void)?
     private var mediaTask: Task<Void, Never>?
     private var currentID: UUID?
     private var peer: NativeAudioPeer?
@@ -61,12 +62,16 @@ private final class NoSignalRedirect: NSObject, URLSessionTaskDelegate {
         self.http = URLSession(configuration: config, delegate: NoSignalRedirect(), delegateQueue: nil)
     }
 
-    private func request(_ path: String, _ body: [String: String]? = nil) async throws -> Data {
-        var req = URLRequest(url: URL(string: "/api/calls/" + path, relativeTo: Self.base)!.absoluteURL)
+    private func send(_ path: String, body: [String: String]? = nil,
+                      cookie: String? = nil) async throws -> (Data, HTTPURLResponse) {
+        var req = URLRequest(url: Self.base.appendingPathComponent(path))
         req.cachePolicy = .reloadIgnoringLocalCacheData
-        let cookie = try await cookies()
-        guard !cookie.isEmpty, !cookie.contains("\r"), !cookie.contains("\n") else { throw PilotAudioCallError.unauthenticated }
-        req.setValue(cookie, forHTTPHeaderField: "Cookie")
+        if let cookie {
+            guard !cookie.isEmpty, !cookie.contains("\r"), !cookie.contains("\n") else {
+                throw PilotAudioCallError.unauthenticated
+            }
+            req.setValue(cookie, forHTTPHeaderField: "Cookie")
+        }
         if let body {
             req.httpMethod = "POST"
             req.setValue(Self.base.absoluteString, forHTTPHeaderField: "Origin")
@@ -74,23 +79,65 @@ private final class NoSignalRedirect: NSObject, URLSessionTaskDelegate {
             req.httpBody = try JSONEncoder().encode(body)
         }
         let (data, response) = try await http.data(for: req)
-        guard let status = (response as? HTTPURLResponse)?.statusCode else { throw PilotAudioCallError.unexpectedResponse }
-        if status == 401 || status == 403 { throw PilotAudioCallError.unauthenticated }
-        guard (200..<300).contains(status) else { throw PilotAudioCallError.unexpectedResponse }
-        return data
+        guard let response = response as? HTTPURLResponse else { throw PilotAudioCallError.unexpectedResponse }
+        if response.statusCode == 401 || response.statusCode == 403 { throw PilotAudioCallError.unauthenticated }
+        guard (200..<300).contains(response.statusCode) else { throw PilotAudioCallError.unexpectedResponse }
+        return (data, response)
     }
+
+    private func request(_ path: String, _ body: [String: String]? = nil) async throws -> Data {
+        let cookie = try await cookies()
+        return try await send("api/calls/" + path, body: body, cookie: cookie).0
+    }
+
+    public func signIn(email: String, password: String) async throws -> String {
+        let (_, response) = try await send("api/login", body: ["email": email, "password": password])
+        guard let header = response.value(forHTTPHeaderField: "Set-Cookie"),
+              let session = HTTPCookie.cookies(withResponseHeaderFields: ["Set-Cookie": header], for: Self.base)
+                .first(where: { $0.name == "ak_session" && $0.isSecure }),
+              UUID(uuidString: session.value) != nil else { throw PilotAudioCallError.unexpectedResponse }
+        return session.value
+    }
+
+    public func signOut() async throws {
+        await registration?.value
+        _ = try? await request("native/revoke", [:])
+        let cookie = try await cookies()
+        do {
+            _ = try await send("api/logout", body: [:], cookie: cookie)
+        } catch PilotAudioCallError.unauthenticated {
+            // The session has already been revoked or expired.
+        }
+    }
+
     private func current() async throws -> Reply {
         try JSONDecoder().decode(Reply.self, from: await request("current"))
     }
+
     public func registerVoIPToken(_ token: Data) {
-        registration?.cancel()
+        let previous = registration
         let hex = token.map { String(format: "%02x", $0) }.joined()
-        registration = Task { [weak self] in _ = try? await self?.request("native/register", ["token": hex]) }
+        registration = Task { [weak self] in
+            await previous?.value
+            guard let self else { return }
+            do {
+                _ = try await self.request("native/register", ["token": hex])
+                self.onRegistration?(true)
+            } catch {
+                self.onRegistration?(false)
+            }
+        }
     }
+
     public func invalidateVoIPToken() {
-        registration?.cancel()
-        registration = Task { [weak self] in _ = try? await self?.request("native/revoke", [:]) }
+        let previous = registration
+        registration = Task { [weak self] in
+            await previous?.value
+            _ = try? await self?.request("native/revoke", [:])
+            self?.onRegistration?(false)
+        }
     }
+
     public func verifyRingingCall(_ id: UUID) async -> Bool {
         guard let reply = try? await current(), reply.enabled, let c = reply.call else { return false }
         return c.id == id && c.incoming && c.mode == "audio" && c.state == "ringing"
@@ -104,7 +151,10 @@ private final class NoSignalRedirect: NSObject, URLSessionTaskDelegate {
             try AVAudioSession.sharedInstance().setCategory(.playAndRecord, mode: .voiceChat, options: [.allowBluetooth])
             try Task.checkCancellation()
             _ = try await request("accept", ["id": id.uuidString.lowercased()])
-            try Task.checkCancellation()
+            if Task.isCancelled {
+                _ = try? await request("end", ["id": id.uuidString.lowercased()])
+                throw CancellationError()
+            }
         } catch {
             newPeer.close()
             throw error

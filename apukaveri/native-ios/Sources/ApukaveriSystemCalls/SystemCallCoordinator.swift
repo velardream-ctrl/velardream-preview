@@ -32,7 +32,7 @@ import Foundation
     public init(host: SystemCallHost) {
         self.host = host
         let config = CXProviderConfiguration(localizedName: "Apukaveri")
-        config.supportsVideo = true
+        config.supportsVideo = false
         config.maximumCallGroups = 1
         config.maximumCallsPerCallGroup = 1
         config.supportedHandleTypes = [.generic]
@@ -44,20 +44,27 @@ import Foundation
     }
 
     /// Use once the host can restore its authenticated session after a cold launch.
-    public func start() { enabled = true; registry.desiredPushTypes = [.voIP] }
+    public func start() {
+        enabled = true
+        registry.desiredPushTypes = [.voIP]
+        if let token = registry.pushToken(for: .voIP) { host?.registerVoIPToken(token) }
+    }
 
     public func stop() {
         enabled = false
         registry.desiredPushTypes = []
-        host?.invalidateVoIPToken()
         for id in Array(calls.keys) { remoteEnded(id, reason: .failed) }
     }
 
     public func remoteEnded(_ id: UUID, reason: CXCallEndedReason = .remoteEnded) {
         guard calls[id] != nil else { return }
         provider.reportCall(with: id, endedAt: Date(), reason: reason)
+        let wasConnected = connected.contains(id)
         forget(id)
-        host?.finishCall(id)
+        if wasConnected {
+            if reason == .failed { host?.finishCall(id) }
+            else { host?.resetCalls() }
+        }
     }
 
     private func forget(_ id: UUID) {
@@ -82,10 +89,25 @@ extension SystemCallCoordinator: @preconcurrency PKPushRegistryDelegate {
     public func pushRegistry(_ registry: PKPushRegistry, didReceiveIncomingPushWith payload: PKPushPayload,
                              for type: PKPushType, completion: @escaping () -> Void) {
         // The VoIP endpoint must only send valid call envelopes, never generic notifications.
-        guard type == .voIP, let call = IncomingCall(payload: payload.dictionaryPayload),
-              calls[call.id] == nil else { completion(); return }
+        guard type == .voIP else { completion(); return }
+        guard let call = IncomingCall(payload: payload.dictionaryPayload), !call.isVideo else {
+            // PushKit requires a CallKit report even for an unusable VoIP delivery.
+            let rejectedID = UUID()
+            let update = CXCallUpdate()
+            update.remoteHandle = CXHandle(type: .generic, value: "Apukaveri")
+            provider.reportNewIncomingCall(with: rejectedID, update: update) { [weak self] error in
+                completion()
+                if error == nil {
+                    Task { @MainActor in
+                        self?.provider.reportCall(with: rejectedID, endedAt: Date(), reason: .failed)
+                    }
+                }
+            }
+            return
+        }
 
-        calls[call.id] = call
+        let duplicate = calls[call.id] != nil
+        if !duplicate { calls[call.id] = call }
         let update = CXCallUpdate()
         update.remoteHandle = CXHandle(type: .generic, value: "Apukaveri")
         update.hasVideo = call.isVideo
@@ -93,6 +115,7 @@ extension SystemCallCoordinator: @preconcurrency PKPushRegistryDelegate {
         // Report synchronously on receipt; fetching state or WebRTC must not delay CallKit.
         provider.reportNewIncomingCall(with: call.id, update: update) { [weak self] error in
             completion()
+            guard !duplicate else { return }
             Task { @MainActor in
                 guard let self, self.calls[call.id] != nil else { return }
                 if error != nil { self.forget(call.id); return }
@@ -107,10 +130,16 @@ extension SystemCallCoordinator: @preconcurrency PKPushRegistryDelegate {
                     self?.remoteEnded(call.id, reason: .unanswered)
                 }
                 self.checking[call.id] = Task { [weak self] in
-                    let ready = await host.verifyRingingCall(call.id)
-                    guard !Task.isCancelled, let self else { return }
-                    if !ready, self.answering[call.id] == nil, !self.connected.contains(call.id) {
-                        self.remoteEnded(call.id, reason: .unanswered)
+                    while !Task.isCancelled {
+                        let ready = await host.verifyRingingCall(call.id)
+                        guard !Task.isCancelled, let self,
+                              self.answering[call.id] == nil, !self.connected.contains(call.id) else { return }
+                        if !ready {
+                            self.remoteEnded(call.id, reason: .unanswered)
+                            return
+                        }
+                        do { try await Task.sleep(nanoseconds: 1_500_000_000) }
+                        catch { return }
                     }
                 }
             }
@@ -131,8 +160,12 @@ extension SystemCallCoordinator: @preconcurrency CXProviderDelegate {
         answering[id] = Task { [weak self] in
             do {
                 try await host.prepareAnswer(id)
-                guard !action.isComplete else { return }
-                guard !Task.isCancelled, let self, self.calls[id] != nil else { action.fail(); return }
+                guard !action.isComplete, !Task.isCancelled, let self, self.calls[id] != nil else {
+                    host.finishCall(id)
+                    if !action.isComplete { action.fail() }
+                    return
+                }
+                self.checking.removeValue(forKey: id)?.cancel()
                 self.connected.insert(id)
                 self.expired.removeValue(forKey: id)?.cancel()
                 self.answering.removeValue(forKey: id)
@@ -145,12 +178,15 @@ extension SystemCallCoordinator: @preconcurrency CXProviderDelegate {
     }
 
     public func provider(_ provider: CXProvider, perform action: CXEndCallAction) {
-        forget(action.callUUID)
-        host?.finishCall(action.callUUID)
+        if calls[action.callUUID] != nil {
+            forget(action.callUUID)
+            host?.finishCall(action.callUUID)
+        }
         action.fulfill()
     }
 
     public func provider(_ provider: CXProvider, timedOutPerforming action: CXAction) {
+        if !action.isComplete { action.fail() }
         if let action = action as? CXCallAction { remoteEnded(action.callUUID, reason: .failed) }
     }
 
