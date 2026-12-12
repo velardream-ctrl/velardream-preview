@@ -2,6 +2,7 @@
 // SDP contains network metadata; seal it with a dedicated key, erase on end/expiry.
 import {voiceKey,seal,unseal} from "./chat-voice.mjs";
 import {preliminaryChat} from "./pre-order-chat.mjs";
+import {nativeCallDeviceAPI, notifyNativeCall} from "./native-call-push.mjs";
 const active="('ringing','accepted')";
 // The non-null provider must remain the exact peer. Unassigned calls use the
 // existing preliminary chat ACL below; the SQL also rejects stale target/candidate changes.
@@ -40,6 +41,7 @@ export async function callApi({path,post,b,user,sql,json,now,env,session,url,cov
  if(!path.startsWith("/api/calls/"))return;
  const key=env.invitationPilot&&env.CALLS_PILOT_ENABLED==="true"&&await voiceKey(env.CALLS_SIGNAL_KEY);
  if(!key||!user.pilot_role||!session)return path==="/api/calls/current"&&!post?json({enabled:false,call:null}):json({},403);
+ if(path.startsWith("/api/calls/native/"))return nativeCallDeviceAPI({path,post,b,user,sql,json,now,env,session,url});
  if(!await sql("SELECT 1 FROM sqlite_master WHERE type='table' AND name='pilot_calls'").first())return json({},503);
  await purgeCalls(sql,now);
  const args=[user.id,session,user.id,session];
@@ -69,6 +71,10 @@ export async function callApi({path,post,b,user,sql,json,now,env,session,url,cov
    SELECT c.id,c.order_id,c.caller,c.callee,c.caller_session,c.mode,'ringing',?,?,CASE WHEN c.mode='video' THEN 1 ELSE 0 END FROM
    (SELECT ? id,? order_id,? caller,? callee,? caller_session,? mode) c
    WHERE `+eligible+" AND "+validSession("caller")+" AND NOT EXISTS(SELECT 1 FROM pilot_calls x WHERE x.state IN "+active+" AND x.expires>? AND (x.caller IN(c.caller,c.callee) OR x.callee IN(c.caller,c.callee))) AND (SELECT COUNT(*) FROM pilot_calls x WHERE x.caller=c.caller AND x.created>?)<5",now,now+45000,id,b.order,user.id,peer,session,b.mode,now,now,now-600000).run();
+  if(r.meta.changes&&env.NATIVE_VOIP_ENABLED==="true"&&env.queuePush)env.queuePush(
+    notifyNativeCall({env,url,sql,callee:peer,id,mode:b.mode,expires:now+45000})
+      .catch(()=>console.warn("Native VoIP dispatch unavailable"))
+  );
   return json(r.meta.changes?{id}:{error:"call_unavailable"},r.meta.changes?201:409);
  }
  if(!uuid(b.id))return json({},400);
