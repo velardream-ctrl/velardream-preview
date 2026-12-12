@@ -1,0 +1,9 @@
+# Browser → iPhone audio-only test integration
+
+This folder is app-target source, not a signed build. Add `WebRTCAudioPeer.swift` to an iOS app target that links the package in the parent directory and a pinned upstream iOS WebRTC build ([upstream iOS build guidance](https://webrtc.github.io/webrtc-org/native-code/ios/)). Neither a WebView nor an unrelated app is used for locked-screen media.
+
+At app startup, create one `RTCPeerConnectionFactory` and retain one `PilotAudioCallHost` and one `SystemCallCoordinator`. Pass a secure cookie source for the QA session; never bake the invitation or passwords into the app. Use `makePeer: { WebRTCAudioPeer(factory: factory) }`. Wire `host.onEndFromServer` to `coordinator.remoteEnded(id)` and `host.onFailure` to `coordinator.remoteEnded(id, reason: .failed)`, capturing the coordinator weakly in both. The app must provide login/session restoration and revoke the registration before clearing credentials on logout.
+
+Supply a microphone usage description and request microphone permission while the user is in the app. Use the existing QA backend and a private APNs dev relay; no system push for browser video in this first audio-only pilot. Ask a browser customer to call the separately signed-in iPhone helper (or vice versa). Target: iPhone asks to accept while locked, 2-way audio after accepting, and end/cancel dismisses the system screen. Start on one Wi-Fi network; accept neither remote-network audio nor video for release until separately verified. Browser media and web notifications are still separate.
+
+**Release gate:** compile against the pinned SDK in Xcode, run the signed development build on hardware, verify microphone permission, both audio directions, duplicate/cancel, blocked or expired session and an incoming call while the phone is locked. No Xcode build, APNs signing or physical device test was run for this source update.
