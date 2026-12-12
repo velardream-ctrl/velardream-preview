@@ -71,7 +71,7 @@ export async function callApi({path,post,b,user,sql,json,now,env,session,url,cov
    SELECT c.id,c.order_id,c.caller,c.callee,c.caller_session,c.mode,'ringing',?,?,CASE WHEN c.mode='video' THEN 1 ELSE 0 END FROM
    (SELECT ? id,? order_id,? caller,? callee,? caller_session,? mode) c
    WHERE `+eligible+" AND "+validSession("caller")+" AND NOT EXISTS(SELECT 1 FROM pilot_calls x WHERE x.state IN "+active+" AND x.expires>? AND (x.caller IN(c.caller,c.callee) OR x.callee IN(c.caller,c.callee))) AND (SELECT COUNT(*) FROM pilot_calls x WHERE x.caller=c.caller AND x.created>?)<5",now,now+45000,id,b.order,user.id,peer,session,b.mode,now,now,now-600000).run();
-  if(r.meta.changes&&env.NATIVE_VOIP_ENABLED==="true"&&env.queuePush)env.queuePush(
+  if(r.meta.changes&&b.mode==="audio"&&env.NATIVE_VOIP_ENABLED==="true"&&env.queuePush)env.queuePush(
     notifyNativeCall({env,url,sql,callee:peer,id,mode:b.mode,expires:now+45000})
       .catch(()=>console.warn("Native VoIP dispatch unavailable"))
   );
