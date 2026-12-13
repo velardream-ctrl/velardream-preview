@@ -1,0 +1,31 @@
+name: Apukaveri iOS unsigned QA build
+on:
+  push:
+    branches:
+      - sandbox/apukaveri-ios-system-calls
+    paths:
+      - 'apukaveri/native-ios/**'
+      - '.github/workflows/apukaveri-ios-unsigned-qa.yml'
+permissions:
+  contents: read
+concurrency:
+  group: apukaveri-ios-unsigned-qa
+  cancel-in-progress: true
+jobs:
+  xcode-build:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - name: Check out test branch
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Show Xcode version
+        run: xcodebuild -version
+      - name: Compile iOS app without signing
+        working-directory: apukaveri/native-ios
+        run: |
+          xcodebuild -project ApukaveriQA.xcodeproj -scheme ApukaveriQA \
+            -configuration Debug -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/ApukaveriQA" CODE_SIGNING_ALLOWED=NO build
+          test -x "$RUNNER_TEMP/ApukaveriQA/Build/Products/Debug-iphoneos/ApukaveriQA.app/ApukaveriQA"
