@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="ru">
 <head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js 'sha256-41L7bUxnJL8+MyvYwJcxgw/qj60mMwn4Ivuersk+DGE=' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; media-src blob:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <script>
 /* Remove only the unwanted incoming referral marker; preserve other URL data. */
 (function(){
@@ -75,7 +76,7 @@ footer{margin-top:30px;color:#a2b3d0;font-size:.88rem;line-height:1.6}
 </head>
 <body>
 <main>
-<div class="top"><a class="brand" href="../">VELAR DREAM RECORDS</a><span class="stage">AUDIO STUDIO · 27.11.2026 · V218</span></div>
+<div class="top"><a class="brand" href="../">VELAR DREAM RECORDS</a><span class="stage">AUDIO STUDIO · V219</span></div>
 <h1>Аудиоконвертер</h1>
 <p class="intro">Конвертируйте MP3, WAV и FLAC, независимо изменяйте тональность и темп или сохраняйте оригинал без изменений. Бесплатно, без регистрации и без загрузки аудио на сервер.</p>
 <section class="panel" aria-label="Конвертация файла">
@@ -151,7 +152,7 @@ footer{margin-top:30px;color:#a2b3d0;font-size:.88rem;line-height:1.6}
 <progress id="progress" value="0" max="100" aria-label="Прогресс конвертации" hidden></progress>
 <div id="batch-results" hidden><strong>Результаты пакетной обработки</strong><p id="batch-summary" role="status" class="option-help"></p><progress id="batch-progress" value="0" max="100" aria-label="Общий прогресс"></progress><div id="batch-output"></div><p class="option-help">Скачивайте готовые файлы по одному. Результаты остаются в браузере до выбора нового набора или изменения настроек.</p></div>
 <div id="result-wrap" hidden><strong>Результат</strong><audio id="result-player" controls preload="metadata" style="width:100%;margin:8px 0"></audio></div>
-<a id="download" class="download" href="#" hidden download>Скачать готовый файл</a>
+<a id="download" class="download" hidden download>Скачать готовый файл</a>
 </section>
 <div class="facts">
 <p><strong>MP3</strong> — маленький размер для повседневного прослушивания и обмена. 128, 192 или 320 кбит/с; кодирование с потерями.</p>
@@ -161,7 +162,7 @@ footer{margin-top:30px;color:#a2b3d0;font-size:.88rem;line-height:1.6}
 </div>
 <footer>Конвертируйте только файлы, на которые у вас есть права. Аудио обрабатывается на устройстве; библиотеки загружаются отдельно, исходные файлы не отправляются в Firebase, на сервер или в сторонние сервисы. MP3 — <a href="https://github.com/zhuker/lamejs">lamejs (LGPL-3.0)</a>, FLAC — <a href="https://github.com/mmig/libflac.js">libflac.js (MIT)</a> и <a href="https://github.com/eshaz/wasm-audio-decoders">FLAC-декодер (MIT)</a>. Преобразование MP3 → FLAC/WAV не восстанавливает потерянное качество. Для изменения высоты и темпа используется SoundTouchJS из студии вокалиста (LGPL-2.1); максимальное качество зависит от записи и настроек. Максимальный исходный файл — 120 МБ, продолжительность — 45 минут.</footer>
 </main>
-<script src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"></script>
-<script src="audio-converter.js?v=218"></script>
+<script src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js" integrity="sha384-xuasJXVcyv3hZq0eYpelEkBC8l4yufatZXDsKuyCU2rqfhDCb+ftuE/mSfZAteiK" crossorigin="anonymous"></script>
+<script src="audio-converter.js?v=219"></script>
 </body>
 </html>

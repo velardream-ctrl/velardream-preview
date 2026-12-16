@@ -17,9 +17,74 @@ function mb(n){return (n/1048576).toFixed(1)+' МБ';}
 function clearResult(){batchUrls.forEach(function(u){URL.revokeObjectURL(u);});batchUrls=[];batchBytes=0;$('batch-output').textContent='';$('batch-results').hidden=true;resultPlayer.pause();resultPlayer.removeAttribute('src');resultPlayer.load();$('result-wrap').hidden=true;if(objectUrl){URL.revokeObjectURL(objectUrl);objectUrl=null;}download.hidden=true;download.removeAttribute('href');}
 function setBusy(v){busy=v;input.disabled=v;anyInput.disabled=v;format.disabled=v;pitch.disabled=v;tempo.disabled=v;$('reset-transform').disabled=v;convert.disabled=v||!selected;cancel.disabled=!v;Array.from(document.querySelectorAll('#mp3-options input,#wav-options input,#flac-options input,#flac-options select,#rate-options select')).forEach(function(el){el.disabled=v;});}
 function fmtName(x){return {mp3:'MP3',wav:'WAV',flac:'FLAC'}[x]||'аудио';}
-function extName(name,ext){return (String(name||'').replace(/\.[^.]+$/,'').replace(/[\\/:*?"<>|]+/g,'_').trim()||'audio')+'.'+ext;}
+function extName(name,ext){
+ var base=String(name||'').replace(/\.[^.]+$/,'').replace(/[\\/:*?"<>|\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]+/g,'_').replace(/^[. ]+|[. ]+$/g,'').slice(0,160);
+ return (base||'audio')+'.'+ext;
+}
 function radioValue(name){var el=document.querySelector('input[name="'+name+'"]:checked');return el?Number(el.value):0;}
-function sourceFormat(file){var m=/\.([^.]+)$/.exec(file&&file.name||'');return m?m[1].toLowerCase():'';}
+function extension(file){var m=/\.([^.]+)$/.exec(file&&file.name||'');return m?m[1].toLowerCase():'';}
+function sourceFormat(file){return file?formats.get(file)||'':'';}
+var formats=new WeakMap(), pickGeneration=0;
+var mimeByFormat={mp3:'audio/mpeg',wav:'audio/wav',flac:'audio/flac',m4a:'audio/mp4',mp4:'audio/mp4',aac:'audio/aac',aiff:'audio/aiff',ogg:'audio/ogg',opus:'audio/ogg',webm:'audio/webm',caf:'audio/x-caf',au:'audio/basic',wma:'audio/x-ms-wma',amr:'audio/amr'};
+function marks(u,offset,text){if(offset<0||offset+text.length>u.length)return false;for(var i=0;i<text.length;i++)if(u[offset+i]!==text.charCodeAt(i))return false;return true;}
+function packetStart(u,at){
+ return at+2<u.length&&u[at]===255&&((u[at+1]&0xe0)===0xe0);
+}
+function aacFrame(u,at){return at+7<=u.length&&(u[at+1]&0xf6)===0xf0&&(u[at+2]&0x3c)<0x34&&(((u[at+3]&3)<<11)|(u[at+4]<<3)|(u[at+5]>>5))>=7;}
+function mp3Frame(u,at){
+ if(at+4>u.length||!packetStart(u,at))return false;
+ var bits=u[at+1], config=u[at+2];
+ return ((bits>>3)&3)!==1&&((bits>>1)&3)===1&&(config>>4)>0&&(config>>4)<15&&((config>>2)&3)!==3;
+}
+function sniff(u,total,ext){
+ if(u.length<8)return '';
+ if((marks(u,0,'RIFF')||marks(u,0,'RF64'))&&marks(u,8,'WAVE'))return 'wav';
+ if(marks(u,0,'FORM')&&(marks(u,8,'AIFF')||marks(u,8,'AIFC')))return 'aiff';
+ if(marks(u,0,'caff')&&u.length>=32&&marks(u,8,'desc'))return 'caf';
+ if(marks(u,0,'.snd')&&u.length>=24)return 'au';
+ if(marks(u,0,'#!AMR\n')||marks(u,0,'#!AMR-WB\n'))return 'amr';
+ if(marks(u,0,'\x30\x26\xB2\x75\x8E\x66\xCF\x11\xA6\xD9\x00\xAA\x00\x62\xCE\x6C'))return 'wma';
+ if(marks(u,0,'fLaC')&&u.length>=42&&(u[4]&127)===0&&u[5]===0&&u[6]===0&&u[7]===34)return 'flac';
+ if(marks(u,0,'OggS')&&u[4]===0&&u.length>=28){
+   var p=27+u[26];
+   if(marks(u,p,'OpusHead'))return ext==='opus'?'opus':'ogg';
+   if(marks(u,p,'\x01vorbis')||marks(u,p,'\x7fFLAC')||marks(u,p,'Speex   '))return 'ogg';
+   return '';
+ }
+ if(marks(u,0,'\x1a\x45\xdf\xa3')){
+   for(var j=4;j<Math.min(4096,u.length)-4;j++)if(u[j]===0x42&&u[j+1]===0x82&&u[j+2]===0x84&&marks(u,j+3,'webm'))return 'webm';
+   return '';
+ }
+ // ISO base-media files; do not infer audio based on filename or browser MIME.
+ if(marks(u,4,'ftyp')&&u.length>=16){
+   var bytes=new DataView(u.buffer,u.byteOffset,u.byteLength),n=bytes.getUint32(0,false);
+   if(n<16||n>u.length||n>total||n%4!==0)return '';
+   var audioBrand=false,known=false;
+   for(var i=8;i+4<=n;i+=4){
+     if(i===12)continue;var tag=String.fromCharCode(u[i],u[i+1],u[i+2],u[i+3]);
+     if(/^(?:M4A |M4B |F4A |F4B )$/.test(tag))audioBrand=true;
+     if(/^(?:isom|iso[2-9]|mp4[12]|MSNV|qt  |avc1|dash|3gp[4-7]|3g2a|cmfc|cmfs)$/.test(tag))known=true;
+   }
+   if(audioBrand)return 'm4a';
+   if(known)return ext==='m4a'?'m4a':'mp4';
+ }
+ if(marks(u,0,'ADIF')||packetStart(u,0)&&aacFrame(u,0))return 'aac';
+ if(mp3Frame(u,0))return 'mp3';
+ return '';
+}
+async function inspectFile(file){
+ if(!file.size||file.size>120*1048576)throw new Error('Пустой файл или превышен предел 120 МБ.');
+ var ext=extension(file), chunk=new Uint8Array(await readBytes(file.slice(0,Math.min(file.size,4096))));
+ if(marks(chunk,0,'ID3')){
+   if(chunk.length<10||chunk[3]<2||chunk[3]>4||chunk[6]>127||chunk[7]>127||chunk[8]>127||chunk[9]>127)throw new Error('Повреждён заголовок аудиофайла.');
+   var off=10+(chunk[6]<<21)+(chunk[7]<<14)+(chunk[8]<<7)+chunk[9]+(chunk[3]===4&&chunk[5]&16?10:0);
+   if(off>=file.size)throw new Error('Файл содержит только метаданные, без звука.');
+   chunk=new Uint8Array(await readBytes(file.slice(off,Math.min(file.size,off+4096))));
+ }
+ var extByBytes=sniff(chunk,file.size,ext);
+ if(!extByBytes)throw new Error('Формат аудио не распознан. Выберите настоящую аудиозапись.');
+ return extByBytes;
+}
 function neutral(){return Number(pitch.value)===0&&Number(tempo.value)===100;}
 function outputFormat(file){return format.value==='same'?sourceFormat(file||selected):format.value;}
 function updateChoices(){
@@ -39,24 +104,38 @@ function updateChoices(){
    var high=document.querySelector('input[name="bitrate"][value="320"]');if(high)high.checked=true;
  }
 }
-function choose(list){
+async function choose(list){
  if(busy)return;
+ var gen=++pickGeneration,candidates=Array.from(list||[]), accepted=[], rejected=[];
  clearResult();if(originalUrl)URL.revokeObjectURL(originalUrl);originalUrl=null;originalPlayer.pause();originalPlayer.removeAttribute('src');originalPlayer.load();$('original-wrap').hidden=true;
- files=Array.from(list||[]);selected=files[0]||null;progress.hidden=true;progress.value=0;
- $('batch-selection').hidden=files.length<2;$('batch-files').textContent='';
- if(!selected){info.textContent='Файл пока не выбран.';say('Ожидание файла.');convert.disabled=true;convert.textContent='Конвертировать';return;}
- if(files.length>20){files=[];selected=null;info.textContent='Выбрано больше 20 файлов.';$('batch-selection').hidden=true;say('Выберите до 20 файлов за один запуск.');convert.disabled=true;return;}
- if(files.length>1){
-   info.textContent='Выбрано: '+files.length+' · '+mb(files.reduce(function(n,f){return n+f.size;},0));
-   files.forEach(function(f){var li=document.createElement('li');li.textContent=f.name+' · '+mb(f.size);$('batch-files').appendChild(li);});
-   say('Выберите общие настройки. Ошибка одного файла не остановит остальные.');
- }else{
-   info.textContent=selected.name+' · '+mb(selected.size);
-   if(!selected.size||selected.size>120*1048576){files=[];selected=null;say('Пустой файл или превышен предел 120 МБ. Выберите другой.');}
-   else{say(selected.size>30*1048576?'Крупный файл: на старом телефоне или планшете может не хватить памяти.':'Файл выбран. Настройте выходной формат и нажмите «Конвертировать».');
-   try{originalUrl=URL.createObjectURL(selected);originalPlayer.src=originalUrl;$('original-wrap').hidden=false;}catch(e){say('Файл выбран. Предпросмотр недоступен, можно попробовать конвертацию.');}}
+ files=[];selected=null;progress.hidden=true;progress.value=0;convert.disabled=true;convert.textContent='Конвертировать';
+ $('batch-selection').hidden=true;$('batch-files').textContent='';
+ if(!candidates.length){info.textContent='Файл пока не выбран.';say('Ожидание файла.');return;}
+ if(candidates.length>20){info.textContent='Выбрано больше 20 файлов.';say('Выберите до 20 файлов за один запуск.');return;}
+ info.textContent='Проверяем формат аудио…';say('Проверка выполняется на этом устройстве.');
+ for(var i=0;i<candidates.length;i++){
+   var f=candidates[i];
+   try{formats.set(f,await inspectFile(f));accepted.push(f);}
+   catch(e){rejected.push({file:f,reason:e&&e.message||'Не удалось прочитать файл.'});}
+   if(gen!==pickGeneration)return;
  }
- convert.textContent=files.length>1?'Конвертировать все ('+files.length+')':'Конвертировать';convert.disabled=!selected;updateChoices();
+ files=accepted;selected=files[0]||null;
+ if(candidates.length>1){
+   $('batch-selection').hidden=false;
+   files.forEach(function(f){var li=document.createElement('li');li.textContent=f.name+' · '+mb(f.size);$('batch-files').appendChild(li);});
+   rejected.forEach(function(item){var li=document.createElement('li');li.textContent=item.file.name+' · пропущен: '+item.reason;$('batch-files').appendChild(li);});
+   info.textContent='Подходящие файлы: '+files.length+' из '+candidates.length;
+ }
+ if(!selected){
+   if(candidates.length===1)info.textContent='Файл не принят.';
+   say(rejected.length===1?rejected[0].reason:'Не найдено поддерживаемых аудиофайлов.');updateChoices();return;
+ }
+ if(candidates.length===1){
+   info.textContent=selected.name+' · '+mb(selected.size);
+   say(selected.size>30*1048576?'Крупный файл: на старом телефоне или планшете может не хватить памяти.':'Файл проверен. Настройте выходной формат и нажмите «Конвертировать».');
+   try{originalUrl=URL.createObjectURL(selected.slice(0,selected.size,mimeByFormat[sourceFormat(selected)]));originalPlayer.src=originalUrl;$('original-wrap').hidden=false;}catch(e){say('Файл выбран. Предпросмотр недоступен, можно попробовать конвертацию.');}
+ }else say(rejected.length?'Неподдерживаемые файлы пропущены. Остальные можно конвертировать.':'Выберите общие настройки.');
+ convert.textContent=files.length>1?'Конвертировать все ('+files.length+')':'Конвертировать';convert.disabled=false;updateChoices();
 }
 function pickFrom(control){if(control.files&&control.files.length){choose(control.files);control.value='';}}
 input.addEventListener('change',function(){pickFrom(input);});
@@ -66,7 +145,9 @@ function changeTransform(){var p=Number(pitch.value);$('pitch-label').textConten
 pitch.addEventListener('input',changeTransform);tempo.addEventListener('input',changeTransform);$('reset-transform').addEventListener('click',function(){pitch.value=0;tempo.value=100;changeTransform();});
 ['dragenter','dragover'].forEach(function(n){drop.addEventListener(n,function(e){e.preventDefault();if(!busy)drop.classList.add('drag');});});
 ['dragleave','drop'].forEach(function(n){drop.addEventListener(n,function(e){e.preventDefault();drop.classList.remove('drag');});});
-drop.addEventListener('drop',function(e){if(!busy&&e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files[0]){input.value='';choose(e.dataTransfer.files);}});
+drop.addEventListener('drop',function(e){if(!busy&&e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files[0]){input.value='';choose(e.dataTransfer.files);}else if(!busy)say('Ссылки не принимаются. Выберите аудиофайл на этом устройстве.');});
+// The browser must not navigate away when any external URL or file is dropped.
+['dragover','drop'].forEach(function(n){root.addEventListener(n,function(e){e.preventDefault();});});
 cancel.addEventListener('click',function(){stopped=true;say('Отменяем обработку…');});
 function readBytes(file){if(typeof file.arrayBuffer==='function')return file.arrayBuffer();return new Promise(function(ok,bad){var r=new FileReader();r.onload=function(){ok(r.result);};r.onerror=function(){bad(new Error('Ошибка чтения файла.'));};r.readAsArrayBuffer(file);});}
 function pcm(channels,rate,sourceBits){return {sampleRate:rate,numberOfChannels:channels.length,length:channels[0].length,duration:channels[0].length/rate,sourceBits:sourceBits||null,getChannelData:function(i){return channels[i];}};}
@@ -106,7 +187,6 @@ function readWav(bytes){
  }
  return pcm(channels,fmt.rate,fmt.bits);
 }
-function isFlac(file,bytes){if(/\.flac$/i.test(file.name||''))return true;var u=new Uint8Array(bytes,0,Math.min(4,bytes.byteLength));return u.length===4&&u[0]===102&&u[1]===76&&u[2]===97&&u[3]===67;}
 function loadScript(src,test){
  return new Promise(function(ok,bad){var s=document.createElement('script');s.charset='UTF-8';s.src=src;s.onload=function(){if(test())ok();else bad(new Error('Не удалось инициализировать аудиокодировщик.'));};s.onerror=function(){bad(new Error('Не удалось загрузить библиотеку '+src));};document.head.appendChild(s);});
 }
@@ -128,7 +208,10 @@ async function decodeFlac(bytes){
 }
 function decodeNative(context,buffer){return new Promise(function(ok,bad){try{context.decodeAudioData(buffer,ok,bad);}catch(e){bad(e);}});}
 async function decodeInput(file,bytes,ctx){
- if(isFlac(file,bytes))return decodeFlac(bytes);
+ if(sourceFormat(file)==='flac'){
+   var u=new Uint8Array(bytes),off=marks(u,0,'ID3')?10+(u[6]<<21)+(u[7]<<14)+(u[8]<<7)+u[9]+(u[3]===4&&u[5]&16?10:0):0;
+   return decodeFlac(off?bytes.slice(off):bytes);
+ }
  var wav=readWav(bytes);if(wav)return wav;
  say('Декодируем аудио…');
  try{return await decodeNative(ctx,bytes);}catch(e){throw new Error('Браузер не поддерживает этот исходный формат. Попробуйте WAV, FLAC или другой браузер.');}
@@ -266,7 +349,9 @@ function rateChoice(audio,targetFormat){
 }
 async function convertOne(file){
  var out=outputFormat(file),ctx=null,p=Number(pitch.value),t=Number(tempo.value)/100;
- if(format.value==='same'&&neutral()){if(!file.size||file.size>120*1048576)throw new Error('Пустой файл или превышен предел 120 МБ.');return {blob:file,name:file.name,label:'оригинал',description:'Без повторного кодирования'};}
+ var kind=sourceFormat(file);
+ if(!kind||!mimeByFormat[kind])throw new Error('Формат аудио не подтверждён.');
+ if(format.value==='same'&&neutral())return {blob:file.slice(0,file.size,mimeByFormat[kind]),name:extName(file.name,kind),label:'оригинал',description:'Без повторного кодирования'};
  if(['mp3','wav','flac'].indexOf(out)<0)throw new Error('Выберите MP3, WAV или FLAC для обработки.');
  try{
    if(!file.size||file.size>120*1048576)throw new Error('Пустой файл или превышен предел 120 МБ.');
@@ -355,6 +440,6 @@ convert.addEventListener('click',async function(){
    }else if(stopped){say('Конвертация отменена.');progress.hidden=true;}else if(errors)progress.hidden=true;
  }finally{batchActive=false;setBusy(false);}
 });
-root.addEventListener('pagehide',function(){clearResult();if(originalUrl)URL.revokeObjectURL(originalUrl);});
+root.addEventListener('pagehide',function(){pickGeneration++;clearResult();if(originalUrl)URL.revokeObjectURL(originalUrl);});
 updateChoices();
 })(window);
