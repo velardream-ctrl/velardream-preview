@@ -406,8 +406,38 @@ function batchRow(file,result,error,used){
  }else note.textContent=error;
  $('batch-output').appendChild(row);
 }
+// A recommendation never blocks conversion and never loads Spotify resources.
+var trackRequest=0, trackController=null;
+function refreshTrackCard(){
+ var generation=++trackRequest, card=$('converter-track'), link=$('converter-track-link'), title=$('converter-track-title');
+ if(!card||!link||!title)return;
+ if(trackController)trackController.abort();
+ trackController=typeof root.AbortController==='function'?new root.AbortController():null;
+ card.hidden=true;link.removeAttribute('href');title.textContent='';
+ if(typeof root.fetch!=='function')return;
+ var request={method:'GET',mode:'cors',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer'};
+ if(trackController)request.signal=trackController.signal;
+ var timeout=root.setTimeout(function(){
+   if(generation!==trackRequest)return;
+   trackRequest++;if(trackController)trackController.abort();trackController=null;
+ },4000);
+ root.fetch('https://studio.velardream.com/api/converter-track',request).then(function(response){
+   if(!response.ok)throw new Error('Recommendation unavailable');
+   return response.json();
+ }).then(function(data){
+   if(generation!==trackRequest||!data||data.enabled!==true||typeof data.title!=='string'||typeof data.spotifyUrl!=='string')return;
+   var text=data.title.trim();
+   // An exact canonical track URL only: no parameters, fragments, redirects or embeds.
+   if(!text||text.length>120||!/^https:\/\/open\.spotify\.com\/track\/[0-9A-Za-z]{22}$/.test(data.spotifyUrl))return;
+   title.textContent=text;link.href=data.spotifyUrl;card.hidden=false;
+ }).catch(function(){/* Optional content: an unavailable service leaves the card hidden. */}).then(function(){
+   root.clearTimeout(timeout);
+   if(generation===trackRequest)trackController=null;
+ });
+}
 convert.addEventListener('click',async function(){
  if(busy||!selected)return;
+ refreshTrackCard();
  stopped=false;clearResult();setBusy(true);progress.hidden=false;progress.value=2;
  var queue=files.slice(),batch=queue.length>1,done=0,errors=0,processed=0,used=Object.create(null),memoryStop=false;
  batchActive=batch;
@@ -442,6 +472,6 @@ convert.addEventListener('click',async function(){
    }else if(stopped){say('Конвертация отменена.');progress.hidden=true;}else if(errors)progress.hidden=true;
  }finally{batchActive=false;setBusy(false);}
 });
-root.addEventListener('pagehide',function(){pickGeneration++;clearResult();if(originalUrl)URL.revokeObjectURL(originalUrl);});
+root.addEventListener('pagehide',function(){pickGeneration++;trackRequest++;if(trackController)trackController.abort();trackController=null;clearResult();if(originalUrl)URL.revokeObjectURL(originalUrl);});
 updateChoices();
 })(window);

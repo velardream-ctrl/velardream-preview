@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru">
 <head>
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js 'sha256-41L7bUxnJL8+MyvYwJcxgw/qj60mMwn4Ivuersk+DGE=' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; media-src blob:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js 'sha256-41L7bUxnJL8+MyvYwJcxgw/qj60mMwn4Ivuersk+DGE=' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; media-src blob:; connect-src 'self' https://studio.velardream.com/api/converter-track; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <script>
 /* Remove only the unwanted incoming referral marker; preserve other URL data. */
 (function(){
@@ -79,11 +79,17 @@ footer{margin-top:30px;color:#a2b3d0;font-size:.88rem;line-height:1.6}
 .converter-support a:focus-visible{outline:2px solid #fff3cf;outline-offset:3px;border-radius:2px}
 .converter-support .converter-support-site{font-size:.8rem;color:#c0cde4}
 .converter-support[hidden]{display:none}
+/* The listener's choice: a quiet card, no player or external assets. */
+.track-card{border:1px solid #536585;border-radius:12px;padding:13px 15px;margin:16px 0 12px;background:#142541;color:#e5eafa}
+.track-card p{margin:0 0 7px;font-size:.88rem;color:#c0cde4}
+.track-card a{display:inline-block;color:#eed498;text-decoration:underline;text-underline-offset:.2em;line-height:1.55;padding:3px 0;font-weight:650;overflow-wrap:anywhere}
+.track-card a:focus-visible{outline:2px solid #fff3cf;outline-offset:3px;border-radius:2px}
+.track-card[hidden]{display:none}
 </style>
 </head>
 <body>
 <main>
-<div class="top"><a class="brand" href="../">VELAR DREAM RECORDS</a><span class="stage">AUDIO STUDIO · V221</span></div>
+<div class="top"><a class="brand" href="../">VELAR DREAM RECORDS</a><span class="stage">AUDIO STUDIO · V222</span></div>
 <h1>Аудиоконвертер</h1>
 <p class="intro">Конвертируйте MP3, WAV и FLAC, независимо изменяйте тональность и темп или сохраняйте оригинал без изменений. Бесплатно, без регистрации и без загрузки аудио на сервер.</p>
 <section class="panel" aria-label="Конвертация файла">
@@ -157,6 +163,10 @@ footer{margin-top:30px;color:#a2b3d0;font-size:.88rem;line-height:1.6}
 <div class="actions"><button id="convert" class="primary" type="button" disabled>Конвертировать</button><button id="cancel" class="secondary" type="button" disabled>Отменить</button></div>
 <div class="status" id="status" role="status" aria-live="polite">Ожидание файла.</div>
 <progress id="progress" value="0" max="100" aria-label="Прогресс конвертации" hidden></progress>
+<aside id="converter-track" class="track-card" aria-label="Трек Velar Dream" hidden>
+<p>Пока готовится файл, послушайте трек Velar Dream.</p>
+<a id="converter-track-link" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer"><span id="converter-track-title"></span> · Открыть в Spotify</a>
+</aside>
 <div id="batch-results" hidden><strong>Результаты пакетной обработки</strong><p id="batch-summary" role="status" class="option-help"></p><progress id="batch-progress" value="0" max="100" aria-label="Общий прогресс"></progress><div id="batch-output"></div><p class="option-help">Скачивайте готовые файлы по одному. Результаты остаются в браузере до выбора нового набора или изменения настроек.</p></div>
 <div id="result-wrap" hidden><strong>Результат</strong><audio id="result-player" controls preload="metadata" style="width:100%;margin:8px 0"></audio></div>
 <a id="download" class="download" hidden download>Скачать готовый файл</a>
@@ -181,6 +191,6 @@ footer{margin-top:30px;color:#a2b3d0;font-size:.88rem;line-height:1.6}
 <footer>Конвертируйте только файлы, на которые у вас есть права. Аудио обрабатывается на устройстве; библиотеки загружаются отдельно, исходные файлы не отправляются в Firebase, на сервер или в сторонние сервисы. MP3 — <a href="https://github.com/zhuker/lamejs">lamejs (LGPL-3.0)</a>, FLAC — <a href="https://github.com/mmig/libflac.js">libflac.js (MIT)</a> и <a href="https://github.com/eshaz/wasm-audio-decoders">FLAC-декодер (MIT)</a>. Преобразование MP3 → FLAC/WAV не восстанавливает потерянное качество. Для изменения высоты и темпа используется SoundTouchJS из студии вокалиста (LGPL-2.1); максимальное качество зависит от записи и настроек. Максимальный исходный файл — 120 МБ, продолжительность — 45 минут.</footer>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js" integrity="sha384-xuasJXVcyv3hZq0eYpelEkBC8l4yufatZXDsKuyCU2rqfhDCb+ftuE/mSfZAteiK" crossorigin="anonymous"></script>
-<script src="audio-converter.js?v=221"></script>
+<script src="audio-converter.js?v=222"></script>
 </body>
 </html>
