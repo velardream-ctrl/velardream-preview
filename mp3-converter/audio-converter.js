@@ -14,7 +14,8 @@ var selected=null,files=[],batchUrls=[],batchBytes=0,batchActive=false,busy=fals
 function say(s){status.textContent=s;}
 function tick(){return new Promise(function(ok){setTimeout(ok,0);});}
 function mb(n){return (n/1048576).toFixed(1)+' МБ';}
-function clearResult(){batchUrls.forEach(function(u){URL.revokeObjectURL(u);});batchUrls=[];batchBytes=0;$('batch-output').textContent='';$('batch-results').hidden=true;resultPlayer.pause();resultPlayer.removeAttribute('src');resultPlayer.load();$('result-wrap').hidden=true;if(objectUrl){URL.revokeObjectURL(objectUrl);objectUrl=null;}download.hidden=true;download.removeAttribute('href');}
+function supportVisible(yes){var el=$('converter-support');if(el)el.hidden=!yes;}
+function clearResult(){supportVisible(false);batchUrls.forEach(function(u){URL.revokeObjectURL(u);});batchUrls=[];batchBytes=0;$('batch-output').textContent='';$('batch-results').hidden=true;resultPlayer.pause();resultPlayer.removeAttribute('src');resultPlayer.load();$('result-wrap').hidden=true;if(objectUrl){URL.revokeObjectURL(objectUrl);objectUrl=null;}download.hidden=true;download.removeAttribute('href');}
 function setBusy(v){busy=v;input.disabled=v;anyInput.disabled=v;format.disabled=v;pitch.disabled=v;tempo.disabled=v;$('reset-transform').disabled=v;convert.disabled=v||!selected;cancel.disabled=!v;Array.from(document.querySelectorAll('#mp3-options input,#wav-options input,#flac-options input,#flac-options select,#rate-options select')).forEach(function(el){el.disabled=v;});}
 function fmtName(x){return {mp3:'MP3',wav:'WAV',flac:'FLAC'}[x]||'аудио';}
 function extName(name,ext){
@@ -341,7 +342,7 @@ async function transformAudio(audio,p,t){
  if(at<expected)throw new Error('Не удалось полностью обработать запись.');
  return pcm(planes,rate,audio.sourceBits);
 }
-function publishResult(blob,name,label){objectUrl=URL.createObjectURL(blob);download.href=objectUrl;download.download=name;download.textContent='Скачать '+label+' · '+mb(blob.size);download.hidden=false;resultPlayer.src=objectUrl;$('result-wrap').hidden=false;progress.hidden=false;progress.value=100;}
+function publishResult(blob,name,label){objectUrl=URL.createObjectURL(blob);download.href=objectUrl;download.download=name;download.textContent='Скачать '+label+' · '+mb(blob.size);download.hidden=false;supportVisible(true);resultPlayer.src=objectUrl;$('result-wrap').hidden=false;progress.hidden=false;progress.value=100;}
 function rateChoice(audio,targetFormat){
  if(targetFormat==='mp3')return 44100;
  var v=rateSelect.value;if(v==='original')return audio.sampleRate;
@@ -433,6 +434,7 @@ convert.addEventListener('click',async function(){
      processed++;if(batch){$('batch-progress').value=Math.round(100*processed/queue.length);await tick();}
    }
    if(batch){
+     supportVisible(done>0);
      var summary='Готово: '+done+' из '+queue.length+' · ошибок: '+errors;
      if(stopped||memoryStop)summary+=' · не завершено: '+(queue.length-processed);
      $('batch-summary').textContent=summary;say(summary+(stopped?' · остановлено.':memoryStop?' · предел памяти.':'.'));
