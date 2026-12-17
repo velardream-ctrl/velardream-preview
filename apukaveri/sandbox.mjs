@@ -1898,12 +1898,13 @@ el("app").onclick = async (e) => {
     if(offlineMode||!permitDraftDiscard())return;
     const enableRole=!me.linked_account;if(enableRole&&!confirm(roleMenuCopy[locale].confirm))return;
     for(const b of document.querySelectorAll("[data-switch-role]"))b.disabled=true;
+    chatUI.stopCalls();
     try{
       await api("workspace/switch",{role,enableRole});
       clearOfflineSnapshot();stopLiveConnection();clearToasts();chatUI.discardDrafts();
       orderSnapshot="";lastOrderRows=[];selectedOrderTab=null;chatUnread=0;homeCounts={active:0,pending:0,incoming:0};activeScreen=activeNav="home";
       pushAccount=null;lastPushSync=0;history.replaceState(null,"",location.pathname+location.search+"#home");await refresh();
-    }catch(err){noticeToast(roleMenuCopy[locale].fail,{error:true});}
+    }catch(err){chatUI.resumeCalls();noticeToast(roleMenuCopy[locale].fail,{error:true});}
     finally{for(const b of document.querySelectorAll("[data-switch-role]"))b.disabled=false;}return;
   }
   const modeButton=e.target.closest("button[data-help-mode]");if(modeButton){setOrderHelpMode(modeButton.dataset.helpMode);if(directoryTarget)paintDirectoryTarget();else{repeatTarget=null;el("repeatOrder").hidden=true;}return;}
@@ -2278,7 +2279,8 @@ el("app").onclick = async (e) => {
   }
 };
 async function leaveForEntry(role){
-  await api("logout",{});
+  chatUI.stopCalls();
+  try{await api("logout",{});}catch(error){chatUI.resumeCalls();throw error;}
   pushEnabled=false;pushAccount=null;lastPushSync=0;
   clearOfflineSnapshot();offlineBoot=false;setOffline(false);me=null;stopLiveConnection();
   clearToasts();chatUI.discardDrafts();orderSnapshot="";lastOrderRows=[];selectedOrderTab=null;chatUnread=0;homeCounts={active:0,pending:0,incoming:0};
