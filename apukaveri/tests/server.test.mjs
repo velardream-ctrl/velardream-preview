@@ -25,6 +25,8 @@ test("synthetic account, permissions, persistence, concurrent claims and reset",
     MODE: "synthetic",
     deliver: (e, p, c) => (mail = c),
   };
+  // This scenario creates its own accounts and uses their deterministic IDs.
+  env.DB.prepare("DELETE FROM accounts WHERE email IN (?,?)").bind("demo-customer@example.invalid","demo-helper@example.invalid").run();
   const api = (path, data, cookie = "") =>
     worker.fetch(
       new Request("http://localhost/api/" + path, {
@@ -364,6 +366,11 @@ test("synthetic account, permissions, persistence, concurrent claims and reset",
     "alias",
     "category",
     "city",
+    "helper_bio",
+    "helper_experience",
+    "helper_qualifications",
+    "helper_references",
+    "languages",
     "rating",
     "rating_count",
     "user",
