@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
@@ -62,4 +63,35 @@ test("APNs relay uses HTTP/2, valid ES256 signature, no stale or private payload
   assert(verify("sha256",Buffer.from(oh+"."+op),{key:publicKey,dsaEncoding:"ieee-p1363"},Buffer.from(sig,"base64url")));
   assert.deepEqual(Object.keys(JSON.parse(a.data)),["aps","type","call_id","mode","expires_at_ms"]);
  }finally{snd.close();await new Promise(resolve=>server.close(resolve));}
+});
+
+test("replayed calls stop at the exact expiry without a second transport request",async()=>{
+ let clock=1800000000000, requests=0;
+ const {privateKey}=generateKeyPairSync("ec",{namedCurve:"prime256v1"});
+ const snd=makeSandboxVoipSender({teamId:"TESTTEAM00",keyId:"TESTKEY000",bundleId:"dev.apukaveri.sandbox",privateKey:privateKey.export({type:"pkcs8",format:"pem"}),now:()=>clock,connectAPNs:()=>{
+   const session=new EventEmitter();
+   session.close=()=>{};
+   session.request=()=>{
+     requests++;
+     const stream=new EventEmitter();
+     stream.setEncoding=()=>{};
+     stream.close=()=>{};
+     stream.end=()=>queueMicrotask(()=>{stream.emit("response",{":status":200});stream.emit("end");});
+     return stream;
+   };
+   return session;
+ }});
+ try{
+   const payload={type:"apukaveri.incoming_call.v1",call_id:id,mode:"audio",expires_at_ms:String(clock+120001)};
+   assert.equal((await snd.send({token,payload})).status,400);
+   assert.equal(requests,0);
+   clock++;
+   assert.equal((await snd.send({token,payload})).status,200);
+   assert.equal(requests,1);
+   clock=Number(payload.expires_at_ms);
+   assert.equal((await snd.send({token,payload})).status,400);
+   clock++;
+   assert.equal((await snd.send({token,payload})).status,400);
+   assert.equal(requests,1);
+ }finally{snd.close();}
 });
