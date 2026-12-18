@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Юридические документы · UX-прототип</title>
+<style>body{color-scheme:dark;background:#101827;color:#edf2fa;font:16px/1.5 system-ui;margin:0}main{max-width:620px;margin:auto;padding:16px}h1{font-size:1.55rem;margin:0 0 12px}label{display:block;margin:10px 0}select,input,textarea{display:block;box-sizing:border-box;width:100%;margin-top:5px;padding:9px;color:inherit;background:#182336;border:1px solid #53627a;border-radius:6px;font:inherit}section{border:1px solid #3c4a60;border-radius:10px;padding:14px;margin-top:12px}p{margin:0 0 8px}textarea{min-height:110px}</style>
+<main><h1>Юридические документы</h1>
+<label>Страна<select id="market"></select></label>
+<section aria-label="Редактор юридических документов">
+<p>Сохранение не изменяет ранее принятые согласия.</p>
+<p>Прототип: только вымышленные образцы. Ничего не публикуется и не сохраняется после перезагрузки.</p>
+<label>Документ<select id="doc"><option value="terms">Пользовательское соглашение</option><option value="privacy">Конфиденциальность</option></select></label>
+<label>Язык<select id="locale"><option value="ru">RU</option><option value="fi">FI</option><option value="en">EN</option></select></label>
+<label>Заголовок<input id="title"></label><label>Текст<textarea id="body"></textarea></label>
+<p id="status" role="status"></p></section></main>
+<script type="module">
+import { LEGAL_COUNTRIES, legalDocumentScope } from "../server/legal-market.mjs";
+const $=id=>document.getElementById(id);
+const market=$("market"),doc=$("doc"),locale=$("locale"),title=$("title"),body=$("body"),status=$("status");
+const names=new Intl.DisplayNames(["ru"],{type:"region"});
+const options=LEGAL_COUNTRIES.map(code=>[code,names.of(code)]).sort((a,b)=>a[1].localeCompare(b[1],"ru"));
+for(const [code,name] of options){const option=document.createElement("option");option.value=code;option.textContent=name;market.append(option);}
+market.value="FI";doc.value="terms";locale.value="ru";
+const samples=new Map([["FI:ru:terms",{title:"Демонстрационная запись",body:"Тестовое содержимое редактора, не правовой текст."}]]);
+const unsaved=new Map();
+let active;
+function refresh(){
+  const scope=legalDocumentScope(market.value,locale.value);
+  active=scope ? [scope.country,scope.locale,doc.value].join(":") : null;
+  const entry=unsaved.get(active)??samples.get(active);
+  title.value=entry?.title??"";body.value=entry?.body??"";
+  status.textContent=unsaved.has(active)?"Несохранённый черновик":entry?"Демонстрационная запись":"Для этой страны и языка записи нет.";
+}
+function change(){
+  if(!active)return;
+  unsaved.set(active,{title:title.value,body:body.value});
+  status.textContent="Несохранённый черновик";
+}
+[market,doc,locale].forEach(field=>field.addEventListener("change",refresh));
+[title,body].forEach(field=>field.addEventListener("input",change));
+refresh();
+</script></html>
