@@ -88,6 +88,7 @@ if (import.meta.main) {
     "/theme.mjs": "theme.mjs",
     "/admin": "admin.html",
     "/owner.mjs": "owner.mjs",
+    "/legal-countries.mjs": "legal-countries.mjs",
     "/service-categories.mjs": "service-categories.mjs",
     "/profile-languages.mjs": "profile-languages.mjs",
     "/profile-tools.mjs": "profile-tools.mjs",

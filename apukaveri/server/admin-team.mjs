@@ -1,3 +1,4 @@
+import {LEGAL_COUNTRIES} from "../legal-countries.mjs";
 import {registrationCopy,termsVersion,privacyVersion} from "../registration-terms.mjs";
 import {orderTerms,orderSafety,CONTRACT_TEMPLATE_VERSION} from "./order-contracts.mjs";
 import {demoInsuranceTerms} from "./insurance-demo.mjs";
@@ -167,18 +168,31 @@ export async function teamApi(ctx){
  }
  if(path==="/api/admin/legal-drafts"){
   const key=post?b.key:url.searchParams.get("key"),language=post?b.language:url.searchParams.get("language");
-  if(!keys.includes(key)||!langs.includes(language))return json({},400);
-  const rows=(await sql("SELECT id,revision,title,body,consent_label,document_hash,author,created FROM legal_document_drafts WHERE document_key=? AND language=? ORDER BY revision DESC LIMIT 30",key,language).all()).results;
+  // Requests from older admin tabs have no country and still address Finland.
+  const country=post?(Object.hasOwn(b,"country")?b.country:"FI"):(url.searchParams.get("country")??"FI");
+  if(!keys.includes(key)||!langs.includes(language)||!LEGAL_COUNTRIES.includes(country))return json({},400);
+  const finland=country==="FI";
+  if(!finland&&!await sql("SELECT 1 FROM sqlite_master WHERE type='table' AND name='legal_market_drafts'").first())return json({error:"market_storage_unavailable"},503);
+  const select="SELECT id,revision,title,body,consent_label,document_hash,author,created FROM ";
+  const where=" WHERE document_key=? AND language=? ORDER BY revision DESC LIMIT 30";
+  const rows=(await (finland?sql(select+"legal_document_drafts"+where,key,language):sql(select+"legal_market_drafts WHERE country=? AND document_key=? AND language=? ORDER BY revision DESC LIMIT 30",country,key,language)).all()).results;
   if(post){
    if(!Number.isSafeInteger(b.expected)||b.expected!==(rows[0]?.revision??0)||typeof b.title!=="string"||!b.title.trim()||b.title.trim().length>200||typeof b.body!=="string"||!b.body.trim()||b.body.trim().length>12000||typeof b.consent_label!=="string"||b.consent_label.length>500)return json({error:"invalid_or_stale_draft"},409);
-   const title=b.title.trim(),body=b.body.trim(),label=b.consent_label.trim(),revision=b.expected+1,hash=await digest(JSON.stringify({key,language,revision,title,body,label}));
-   try{await sql("INSERT INTO legal_document_drafts(document_key,language,revision,title,body,consent_label,document_hash,author,created) VALUES(?,?,?,?,?,?,?,?,?)",key,language,revision,title,body,label,hash,user.id,now).run();}
-   catch{return json({error:"draft_changed"},409);}
-   await sql("INSERT INTO events(actor,kind,detail) VALUES(?,'legal_draft_saved',?)",user.id,JSON.stringify({key,language,revision,hash})).run();
-   return json({revision,hash,published:false},201);
+   const title=b.title.trim(),body=b.body.trim(),label=b.consent_label.trim(),revision=b.expected+1;
+   const content={key,language,revision,title,body,label};
+   const hash=await digest(JSON.stringify(finland?content:{country,...content}));
+   try{
+    await env.DB.batch([
+     finland?sql("INSERT INTO legal_document_drafts(document_key,language,revision,title,body,consent_label,document_hash,author,created) VALUES(?,?,?,?,?,?,?,?,?)",key,language,revision,title,body,label,hash,user.id,now):
+      sql("INSERT INTO legal_market_drafts(country,document_key,language,revision,title,body,consent_label,document_hash,author,created) VALUES(?,?,?,?,?,?,?,?,?,?)",country,key,language,revision,title,body,label,hash,user.id,now),
+     sql("INSERT INTO events(actor,kind,detail) VALUES(?,'legal_draft_saved',?)",user.id,JSON.stringify({country,key,language,revision,hash}))
+    ]);
+   }catch{return json({error:"draft_changed"},409);}
+   return json({country,key,language,revision,hash,published:false},201);
   }
+  if(!finland)return json({country,key,language,drafts:rows,source:null,published:false});
   const r=registrationCopy[language],source=key==="terms"?{title:r.termsTitle,body:r.terms.join("\n\n"),consent_label:r.accept,version:termsVersion}:key==="privacy"?{title:r.privacyTitle,body:r.privacy,consent_label:r.acknowledge,version:privacyVersion}:key==="order"?{title:"Order agreement",body:orderTerms[language].join("\n\n"),consent_label:"",version:CONTRACT_TEMPLATE_VERSION}:key==="insurance"?{title:"Insurance exercise",body:demoInsuranceTerms[language].join("\n\n"),consent_label:"",version:"demo-insurance-2026-12-01.1"}:key.startsWith("order_")?{title:key,body:orderSafety[language][key.slice(6)],consent_label:"",version:CONTRACT_TEMPLATE_VERSION}:null;
-  return json({key,language,drafts:rows,source,published:false});
+  return json({country,key,language,drafts:rows,source,published:false});
  }
  return json({},405);
 }

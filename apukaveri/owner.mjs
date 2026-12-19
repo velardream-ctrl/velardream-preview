@@ -1,3 +1,4 @@
+import {LEGAL_COUNTRIES} from "./legal-countries.mjs";
 import {FIELD_CAPS,DEFAULT_POLICY,validPolicy} from "./translation-policy.mjs";
 import {reviewReasons,reviewReason,reviewReasonText} from "./business-review-reasons.mjs";
 import {initTheme} from "./theme.mjs";
@@ -648,15 +649,75 @@ function teamChatPanel(){
  root.append(status,peer,teamButton(w.refresh,read,status),history,teamLabel(w.text,input),teamButton(w.send,async()=>{const id=Number(peer.value);if(!id||!input.value.trim())return;await api("admin/team/messages",{recipient:id,body:input.value});input.value="";await read();},status));peer.onchange=()=>read().catch(()=>status.textContent=w.error);
  root.load=async()=>{try{const data=await api("admin/team/list");self=data.self;peer.replaceChildren(...data.members.filter(m=>m.id!==self&&m.enabled).map(m=>new Option(m.display_name,m.id)));if(!peer.options.length){status.textContent=w.noPeer;return;}status.textContent="";await read();}catch{status.textContent=w.error;}};return root;
 }
+const legalMarketWords={
+ ru:{country:"Страна",document:"Документ",language:"Язык документа",empty:"Для этой страны и языка пока нет черновика.",loading:"Загрузка…",unsaved:"Не сохранено",retry:"Загрузить заново",discard:"Загрузить сохранённую версию и сбросить правки в этом документе?",conflict:"Этот черновик изменился или не прошёл проверку. Ваш текст пока остался в редакторе.",required:"Заполните заголовок и текст."},
+ fi:{country:"Maa",document:"Asiakirja",language:"Asiakirjan kieli",empty:"Tälle maalle ja kielelle ei vielä ole luonnosta.",loading:"Ladataan…",unsaved:"Ei tallennettu",retry:"Lataa uudelleen",discard:"Ladataanko tallennettu versio ja hylätäänkö tämän asiakirjan muutokset?",conflict:"Luonnos on muuttunut tai tarkistus epäonnistui. Tekstisi on yhä editorissa.",required:"Täytä otsikko ja teksti."},
+ en:{country:"Country",document:"Document",language:"Document language",empty:"There is no draft for this country and language yet.",loading:"Loading…",unsaved:"Not saved",retry:"Reload",discard:"Load the saved version and discard edits to this document?",conflict:"This draft changed or could not be validated. Your text remains in the editor.",required:"Enter a title and body."}
+};
 function legalPanel(){
- const w=teamWords[lang],root=teamNode("section"),status=teamNode("p"),kind=teamNode("select"),language=teamNode("select"),title=teamInput(),body=teamInput("textarea"),consent=teamInput(),preview=teamNode("section"),archive=teamNode("div");root.id="adminLegalPanel";root.className="team-workspace";status.setAttribute("role","status");body.rows=14;title.maxLength=200;body.maxLength=12000;consent.maxLength=500;let expected=0,dirty=false,request=0,loadedKey="terms",loadedLang=lang;
- kind.replaceChildren(...legalKeys.map((k,i)=>new Option(w.docs[i],k)));language.replaceChildren(...["fi","en","ru"].map(k=>new Option(k.toUpperCase(),k)));language.value=lang;
+ const w=teamWords[lang],mw=legalMarketWords[lang],root=teamNode("section"),status=teamNode("p"),country=teamNode("select"),kind=teamNode("select"),language=teamNode("select"),title=teamInput(),body=teamInput("textarea"),consent=teamInput(),preview=teamNode("section"),archive=teamNode("div");
+ root.id="adminLegalPanel";root.className="team-workspace";status.setAttribute("role","status");body.rows=14;title.maxLength=200;body.maxLength=12000;consent.maxLength=500;
+ const names=typeof Intl.DisplayNames==="function"?new Intl.DisplayNames([lang],{type:"region"}):null;
+ country.replaceChildren(...LEGAL_COUNTRIES.map(c=>[c,names?.of(c)||c]).sort((a,b)=>a[1].localeCompare(b[1],lang)).map(([c,label])=>new Option(label,c)));
+ country.value="FI";kind.replaceChildren(...legalKeys.map((k,i)=>new Option(w.docs[i],k)));language.replaceChildren(...["fi","ru","en"].map(k=>new Option(k.toUpperCase(),k)));language.value=lang;
+ const fields=[title,body,consent],selectors=[country,kind,language],pending=new Map();
+ let active=null,request=0,saving=false;
  const paint=()=>{preview.replaceChildren(teamNode("h2",title.value),teamNode("p",body.value));if(consent.value){const check=teamInput("checkbox");check.disabled=true;preview.append(teamLabel(consent.value,check));}};
- for(const field of [title,body,consent])field.oninput=()=>{dirty=true;paint();};
- const read=async()=>{if(dirty&&!confirm(w.leave)){kind.value=loadedKey;language.value=loadedLang;return;}const req=++request,key=kind.value,l=language.value,r=await api("admin/legal-drafts?key="+key+"&language="+l);if(req!==request)return;loadedKey=key;loadedLang=l;expected=r.drafts[0]?.revision??0;const v=r.drafts[0]||r.source||{};title.value=v.title||w.docs[legalKeys.indexOf(key)];body.value=v.body||"";consent.value=v.consent_label||"";dirty=false;status.textContent=expected?w.draft+" · v"+expected:w.source+(r.source?.version?" · "+r.source.version:"");archive.replaceChildren();for(const item of r.drafts){const d=teamNode("details");d.append(teamNode("summary","v"+item.revision+" · "+new Date(item.created).toLocaleString(lang)+" · #"+item.author),teamNode("h3",item.title),teamNode("p",item.body),teamNode("p",item.consent_label),teamNode("small",item.document_hash));archive.append(d);}paint();};
- kind.onchange=language.onchange=()=>read().catch(()=>status.textContent=w.error);
- const save=teamButton(w.save,async()=>{if(!title.value.trim()||!body.value.trim())throw Error("empty");await api("admin/legal-drafts",{key:loadedKey,language:loadedLang,expected,title:title.value,body:body.value,consent_label:consent.value});dirty=false;await read();},status);
- const publish=teamNode("button",w.publish);publish.type="button";publish.disabled=true;root.append(teamNode("p",w.note),kind,language,status,teamLabel(w.title,title),teamLabel(w.body,body),teamLabel(w.consent,consent),save,teamNode("h2",w.preview),preview,teamNode("h2",w.history),archive,publish);root.load=()=>read().catch(()=>status.textContent=w.error);root.hasDraft=()=>dirty;return root;
+ const setEditable=enabled=>{for(const f of fields)f.disabled=!enabled;save.disabled=!enabled;};
+ const tuple=()=>({country:country.value,key:kind.value,language:language.value});
+ const id=({country,key,language})=>[country,key,language].join(":");
+ for(const field of fields)field.oninput=()=>{
+  if(!active)return;
+  pending.set(active.id,{expected:active.expected,title:title.value,body:body.value,consent_label:consent.value});
+  status.textContent=mw.unsaved;paint();
+ };
+ async function read(){
+  if(saving)return;
+  const req=++request,scope=tuple(),slot=id(scope);
+  active=null;setEditable(false);retry.hidden=true;status.textContent=mw.loading;
+  for(const field of fields)field.value="";
+  archive.replaceChildren();paint();
+  try{
+   const r=await api("admin/legal-drafts?"+new URLSearchParams(scope));
+   if(req!==request)return;
+   if(r.country!==scope.country||r.key!==scope.key||r.language!==scope.language)throw Error("scope");
+   const revision=r.drafts[0]?.revision??0,local=pending.get(slot);
+   const v=local||r.drafts[0]||r.source||{};
+   active={...scope,id:slot,expected:local?.expected??revision};title.value=v.title??w.docs[legalKeys.indexOf(scope.key)];body.value=v.body??"";consent.value=v.consent_label??"";
+   const stale=!!local&&local.expected!==revision;
+   status.textContent=stale?mw.conflict:local?mw.unsaved:revision?w.draft+" · v"+revision:r.source?w.source+(r.source.version?" · "+r.source.version:""):mw.empty;
+   retry.hidden=!stale;
+   for(const item of r.drafts){const d=teamNode("details");d.append(teamNode("summary","v"+item.revision+" · "+new Date(item.created).toLocaleString(lang)+" · #"+item.author),teamNode("h3",item.title),teamNode("p",item.body),teamNode("p",item.consent_label),teamNode("small",item.document_hash));archive.append(d);}
+   paint();setEditable(true);if(stale)save.disabled=true;
+  }catch{if(req===request){status.textContent=w.error;retry.hidden=false;}}
+ }
+ const save=teamNode("button",w.save);save.type="button";
+ save.onclick=async()=>{
+  if(!active||saving)return;
+  const {id:slot,...scope}=active;
+  if(!title.value.trim()||!body.value.trim()){status.textContent=mw.required;return;}
+  saving=true;setEditable(false);for(const select of selectors)select.disabled=true;
+  try{
+   const r=await api("admin/legal-drafts",{...scope,title:title.value,body:body.value,consent_label:consent.value});
+   if(id(r)!==slot||r.revision!==scope.expected+1||r.published!==false)throw Error("save");
+   pending.delete(slot);
+  }catch(err){
+   setEditable(true);status.textContent=err.message==="409"?mw.conflict:w.error;retry.hidden=false;
+   if(err.message==="409")save.disabled=true;
+   return;
+  }finally{saving=false;for(const select of selectors)select.disabled=false;}
+  await read();
+ };
+ const retry=teamNode("button",mw.retry);retry.type="button";retry.hidden=true;retry.onclick=()=>{
+  const slot=id(tuple());
+  // If a load failed while switching, retry without throwing away buffered edits.
+  if(active&&pending.has(slot)){if(!confirm(mw.discard))return;pending.delete(slot);}
+  void read();
+ };
+ for(const selector of selectors)selector.onchange=read;
+ const publish=teamNode("button",w.publish);publish.type="button";publish.disabled=true;
+ root.append(teamLabel(mw.country,country),teamNode("p",w.note),teamLabel(mw.document,kind),teamLabel(mw.language,language),status,retry,teamLabel(w.title,title),teamLabel(w.body,body),teamLabel(w.consent,consent),save,teamNode("h2",w.preview),preview,teamNode("h2",w.history),archive,publish);
+ setEditable(false);root.load=read;root.hasDraft=()=>pending.size>0||saving;return root;
 }
 const backupWords={ru:{title:"Резервные копии",create:"Создать резервную копию",refresh:"Обновить список",warning:"Экспорт базы может временно остановить запросы. Запускайте в период низкой нагрузки. Восстановление сначала в отдельную базу; рабочая база не перезаписывается из этого меню.",off:"Хранилище и служба резервного копирования ещё не подключены.",empty:"Нет подтверждённых резервных копий.",queued:"Запрошена копия:",status:"Проверить статус",verify:"Восстановление не проверено",version:"Версия кода",unknown:"Не зафиксирована",error:"Операция недоступна. Проверьте конфигурацию Cloudflare.",lock:"Экспорт заблокирован текущей операцией.",confirm:"Создать резервную копию? Возможна временная недоступность базы.",restore:"Восстановление — инструкция владельца",guide:"Создайте отдельную D1, импортируйте архив и проверьте данные, версии и ключи. Переключение рабочей базы только после отдельного подтверждения."},fi:{title:"Varmuuskopiot",create:"Luo varmuuskopio",refresh:"Päivitä luettelo",warning:"Vienti voi estää tietokantakyselyt hetkeksi. Käytä hiljaisena aikana. Palauta ensin erilliseen tietokantaan.",off:"Varmuuskopiointipalvelua ja tallennustilaa ei ole kytketty.",empty:"Ei vahvistettuja varmuuskopioita.",queued:"Kopio pyydetty:",status:"Tarkista tila",verify:"Palautusta ei ole tarkistettu",version:"Koodiversio",unknown:"Ei tallennettu",error:"Toiminto ei ole käytettävissä. Tarkista Cloudflare-asetukset.",lock:"Vienti on lukittu.",confirm:"Luodaanko kopio? Tietokanta voi olla hetken poissa käytöstä.",restore:"Omistajan palautusohje",guide:"Luo erillinen D1, tuo arkisto ja tarkista tiedot, versiot ja avaimet. Vaihda tuotantotietokanta vasta erillisen hyväksynnän jälkeen."},en:{title:"Backups",create:"Create backup",refresh:"Refresh list",warning:"Export may temporarily block database queries. Run during low traffic. Restore into a separate database first; this menu never overwrites the active database.",off:"Backup service and storage are not connected.",empty:"No confirmed backups.",queued:"Backup requested:",status:"Check status",verify:"Restore not verified",version:"Source revision",unknown:"Not recorded",error:"Operation unavailable. Check Cloudflare configuration.",lock:"An export lock is active.",confirm:"Create a backup? Database access may be temporarily interrupted.",restore:"Owner recovery instructions",guide:"Create a separate D1, import the archive, verify data, versions and keys. Switch the live database only after separate approval."}};
 function backupPanel(){
