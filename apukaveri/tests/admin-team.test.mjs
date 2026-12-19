@@ -31,6 +31,27 @@ test("personal team accounts, isolated test-role shortcuts, legal drafts and mes
  assert.equal((await call("admin/legal-drafts",draft,owner)).status,409);
  await ok(await call("admin/legal-drafts",{...draft,expected:1,body:"Second draft"},owner),201);
  const d=(await (await ok(await call("admin/legal-drafts?key=terms&language=ru",undefined,admin))).json());assert.equal(d.drafts.length,2);assert.equal(d.published,false);assert.equal(d.drafts[1].author,a.id);
+ // Country is separate from language, and Finnish legacy data is unchanged.
+ const readMarket=async(country,language="ru",key="terms")=>(await ok(await call("admin/legal-drafts?"+new URLSearchParams({country,language,key}),undefined,admin))).json();
+ assert.equal(d.country,"FI");
+ assert.equal((await readMarket("FI")).drafts[0].body,"Second draft");
+ const emptyUS=await readMarket("US");
+ assert.deepEqual(emptyUS.drafts,[]);assert.equal(emptyUS.source,null);
+ assert.equal((await call("admin/legal-drafts?key=terms&language=ru&country=ZZ",undefined,admin)).status,400);
+ assert.equal((await call("admin/legal-drafts",{...draft,country:null},admin)).status,400);
+ assert.ok([401,403].includes((await call("admin/legal-drafts?key=terms&language=ru&country=US")).status));
+ const us={...draft,country:"US",body:"US Russian test text"};
+ const concurrent=await Promise.all([call("admin/legal-drafts",us,admin),call("admin/legal-drafts",us,owner)]);
+ assert.deepEqual(concurrent.map(r=>r.status).sort(),[201,409]);
+ assert.equal((await readMarket("US")).drafts[0].body,us.body);
+ assert.equal((await readMarket("US","en")).drafts.length,0);
+ assert.equal((await readMarket("US","ru","privacy")).drafts.length,0);
+ assert.equal((await readMarket("RU")).drafts.length,0);
+ await ok(await call("admin/legal-drafts",{...us,language:"en",body:"US English test text"},admin),201);
+ await ok(await call("admin/legal-drafts",{...us,country:"RU",body:"RU Russian test text"},owner),201);
+ assert.equal((await readMarket("US")).drafts[0].body,us.body);
+ assert.equal((await readMarket("FI")).drafts[0].body,"Second draft");
+ assert.equal(one("SELECT COUNT(*) n FROM legal_market_drafts").n,3);
  await ok(await call("admin/team/messages",{recipient:ownerId,body:"QA from legal administrator"},admin),201);
  const m=(await (await ok(await call("admin/team/messages?recipient="+a.id,undefined,owner))).json());assert.equal(m.items[0].sender,a.id);
  const consent={role:"customer",language:"ru",termsVersion,privacyVersion,acceptTerms:true,ackPrivacy:true};

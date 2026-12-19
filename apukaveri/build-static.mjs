@@ -10,7 +10,7 @@ const files = [
 ];
 if (server) files.push(
   "dispatch.html",
-  "business-review-reasons.mjs", "availability-calendar.mjs", "registration-terms.mjs", "sandbox.html", "sandbox.mjs", "order-chat-ui.mjs", "translation-policy.mjs", "theme.mjs", "admin.html", "owner.mjs",
+  "business-review-reasons.mjs", "availability-calendar.mjs", "registration-terms.mjs", "sandbox.html", "sandbox.mjs", "order-chat-ui.mjs", "translation-policy.mjs", "theme.mjs", "admin.html", "owner.mjs", "legal-countries.mjs",
   "helsinki.mjs", "manifest.webmanifest", "sw.js"
 );
 // A successful compile alone does not guarantee that the private pilot serves its imports.
@@ -27,16 +27,17 @@ if (server) {
   if(!shellMatch)throw Error("Cannot verify offline shell");
   const shell=new Set([...shellMatch[1].matchAll(/"([^"]+)"/g)].map(m=>m[1]));
   const checked=new Set();
-  async function verifyImports(file){
+  async function verifyImports(file, offline=true){
     if(checked.has(file))return;
     checked.add(file);
-    if(!files.includes(file)||!pilot.has("/"+file)||!publicRoutes.has("/"+file)||!shell.has(file))
+    if(!files.includes(file)||!pilot.has("/"+file)||!publicRoutes.has("/"+file)||(offline&&!shell.has(file)))
       throw Error("Application module missing from build, pilot routes or offline shell: "+file);
     const source=await readFile(new URL(file,root),"utf8");
     for(const m of source.matchAll(/(?:\bfrom\s*|\bimport\s*)["']\.\/([^"']+\.mjs)["']/g))
-      await verifyImports(m[1]);
+      await verifyImports(m[1],offline);
   }
   await verifyImports("sandbox.mjs");
+  await verifyImports("owner.mjs",false);
   console.log("Verified pilot application dependencies: "+checked.size);
 }
 await Promise.all(files.map(file => copyFile(new URL(file, root), new URL(file, output))));
