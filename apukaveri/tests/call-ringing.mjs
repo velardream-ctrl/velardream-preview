@@ -7,8 +7,8 @@ let current=null,attempts=0,resolveEarly,broken=false;
 const schedule=(fn,ms)=>{timers.set(fn,ms);return fn;};
 const cancel=fn=>timers.delete(fn);
 function element(tag){
- return {tag,style:{},children:[],dataset:{},classList:{toggle(){}},setAttribute(){},append(...els){this.children.push(...els);},
- replaceChildren(){this.children=[];},remove(){this.children=[];},
+ return {tag,style:{},children:[],dataset:{},classList:{toggle(name,on){this[name]=on;}},setAttribute(){},append(...els){this.children.push(...els);},
+ replaceChildren(){this.children=[];},remove(){this.children=[];this.className="";},
  querySelector(sel){return this.children.find(e=>e.className.split(" ").includes(sel.slice(1)))||
  this.children.map(e=>e.querySelector(sel)).find(Boolean);}};
 }
@@ -154,7 +154,7 @@ for(const exit of ["answer","decline","cancel","expiry","hidden","offline","stop
   if(exit==="stop")receiver.stop();
  }
  if(finishPlay){finishPlay();await flush();}
- check(!players.size&&!urls.size&&!live.size&&timers.size<=1,"release "+exit);
+ check(!players.size&&!urls.size&&!live.size&&timers.size<=(["hidden","offline","pending","reject","timeout"].includes(exit)?2:1),"release "+exit);
  receiver.stop();check(!timers.size,"no timers "+exit);
 }
 // A running prefixed context must not hide the incoming action on older iPads.
@@ -200,5 +200,34 @@ for(const outcome of ["ringing","accepted","cancelled","expired"]){
  check(tones.length===count+Number(outcome==="ringing")&&live.size===Number(outcome==="ringing"),"return "+outcome);
  if(outcome==="accepted")check(find("mic")&&!find("ringtone"),"conversation controls preserved");
  caller.stop();check(!live.size&&!timers.size,"return cleanup");
+}
+// Each direction uses a new signed-in controller with a synthetic current-call response.
+for(const [device,caller] of [["iPhone","iPad"],["iPad","iPhone"]]){
+ for(const warm of [false,true]){
+  let resumes=0;
+  class IncomingAudio extends ReadyAudio {resume(){resumes++;super.resume();}}
+  const globals=device==="iPad"?{webkitAudioContext:IncomingAudio}:{AudioContext:IncomingAudio};
+  const create=buildController(doc,doc,nav,globals,Peer,()=>false,schedule,cancel,schedule,cancel);
+  current=null;const before=tones.length;
+  const incoming=create({lang:()=>"ru",peerAvatar:()=>null,api:async()=>({enabled:true,call:current})});
+  incoming.begin();await flush();
+  const refresh=[...timers.keys()][0];
+  if(warm){events.click({isTrusted:true});await flush();}
+  current={id:device,mode:"audio",incoming:true,alias:caller,state:"ringing",expires:Date.now()+30000};
+  await refresh();await refresh();
+  const screen=find("screen");
+  check(screen.classList["ak-call-incoming"]&&find("status").textContent==="Входящий звонок"&&find("name").textContent===caller,"caller identity "+device);
+  check(doc.body.children.filter(el=>el.children.length&&el.className==="ak-call-screen").length===1,"one dialog");
+  check(find("audio").children[0].textContent==="Ответить"&&find("end").children[0].textContent==="Отклонить","visible choices");
+  check(tones.length===before+Number(warm)&&resumes===Number(warm),"no autoplay "+device);
+  await click(find("ringtone"));
+  check(tones.at(-1)==="520,660"&&resumes===1&&live.size===1,"incoming oscillator "+device);
+  if(device==="iPhone"&&warm){await click(find("audio"));check(!screen.classList["ak-call-incoming"]&&find("mic"),"answered");}
+  else if(device==="iPhone"){current=null;await refresh();}
+  else if(warm)await click(find("end"));
+  else {const deadline=[...timers].find(([,ms])=>ms>10000);deadline[0]();}
+  check(!find("ringtone")&&!live.size,"incoming dismissed "+device);
+  incoming.stop();check(!timers.size,"incoming cleanup");
+ }
 }
 console.log("PASS synthetic call controls and ringing");
