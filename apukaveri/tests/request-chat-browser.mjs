@@ -250,12 +250,12 @@ try{
       await page.evaluate(()=>document.documentElement.setAttribute("data-theme","dark"));
       assert.equal(await page.locator(".chat-person .chat-profile-link").count(),page===a?1:0);
       try{
-       for(const width of [320,375,390,768]){
+       for(const width of [320,375,390,560,561,768,1024]){
         await page.setViewportSize({width,height:844});
         const layout=await page.locator(".chat-person > .ak-call-actions").evaluate(row=>{
          const [audio,video]=Array.from(row.children,el=>el.getBoundingClientRect());
          const bounds=row.parentElement.getBoundingClientRect();
-         const phone=innerWidth<=560;
+         const capsules=Array.from(row.children).every(el=>parseFloat(getComputedStyle(el).borderTopLeftRadius)>=24&&getComputedStyle(el).borderTopLeftRadius!=="50%");
          const profile=row.parentElement.querySelector(".chat-profile-link");
          const ownRow=!profile||audio.top>=profile.getBoundingClientRect().bottom;
          const icons=Array.from(row.querySelectorAll("svg"));
@@ -265,7 +265,7 @@ try{
          });
          return {fits:audio.left>=bounds.left-1&&video.right<=bounds.right+1&&audio.left>=0&&video.right<=innerWidth+1&&document.documentElement.scrollWidth<=innerWidth+1,
           equal:Math.abs(audio.width-video.width)<1&&Math.abs(audio.top-video.top)<1&&video.left>=audio.right,
-          size:centered&&(!phone||ownRow&&Math.abs(video.left-audio.right-10)<1&&[audio,video].every(r=>r.height===48&&Math.abs(r.width-(bounds.width-10)/2)<1))};
+          size:centered&&(capsules&&ownRow&&Math.abs(video.left-audio.right-10)<1&&[audio,video].every(r=>r.height===48&&Math.abs(r.width-(bounds.width-10)/2)<1))};
         });
         assert.ok(layout.fits&&layout.equal&&layout.size,JSON.stringify({width,layout}));
        }
