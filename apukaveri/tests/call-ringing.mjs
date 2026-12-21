@@ -33,8 +33,8 @@ class Audio {
  close(){this.state="closed";}
 }
 const body=source.slice(source.indexOf("export function createCallRinger"),source.indexOf("\n}",source.indexOf("function createCallController("))+2).replaceAll("export function","function");
-const controller=Function("document","window","navigator","globalThis","RTCPeerConnection","hasAvatar","setInterval","clearInterval","setTimeout","clearTimeout",body+"\nreturn createCallController;")
- (doc,doc,nav,{webkitAudioContext:Audio},class {},()=>false,schedule,cancel,schedule,cancel);
+const buildController=Function("document","window","navigator","globalThis","RTCPeerConnection","hasAvatar","setInterval","clearInterval","setTimeout","clearTimeout",body+"\nreturn createCallController;");
+const controller=buildController(doc,doc,nav,{webkitAudioContext:Audio},class {},()=>false,schedule,cancel,schedule,cancel);
 const ui=controller({lang:()=>"ru",peerAvatar:()=>null,api:async route=>route==="calls/current"?{enabled:true,call:current}:{id:"a"}});
 const flush=async()=>{for(let i=0;i<10;i++)await Promise.resolve();};
 const click=async(el,isTrusted=true)=>{el.onclick({isTrusted,stopPropagation(){}});await flush();};
@@ -72,4 +72,24 @@ attempts=0;ui.begin();await flush();
 await click(find("ringtone"));const count=tones.length;
 ui.stop();resolveEarly();await flush();
 check(tones.length===count&&!timers.size,"late resume after exit");
+// Fresh controller for each tap. No document handlers or previous audio activation.
+for(const trusted of [false,true]){
+ current=null;
+ const calls=[];
+ class TapAudio extends Audio {
+  resume(){calls.push("resume");this.state="running";}
+ }
+ const tapNav={onLine:true,mediaDevices:{getUserMedia(){
+  calls.push("media");return nav.mediaDevices.getUserMedia();
+ }}};
+ const fresh=buildController(doc,doc,tapNav,{webkitAudioContext:TapAudio},class {},()=>false,schedule,cancel,schedule,cancel);
+ const caller=fresh({lang:()=>"ru",peerAvatar:()=>null,api:async route=>route==="calls/current"?{enabled:true}:{id:"tap"}});
+ caller.begin();await flush();
+ const before=tones.length;
+ const tap=click(caller.buttons({order:2}).children[0],trusted);
+ check(calls.join()===(trusted?"resume,media":"media"),"click-only synchronous audio gate");
+ await tap;
+ check(tones.length===before+Number(trusted)&&(!trusted||tones.at(-1)==="425"),"click-only ringback");
+ caller.stop();check(!live.size&&!timers.size,"tap cleanup");
+}
 console.log("PASS synthetic call controls and ringing");
