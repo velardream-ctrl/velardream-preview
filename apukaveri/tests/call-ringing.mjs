@@ -6,8 +6,8 @@ const timers=new Map(),events={},tones=[],live=new Set();
 let current=null,attempts=0,resolveEarly,broken=false;
 const schedule=(fn,ms)=>{timers.set(fn,ms);return fn;};
 const cancel=fn=>timers.delete(fn);
-function element(){
- return {children:[],dataset:{},classList:{toggle(){}},setAttribute(){},append(...els){this.children.push(...els);},
+function element(tag){
+ return {tag,style:{},children:[],dataset:{},classList:{toggle(){}},setAttribute(){},append(...els){this.children.push(...els);},
  replaceChildren(){this.children=[];},remove(){this.children=[];},
  querySelector(sel){return this.children.find(e=>e.className.split(" ").includes(sel.slice(1)))||
  this.children.map(e=>e.querySelector(sel)).find(Boolean);}};
@@ -156,5 +156,49 @@ for(const exit of ["answer","decline","cancel","expiry","hidden","offline","stop
  if(finishPlay){finishPlay();await flush();}
  check(!players.size&&!urls.size&&!live.size&&timers.size<=1,"release "+exit);
  receiver.stop();check(!timers.size,"no timers "+exit);
+}
+// A running prefixed context must not hide the incoming action on older iPads.
+class ReadyAudio extends Audio {resume(){this.state="running";}}
+class Peer {
+ constructor(){this.iceGatheringState="complete";}
+ addTrack(){} close(){}
+ async createOffer(){return {sdp:"synthetic"};}
+ async setLocalDescription(description){this.localDescription=description;}
+}
+const legacy=Function("document","window","navigator","globalThis","RTCPeerConnection","hasAvatar","setInterval","clearInterval","setTimeout","clearTimeout","MediaStream",body+"\nreturn createCallController;")
+ (doc,doc,nav,{webkitAudioContext:ReadyAudio},Peer,()=>false,schedule,cancel,schedule,cancel,class {});
+current=null;
+const receiver=legacy({lang:()=>"ru",peerAvatar:()=>null,api:async()=>({enabled:true,call:current})});
+receiver.begin();await flush();events.click({isTrusted:true});await flush();
+current={id:"warm",incoming:true,mode:"audio",state:"ringing"};
+await [...timers.keys()][0]();
+const melody=find("ringtone");
+check(melody.tag==="button"&&melody.type==="button"&&!melody.hidden&&!melody.disabled&&melody.textContent==="Включить мелодию звонка","visible warmed control");
+const beforeTap=tones.length;
+await click(melody,false);check(tones.length===beforeTap,"ignore synthetic activation");
+await click(melody);check(tones.length===beforeTap+1&&live.size===1,"trusted click replays without overlap");
+receiver.stop();
+for(const outcome of ["ringing","accepted","cancelled","expired"]){
+ let resolveOld,resolveNew,phase="initial";
+ const caller=legacy({lang:()=>"ru",peerAvatar:()=>null,api:async route=>{
+  if(route!=="calls/current")return {id:"return"};
+  if(phase==="initial")return {enabled:true};
+  return new Promise(resolve=>{if(phase==="hidden")resolveOld=resolve;else resolveNew=resolve;});
+ }});
+ caller.begin();await flush();
+ await click(caller.buttons({order:2}).children[0]);
+ check(live.size===1,"ring before hiding");
+ const count=tones.length;
+ doc.hidden=true;events.visibilitychange();check(!live.size,"stop when hidden");
+ phase="hidden";const old=[...timers.keys()][0]();
+ phase="visible";doc.hidden=false;events.visibilitychange();
+ const waiting={id:"return",incoming:false,state:"ringing",mode:"audio"};
+ resolveOld({enabled:true,call:waiting});await old;await flush();
+ check(tones.length===count&&resolveNew,"stale background poll cannot resume");
+ const next=outcome==="cancelled"?null:{...waiting,state:outcome==="accepted"?"accepted":"ringing",expires:Date.now()+(outcome==="expired"?-1:20000)};
+ resolveNew({enabled:true,call:next});await flush();
+ check(tones.length===count+Number(outcome==="ringing")&&live.size===Number(outcome==="ringing"),"return "+outcome);
+ if(outcome==="accepted")check(find("mic")&&!find("ringtone"),"conversation controls preserved");
+ caller.stop();check(!live.size&&!timers.size,"return cleanup");
 }
 console.log("PASS synthetic call controls and ringing");
