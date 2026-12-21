@@ -277,7 +277,7 @@ export function createCallRinger({makeContext=()=>{const C=globalThis.AudioConte
   const audio=media;media=null;playing=false;
   if(expiry!==null){clearTimeout(expiry);expiry=null;}
   if(audio){
-   audio.onerror=null;
+   audio.onpause=audio.onerror=null;
    try{audio.pause();audio.removeAttribute("src");audio.load();}catch{}
   }
   if(mediaUrl){globalThis.URL.revokeObjectURL(mediaUrl);mediaUrl=null;}
@@ -292,19 +292,27 @@ export function createCallRinger({makeContext=()=>{const C=globalThis.AudioConte
   let audio;
   try{
    audio=new globalThis.Audio();
-   media=audio;audio.loop=true;
+   media=audio;audio.loop=true;audioIssue="";
    mediaUrl=globalThis.URL.createObjectURL(ringWave());
    audio.onerror=()=>{if(media===audio){audioIssue="failed";releaseMedia();sync();onChange();}};
+   // A browser can pause a looping WAV without hiding the page or rejecting play().
+   // Release that element; only a new trusted tap can call play() again.
+   audio.onpause=()=>{
+    if(media!==audio||!playing||!audio.paused)return;
+    audioIssue="wavPaused";releaseMedia();onChange();
+   };
    audio.src=mediaUrl;
    limitMedia();
    await audio.play();
    if(media!==audio)return false;
-   playing=true;return true;
+   playing=true;
+   if(audio.paused){audio.onpause();return false;}
+   return true;
   }catch(error){if(media===audio){audioIssue=error?.name==="NotAllowedError"?"blocked":"failed";releaseMedia();}return false;}
  }
  const nodes=new Set();
  function release(node){if(!nodes.delete(node))return;try{node.osc.disconnect();}catch{}try{node.gain.disconnect();}catch{}}
- function stop(){active=false;until=0;releaseMedia();silence();onStop();}
+ function stop(){active=false;until=0;if(audioIssue==="wavPaused")audioIssue="";releaseMedia();silence();onStop();}
  function silence(){pulseAt=null;if(interval!==null){cancel(interval);interval=null;}for(const node of [...nodes]){node.osc.onended=null;try{node.osc.stop();}catch{}release(node);}}
  function pulse(){
   if(!active)return;
@@ -450,7 +458,7 @@ function createCallController({api,lang,peerAvatar,onEnabled,onNotice,beforeMedi
   if(info){
    info.dataset.state=lastRing;
    const prefix=["none","received","expired"].includes(lastRing)?"":labels.dialog+" · ";
-   info.textContent=prefix+labels[lastRing];
+   info.textContent=prefix+(lastRing==="wavPaused"?labels.interrupted:labels[lastRing]);
   }
   if(ringHint){
    ringHint.hidden=working||!call?.incoming||call.state!=="ringing"||["wav","pending","hidden","offline"].includes(lastRing)||(lastRing==="scheduled"&&!globalThis.Audio);
@@ -472,7 +480,7 @@ function createCallController({api,lang,peerAvatar,onEnabled,onNotice,beforeMedi
   // An advancing Web Audio clock cannot prove audibility. A deliberate tap can try WAV.
   const alternate=explicit&&(state==="scheduled"||state==="stalled");
   if(ringer.ready&&(!alternate||!globalThis.Audio))return;
-  const local=!!globalThis.Audio&&(alternate||useLocal||!(globalThis.AudioContext||globalThis.webkitAudioContext));
+  const local=!!globalThis.Audio&&(alternate||state==="wavPaused"||useLocal||!(globalThis.AudioContext||globalThis.webkitAudioContext));
   function finish(ok){
    if(soundAttempt!==token)return;
    cancelAttempt();

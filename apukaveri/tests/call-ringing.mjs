@@ -96,7 +96,7 @@ for(const trusted of [false,true]){
  caller.stop();check(!live.size&&!timers.size,"tap cleanup");
 }
 // Incoming control only. Simulate iOS Web Audio and HTMLAudio independently.
-for(const exit of ["answer","decline","cancel","expiry","hidden","offline","stop","pending","reject","timeout","blocked","missing"]){
+for(const exit of ["answer","decline","cancel","expiry","hidden","offline","stop","pending","reject","timeout","blocked","missing","paused"]){
  const history=[],urls=new Set(),players=new Set();
  let finishPlay,resumeLate;
  class Blocked extends Audio {
@@ -105,12 +105,12 @@ for(const exit of ["answer","decline","cancel","expiry","hidden","offline","stop
  class LocalAudio {
   play(){
    check(this.loop&&urls.has(this.src),"local loop");
-   history.push("play");players.add(this);
+   history.push("play");players.add(this);this.paused=false;
    if(exit==="reject")return Promise.reject(Error("private error"));
    if(exit==="pending"||exit==="timeout")return new Promise(r=>finishPlay=r);
    return Promise.resolve();
   }
-  pause(){players.delete(this);}
+  pause(){if(!this.paused){this.paused=true;players.delete(this);this.onpause?.();}}
   removeAttribute(){this.src="";}
   load(){}
  }
@@ -139,7 +139,17 @@ for(const exit of ["answer","decline","cancel","expiry","hidden","offline","stop
  await gesture(false);check(!history.length,"no synthetic fallback");
  }
  const retry=gesture();check(history.length===1,"play in trusted retry");await retry;
- if(exit==="reject"||exit==="timeout"){
+ if(exit==="paused"){
+  const [first]=players,latePause=first.onpause;
+  first.pause();await pollCall();
+  check(!players.size&&!urls.size&&!find("hint").hidden,"paused WAV must release and offer a retry");
+  await click(find("identity"),false);
+  check(history.length===1,"no automatic or untrusted WAV restart");
+  await click(find("identity"));
+  check(history.length===2&&players.size===1,"restart paused WAV on a trusted tap");
+  latePause();check(players.size===1,"stale pause ignored");
+  await click(find("end"));
+ }else if(exit==="reject"||exit==="timeout"){
   if(exit==="timeout")fire(ms=>ms===2000);
   check(!players.size&&!urls.size,"bounded fallback failure");
  }else{
