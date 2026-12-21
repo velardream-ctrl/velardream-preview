@@ -330,8 +330,9 @@ export function createCallRinger({makeContext=()=>{const C=globalThis.AudioConte
   until=active?Math.min(until,deadline):Math.min(clock()+45000,deadline);
   active=true;sync();if(media)limitMedia();
  }
- async function arm(){
+ async function arm(replay=false){
   try{
+   if(replay&&active&&!outgoing&&!media) silence();
    failed=false;
    if(!context||context.state==="closed"){
     const created=makeContext();
@@ -374,13 +375,14 @@ export function isTransientCallPollError(error){
 }
 // RUN-031: authenticated foreground calls survive navigation. Optional public STUN; no TURN or recording.
 function createCallController({api,lang,peerAvatar,onEnabled,onNotice,beforeMedia}){
- const words=()=>({ru:{audio:"Голосовой звонок",video:"Видеозвонок",incoming:"Входящий звонок",ring:"Вызов…",connecting:"Соединение…",reconnecting:"Восстановление соединения…",accept:"Принять",end:"Завершить",decline:"Отклонить",mic:"Микрофон",camera:"Камера",sound:"Включить звук",ringtone:"Включить звук вызова",outgoingRetry:"Звук недоступен. Повторить",startingSound:"Включаем звук…",retrySound:"Звук не запустился, повторить",error:"Звонок недоступен. Проверьте разрешения и соединение.",closed:"Звонок завершён"},fi:{audio:"Äänipuhelu",video:"Videopuhelu",incoming:"Saapuva puhelu",ring:"Soitetaan…",connecting:"Yhdistetään…",reconnecting:"Yhteyttä palautetaan…",accept:"Vastaa",end:"Lopeta",decline:"Hylkää",mic:"Mikrofoni",camera:"Kamera",sound:"Ota ääni käyttöön",ringtone:"Ota soittoääni käyttöön",outgoingRetry:"Ääni ei ole käytettävissä. Yritä uudelleen",startingSound:"Ääntä käynnistetään…",retrySound:"Ääni ei käynnistynyt. Yritä uudelleen",error:"Puhelu ei onnistu. Tarkista käyttöoikeudet ja yhteys.",closed:"Puhelu päättyi"},en:{audio:"Audio call",video:"Video call",incoming:"Incoming call",ring:"Calling…",connecting:"Connecting…",reconnecting:"Reconnecting…",accept:"Accept",end:"End",decline:"Decline",mic:"Microphone",camera:"Camera",sound:"Enable sound",ringtone:"Enable ringtone",outgoingRetry:"Sound unavailable. Retry",startingSound:"Starting sound…",retrySound:"Sound did not start. Retry",error:"Call unavailable. Check permissions and connection.",closed:"Call ended"}}[lang()]||{});
+ const words=()=>({ru:{audio:"Голосовой звонок",video:"Видеозвонок",incoming:"Входящий звонок",ring:"Вызов…",connecting:"Соединение…",reconnecting:"Восстановление соединения…",accept:"Принять",end:"Завершить",decline:"Отклонить",mic:"Микрофон",camera:"Камера",sound:"Включить звук",melody:"Включить мелодию звонка",ringtone:"Включить звук вызова",outgoingRetry:"Звук недоступен. Повторить",startingSound:"Включаем звук…",retrySound:"Звук не запустился, повторить",error:"Звонок недоступен. Проверьте разрешения и соединение.",closed:"Звонок завершён"},fi:{audio:"Äänipuhelu",video:"Videopuhelu",incoming:"Saapuva puhelu",ring:"Soitetaan…",connecting:"Yhdistetään…",reconnecting:"Yhteyttä palautetaan…",accept:"Vastaa",end:"Lopeta",decline:"Hylkää",mic:"Mikrofoni",camera:"Kamera",sound:"Ota ääni käyttöön",melody:"Ota soittoääni käyttöön",ringtone:"Ota soittoääni käyttöön",outgoingRetry:"Ääni ei ole käytettävissä. Yritä uudelleen",startingSound:"Ääntä käynnistetään…",retrySound:"Ääni ei käynnistynyt. Yritä uudelleen",error:"Puhelu ei onnistu. Tarkista käyttöoikeudet ja yhteys.",closed:"Puhelu päättyi"},en:{audio:"Audio call",video:"Video call",incoming:"Incoming call",ring:"Calling…",connecting:"Connecting…",reconnecting:"Reconnecting…",accept:"Accept",end:"End",decline:"Decline",mic:"Microphone",camera:"Camera",sound:"Enable sound",melody:"Enable ringtone",ringtone:"Enable ringtone",outgoingRetry:"Sound unavailable. Retry",startingSound:"Starting sound…",retrySound:"Sound did not start. Retry",error:"Call unavailable. Check permissions and connection.",closed:"Call ended"}}[lang()]||{});
  const icons={audio:'<path d="M22 16.9v3a2 2 0 0 1-2.2 2 18 18 0 0 1-8-2.9 18 18 0 0 1-5.5-5.5 18 18 0 0 1-2.9-8A2 2 0 0 1 5.4 3h3a2 2 0 0 1 2 1.7l.5 3a2 2 0 0 1-.6 2l-1.3 1.3a14 14 0 0 0 5 5l1.3-1.3a2 2 0 0 1 2-.6l3 .5a2 2 0 0 1 1.7 2Z"/>',video:'<rect x="3" y="5" width="13" height="14" rx="2"/><path d="m16 10 5-3v10l-5-3"/>',mic:'<rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3"/>',end:'<path d="m3 17 2-5c4-3 10-3 14 0l2 5-5 1-1-4H9l-1 4z"/>'};
  const make=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text)e.textContent=text;return e;};
  const action=(type,label,fn)=>{const b=make("button","ak-call-action ak-call-"+type);b.type="button";b.title=label;b.setAttribute("aria-label",label);b.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+icons[type]+'</svg>';b.onclick=e=>{e.stopPropagation();fn(b,e);};return b;};
  let enabled=false,timer=null,working=false,polling=false,epoch=0,call=null,stream=null,pc=null,overlay=null,remote=null,local=null,avatar=null,status=null,diagnostic=null,controls=null,started=0,negotiated=false,remoteApplied=false,failures=0,ending=null,remoteStream=null,stunEnabled=false,ignoredCallId=null;
  const capable=()=>typeof RTCPeerConnection!=="undefined"&&!!navigator.mediaDevices?.getUserMedia;
- let triedSound=false,soundAttempt=null,useLocal=false;
+ let triedSound=false,soundAttempt=null,useLocal=false,confirmed=false;
+ let visibilityVersion=0,refreshOutgoing=false;
  function cancelAttempt(){
   if(soundAttempt!==null)clearTimeout(soundAttempt);
   soundAttempt=null;
@@ -399,13 +401,14 @@ function createCallController({api,lang,peerAvatar,onEnabled,onNotice,beforeMedi
    if(soundAttempt!==token)return;
    cancelAttempt();
    if(!ok&&local)ringer.releaseMedia();
+   confirmed=ok;
    useLocal=!ok&&!local;
    updateSoundButton();
   }
   const startedAt=Date.now();
   let token=setTimeout(()=>finish(false),2000);
   soundAttempt=token;
-  const result=local?ringer.playLocal():ringer.arm();
+  const result=local?ringer.playLocal():ringer.arm(true);
   result.then(ok=>{
    if(soundAttempt!==token)return;
    // Keep the acknowledgement visible through at least one paint on quick success.
@@ -421,17 +424,22 @@ function createCallController({api,lang,peerAvatar,onEnabled,onNotice,beforeMedi
   const button=controls?.querySelector(".ak-call-ringtone");
   if(!button)return;
   if(soundAttempt!==null){button.hidden=false;button.textContent=words().startingSound;return;}
+  if(call?.incoming){
+   // A pre-warmed context says nothing about this user's ringtone action.
+   button.hidden=confirmed&&ringer.ready;
+   button.textContent=triedSound?words().retrySound:words().melody;
+   return;
+  }
   button.hidden=ringer.ready;
-  if(call?.incoming){button.textContent=triedSound?words().retrySound:words().ringtone;return;}
   button.textContent=(triedSound||!(globalThis.AudioContext||globalThis.webkitAudioContext))?words().outgoingRetry:words().ringtone;
  }
  const recovery=createCallRecovery({onChange:()=>{if(call&&overlay)show();},onExpired:()=>{if(call)fail();}});
  const pollRecovery=createCallRecovery({grace:10000,onExpired:()=>{if(call)fail("poll");}});
  function syncRinger(){
-  const ringing=!!timer&&enabled&&!working&&!document.hidden&&navigator.onLine!==false&&call?.state==="ringing";
+  const ringing=(!refreshOutgoing||call?.incoming)&&!!timer&&enabled&&!working&&!document.hidden&&navigator.onLine!==false&&call?.state==="ringing";
   ringer.setRinging(ringing,call?.expires,call?.incoming===false);updateSoundButton();
  }
- function clear(){useLocal=triedSound=false;ringer.stop();epoch++;working=false;call=null;recovery.reset();pollRecovery.reset();negotiated=remoteApplied=false;started=0;failures=0;if(pc){pc.onconnectionstatechange=null;pc.ontrack=null;pc.close();pc=null;}stream?.getTracks().forEach(t=>t.stop());stream=null;remoteStream=null;if(remote)remote.srcObject=null;if(local)local.srcObject=null;overlay?.remove();overlay=remote=local=avatar=status=diagnostic=controls=null;}
+ function clear(){refreshOutgoing=confirmed=useLocal=triedSound=false;ringer.stop();epoch++;working=false;call=null;recovery.reset();pollRecovery.reset();negotiated=remoteApplied=false;started=0;failures=0;if(pc){pc.onconnectionstatechange=null;pc.ontrack=null;pc.close();pc=null;}stream?.getTracks().forEach(t=>t.stop());stream=null;remoteStream=null;if(remote)remote.srcObject=null;if(local)local.srcObject=null;overlay?.remove();overlay=remote=local=avatar=status=diagnostic=controls=null;}
  function end(notice=false){const id=call?.id;clear();if(id){const request=api("calls/end",{id}).catch(()=>{});ending=request;request.finally(()=>{if(ending===request)ending=null;});}if(notice)onNotice?.(words().closed);}
  function reportFailure(phase,error){const text=callFailureText(lang(),phase,error);if(phase==="media"&&call?.incoming&&call.state==="ringing"&&diagnostic){diagnostic.textContent=text;diagnostic.hidden=false;}else onNotice?.(text,true);}
  function clearDiagnostic(){if(diagnostic){diagnostic.hidden=true;diagnostic.textContent="";}}
@@ -453,7 +461,10 @@ function createCallController({api,lang,peerAvatar,onEnabled,onNotice,beforeMedi
   if(controls.dataset.state!==stateKey){controls.dataset.state=stateKey;controls.replaceChildren();
    if(call.state==="ringing"&&call.incoming){const accept=action("audio",w.accept,async b=>{if(working)return;working=true;b.disabled=true;ringer.stop();clearDiagnostic();const v=epoch,id=call.id;let phase="media";try{await acquire(call.mode,v);phase="request";await api("calls/accept",{id});if(v!==epoch){return;}call.state="accepted";show();}catch(error){if(v===epoch){if(phase==="media"){b.disabled=false;reportFailure(phase,error);}else{ignoredCallId=id;clear();reportFailure(phase,error);}}}finally{if(v===epoch){working=false;syncRinger();}}});controls.append(accept);}
    if(call.state==="ringing"){
-    const ringButton=make("button","ak-call-sound ak-call-ringtone",w.ringtone);
+    const ringButton=make("button",call.incoming?"ak-call-ringtone":"ak-call-sound ak-call-ringtone",call.incoming?w.melody:w.ringtone);
+    if(call.incoming){
+     ringButton.style.cssText="order:-1;flex:0 0 100%;margin-bottom:8px;box-sizing:border-box;width:100%;max-width:100%;height:auto;min-height:48px;padding:12px 16px;border:2px solid white;border-radius:16px;background:#ffe084;color:#1b2131;font-size:16px;font-weight:700;line-height:1.3;white-space:normal;touch-action:manipulation";
+    }
     ringButton.type="button";ringButton.setAttribute("aria-live","polite");
     ringButton.onclick=event=>{
      if(call?.incoming){enableIncomingSound(event,ringButton);return;}
@@ -469,7 +480,7 @@ function createCallController({api,lang,peerAvatar,onEnabled,onNotice,beforeMedi
   }
   syncRinger();
  }
- async function start(order,mode,alias,peer,helper){if(!enabled||!capable()||call||working||ending)return;working=true;const v=++epoch;let phase="media";try{await acquire(mode,v);phase="request";const result=await api("calls/start",{order,mode,...(helper?{helper}:{})});if(v!==epoch){api("calls/end",{id:result.id}).catch(()=>{});return;}call={id:result.id,order_id:order,peer,alias,mode,state:"ringing",incoming:false};show();}catch(error){if(v===epoch)fail(phase,error);}finally{if(v===epoch){working=false;syncRinger();}}}
+ async function start(order,mode,alias,peer,helper){if(!enabled||!capable()||call||working||ending)return;working=true;const v=++epoch,visibility=visibilityVersion;let phase="media";try{await acquire(mode,v);phase="request";const result=await api("calls/start",{order,mode,...(helper?{helper}:{})});if(v!==epoch){api("calls/end",{id:result.id}).catch(()=>{});return;}refreshOutgoing=document.hidden||visibility!==visibilityVersion;call={id:result.id,order_id:order,peer,alias,mode,state:"ringing",incoming:false};show();}catch(error){if(v===epoch)fail(phase,error);}finally{if(v===epoch){working=false;syncRinger();}}}
  function ensurePeer(){
   if(pc)return pc;
   pc=new RTCPeerConnection({iceServers:stunEnabled?[{urls:"stun:stun.cloudflare.com:3478"}]:[]});const connection=pc,version=epoch;remoteStream=new MediaStream();
@@ -480,13 +491,14 @@ function createCallController({api,lang,peerAvatar,onEnabled,onNotice,beforeMedi
  }
  async function gather(connection){if(connection.iceGatheringState==="complete")return;await new Promise(resolve=>{let timeout;const done=()=>{clearTimeout(timeout);connection.removeEventListener("icegatheringstatechange",check);resolve();};const check=()=>{if(connection.iceGatheringState==="complete")done();};connection.addEventListener("icegatheringstatechange",check);timeout=setTimeout(done,8000);});}
  async function tick(){
-  if(polling||working||ending||!timer||navigator.onLine===false||(document.hidden&&!call))return;polling=true;const v=epoch;let phase="poll";
+  if(polling||working||ending||!timer||navigator.onLine===false||(document.hidden&&!call))return;polling=true;const v=epoch,visibility=visibilityVersion;let phase="poll";
   try{const data=await api("calls/current");if(v!==epoch||!timer||working||ending)return;pollRecovery.reset();const next=!!data.enabled&&capable();stunEnabled=next&&data.stun===true;if(next!==enabled){enabled=next;onEnabled?.();}
    if(!next||!data.call){ignoredCallId=null;if(call){clear();onNotice?.(words().closed);}return;}
    if(call&&call.id!==data.call.id){clear();return;}
    // Another tab may share this login. Never terminate its accepted call merely because this tab has no media.
    if(ignoredCallId===data.call.id)return;
    if(!stream&&(data.call.state==="accepted"||!data.call.incoming)){ignoredCallId=data.call.id;if(call)clear();return;}
+   if(refreshOutgoing&&!document.hidden&&visibility===visibilityVersion)refreshOutgoing=false;
    call=data.call;show();
    if(call.state!=="accepted")return;
    if(!stream||!started&&call.accepted&&Date.now()-call.accepted>40000){fail();return;}
@@ -494,12 +506,20 @@ function createCallController({api,lang,peerAvatar,onEnabled,onNotice,beforeMedi
    if(!call.incoming&&!negotiated){negotiated=true;await connection.setLocalDescription(await connection.createOffer());await gather(connection);if(v!==epoch)return;await api("calls/signal",{id,kind:"offer",sdp:connection.localDescription.sdp});}
    if(call.incoming&&call.offer&&!negotiated){negotiated=true;await connection.setRemoteDescription({type:"offer",sdp:call.offer});await connection.setLocalDescription(await connection.createAnswer());await gather(connection);if(v!==epoch)return;await api("calls/signal",{id,kind:"answer",sdp:connection.localDescription.sdp});}
    if(!call.incoming&&call.answer&&!remoteApplied){remoteApplied=true;await connection.setRemoteDescription({type:"answer",sdp:call.answer});}failures=0;
-  }catch(error){if(v===epoch&&call){if(phase==="poll"&&started&&call.state==="accepted"){if(isTransientCallPollError(error))pollRecovery.update("disconnected");else fail(phase,error);}else if(negotiated&&!started||++failures>=2)fail(phase,error);}}finally{polling=false;}
+  }catch(error){if(v===epoch&&call){if(phase==="poll"&&started&&call.state==="accepted"){if(isTransientCallPollError(error))pollRecovery.update("disconnected");else fail(phase,error);}else if(negotiated&&!started||++failures>=2)fail(phase,error);}}finally{
+   polling=false;
+   if(refreshOutgoing&&!document.hidden&&visibility!==visibilityVersion)void tick();
+  }
  }
  function unlockRinger(event){if(event.isTrusted&&timer&&enabled&&!working&&!document.hidden&&!call&&!ringer.ready)void ringer.arm().then(updateSoundButton);}
  document.addEventListener("click",event=>{if(!event.target?.closest?.(".ak-call-actions"))unlockRinger(event);},true);document.addEventListener("pointerdown",unlockRinger,{passive:true});document.addEventListener("keydown",unlockRinger);
  window.addEventListener("pagehide",()=>{if(stream||pc)end();else clear();ringer.dispose();});
- document.addEventListener("visibilitychange",()=>{syncRinger();if(!document.hidden)tick();});
+ document.addEventListener("visibilitychange",()=>{
+  visibilityVersion++;
+  if(call?.state==="ringing"&&!call.incoming)refreshOutgoing=true;
+  syncRinger();
+  if(!document.hidden)void tick();
+ });
  window.addEventListener("offline",()=>{ringer.stop();updateSoundButton();});window.addEventListener("online",()=>tick());
  return {get enabled(){return enabled;},buttons(info){const row=make("span","ak-call-actions");for(const mode of ["audio","video"])row.append(action(mode,words()[mode],(_button,event)=>{
   // Touch Safari may deliver only a click. Resume before requesting media.
