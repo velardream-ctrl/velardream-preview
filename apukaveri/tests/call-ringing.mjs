@@ -89,7 +89,7 @@ for(const trusted of [false,true]){
  caller.begin();await flush();
  const before=tones.length;
  const tap=click(caller.buttons({order:2}).children[0],trusted);
- check(calls.join()===(trusted?"resume,media":"media"),"click-only synchronous audio gate");
+ check(calls.join()===(trusted?"resume,media":""),"click-only synchronous audio gate");
  await tap;
  check(tones.length===before+Number(trusted)&&(!trusted||tones.at(-1)==="425"),"click-only ringback");
  caller.stop();check(!live.size&&!timers.size,"tap cleanup");
@@ -283,6 +283,162 @@ for(const mode of ["save","restore","blocked"]){
  check(pauses===1&&timers.size===1,"hidden WAV preview stops");
  phone.stop();
 }
+// A single combined capture per deliberate Answer. No capture while ringing or rendering.
+for(const mode of ["audio","video"])for(const finish of ["answer","endDuringGrant","denyThenRetry"]){
+ const captures=[],tracks=[],submissions=[];
+ let grant,stale,deferPoll=false;
+ class IncomingStream{
+  constructor(){this.tracks=[];}
+  getTracks(){return this.tracks;}
+  getVideoTracks(){return this.tracks.filter(t=>t.kind==="video");}
+  getAudioTracks(){return this.tracks.filter(t=>t.kind==="audio");}
+ }
+ const mediaDevices={getUserMedia(options){
+  captures.push(options);
+  if(finish==="denyThenRetry"&&captures.length===1)return Promise.reject({name:"NotAllowedError"});
+  return new Promise(resolve=>{grant=()=>{
+   const acquired=new IncomingStream();
+   for(const kind of ["audio","video"])if(options[kind]){
+    const t={kind,enabled:true,readyState:"live",stop(){this.readyState="ended";}};
+    tracks.push(t);acquired.tracks.push(t);
+   }
+   resolve(acquired);
+  };});
+ }};
+ const create=Function("document","window","navigator","globalThis","RTCPeerConnection","hasAvatar","setInterval","clearInterval","setTimeout","clearTimeout","MediaStream","callFailureText",body+"\nreturn createCallController;")
+  (doc,doc,{mediaDevices,onLine:true},{},Peer,()=>false,schedule,cancel,schedule,cancel,IncomingStream,()=>"Permission denied");
+ const makeElement=doc.createElement;doc.createElement=tag=>Object.assign(element(tag),{play:async()=>{}});
+ const invitation={id:"answer",mode,incoming:true,state:"ringing"};
+ const receiver=create({lang:()=>"ru",peerAvatar:()=>null,api:async route=>{
+  if(route==="calls/current"){
+   if(deferPoll)return new Promise(resolve=>stale=()=>resolve({enabled:true,call:{...invitation}}));
+   return {enabled:true,call:{...invitation,state:submissions.length?"accepted":"ringing"}};
+  }
+  if(route==="calls/accept")submissions.push(route);
+  return {};
+ }});
+ receiver.begin();await flush();
+ const refresh=[...timers.keys()][0];await refresh();await refresh();
+ const answer=find("audio");
+ await click(answer,false);check(captures.length===0,"no capture before trusted answer");
+ if(finish==="denyThenRetry"){
+  await click(answer);await refresh();
+  check(captures.length===1&&!answer.disabled&&!submissions.length,"retry only after explicit tap");
+ }
+ deferPoll=true;const inFlight=refresh();
+ const count=captures.length;
+ const first=click(answer);await click(answer);await first;
+ check(captures.length===count+1&&captures.every(p=>p.audio===true&&p.video===(mode==="video")),"one correct capture per answer "+mode);
+ if(finish==="endDuringGrant")await click(find("end"));
+ grant();await flush();stale();await inFlight;deferPoll=false;
+ if(finish!=="endDuringGrant"){
+  check(!find("audio")&&find("mic"),"stale poll cannot restore answer");
+  await click(answer);await refresh();await refresh();
+  check(captures.length===count+1&&submissions.length===1,"no recapture on rerender");
+  await click(find("end"));
+ }else check(!submissions.length,"no accept after cancellation");
+ check(tracks.length===(mode==="video"?2:1)&&tracks.every(t=>t.readyState==="ended"),"all local tracks stopped");
+ receiver.stop();doc.createElement=makeElement;
+}
+// Drive the actual outgoing video controls and the remote track callback.
+for(const mode of ["both","single","denied","busy","rollback","lost","replace","lateCapture","lateReplace","unknownFace"]){
+ const created=[],requests=[],signals=[];
+ let peer,release,failedOnce=false;
+ function trackFor(kind,id){
+  const t={kind,id,enabled:true,readyState:"live",stop(){this.readyState="ended";},
+   getSettings(){return {deviceId:id,facingMode:mode==="unknownFace"?undefined:id};},addEventListener(){}};
+  created.push(t);return t;
+ }
+ class Stream{
+  constructor(...tracks){this.tracks=tracks;}
+  getTracks(){return this.tracks.slice();}
+  getAudioTracks(){return this.tracks.filter(t=>t.kind==="audio");}
+  getVideoTracks(){return this.tracks.filter(t=>t.kind==="video");}
+  addTrack(t){this.tracks.push(t);}
+  removeTrack(t){this.tracks=this.tracks.filter(x=>x!==t);}
+ }
+ const mic=trackFor("audio","mic"),front=trackFor("video","user"),localStream=new Stream(mic,front);
+ const devices={
+  enumerateDevices:async()=>["user",...(mode==="single"?[]:["environment"])].map(deviceId=>({deviceId,kind:"videoinput"})),
+  async getUserMedia(opts){
+   if(!requests.length){requests.push(opts);return localStream;}
+   check(opts.audio===false,"no microphone recapture");
+   requests.push(opts);
+   const face=opts.video.facingMode?.exact||opts.video.deviceId?.exact;
+   if(mode==="lateCapture")await new Promise(r=>release=r);
+   if(mode==="denied")throw Object.assign(Error("private permission details"),{name:"NotAllowedError"});
+   if(["busy","rollback","lost"].includes(mode)&&front.readyState==="live")throw Object.assign(Error("busy"),{name:"NotReadableError"});
+   if(mode==="rollback"&&face==="environment"||mode==="lost"&&requests.length<5)throw Error("unavailable");
+   return new Stream(trackFor("video",face));
+  }
+ };
+ class VideoPeer extends Peer{
+  constructor(){super();peer=this;}
+  addTrack(track){
+   const sender={track,async replaceTrack(next){
+    if(mode==="lateReplace")await new Promise(r=>release=r);
+    if(mode==="replace"&&!failedOnce){failedOnce=true;throw Error("private sender failure");}
+    this.track=next;
+   }};
+   this[track.kind]=sender;return sender;
+  }
+ }
+ const create=Function("document","window","navigator","globalThis","RTCPeerConnection","hasAvatar","setInterval","clearInterval","setTimeout","clearTimeout","MediaStream",body+"\nreturn createCallController;")
+  (doc,doc,{mediaDevices:devices,onLine:true},{},VideoPeer,()=>false,schedule,cancel,schedule,cancel,Stream);
+ const savedCreate=doc.createElement;
+ doc.createElement=tag=>Object.assign(element(tag),{play:async()=>{}});
+ let accepted=false;
+ const video=create({lang:()=>"ru",peerAvatar:()=>null,api:async(route,payload)=>{
+  if(route==="calls/current")return {enabled:true,call:accepted?{id:"v",mode:"video",state:"accepted",incoming:false}:null};
+  if(route==="calls/camera")signals.push(payload.enabled);
+  return {id:"v"};
+ }});
+ video.begin();await flush();
+ await click(video.buttons({order:1}).children[1]);accepted=true;
+ await [...timers.keys()][0]();await flush();
+ const flip=find("switch"),toggle=find("video"),remote=find("remote"),play=find("sound");
+ check(flip.title===(mode==="single"?"Доступна одна камера":"Переключить камеру")&&play.hidden,"separate controls "+mode);
+ if(mode==="both"){
+  remote.paused=true;remote.play=()=>Promise.reject(Error("blocked"));
+  peer.ontrack({track:trackFor("audio","remote")});await flush();
+  check(!play.hidden&&play.textContent==="Возобновить воспроизведение","blocked playback action");
+  remote.play=async()=>{remote.paused=false;};
+  await click(play);check(play.hidden,"playback resumed");
+  remote.paused=true;remote.onpause();check(!play.hidden,"paused remote");
+  remote.paused=false;remote.onplaying();check(play.hidden,"playing");
+  await click(toggle);check(flip.disabled&&!front.enabled,"flip unavailable while video off");
+  await click(toggle);check(!flip.disabled&&front.enabled,"video back");
+ }
+ const mute=mode!=="busy";
+ if(mute)await click(find("mic"));
+ check(mic.enabled===!mute,"initial microphone state");
+ await click(flip);await flush();
+ check(mic.readyState==="live"&&mic.enabled===!mute&&peer.audio.track===mic&&localStream.getAudioTracks()[0]===mic,"microphone preserved "+mode);
+ if(mode==="lateCapture"||mode==="lateReplace"){
+  check(flip.disabled&&toggle.disabled,"switch in progress");
+  await click(flip);check(requests.length===2,"single flight");
+  await click(find("end"));release();await flush();
+  check(created.every(t=>t.readyState==="ended")&&!find("screen"),"late capture cleanup "+mode);
+ }else{
+  if(mode==="single")check(flip.disabled&&requests.length===1,"one camera");
+  else if(["denied","replace","rollback"].includes(mode)){
+   check(peer.video.track.id==="user"&&peer.video.track.readyState==="live"&&!find("diagnostic").hidden,"old video retained "+mode);
+   check(!find("diagnostic").textContent.includes("private"),"safe message");
+   if(mode==="rollback")check(peer.video.track!==front,"reopened previous camera");
+  }else if(mode==="lost"){
+   check(find("local").hidden&&signals.join()==="false"&&!toggle.disabled,"video-only failure");
+   await click(toggle);await flush();
+   check(peer.video.track.id==="user"&&peer.video.track.readyState==="live"&&signals.join()==="false,true","manual camera recovery");
+  }else{
+   check(peer.video.track.id==="environment"&&localStream.getVideoTracks()[0]===peer.video.track&&front.readyState==="ended","rear "+mode);
+   await click(flip);await flush();
+   check(peer.video.track.id==="user"&&localStream.getVideoTracks().length===1,"front "+mode);
+  }
+  check(mic.enabled===!mute&&mic.readyState==="live"&&find("end"),"still connected "+mode);
+  await click(find("end"));check(created.filter(t=>t.kind==="video").every(t=>t.readyState==="ended"),"no video leaks "+mode);
+ }
+ video.stop();doc.createElement=savedCreate;check(!timers.size,"video cleanup");
+}
 // Sample the actual gain commands and generated WAV, independent of speaker routing.
 const measure=async (source,level=80)=>{
  let bytes,points=[],frequencies=[],period;
@@ -319,4 +475,4 @@ for(const level of [10,80,100]){
  check(Math.abs(incoming.cycleDB-wav.cycleDB)<.05,"consistent levels");
  if(level===80)check(incoming.cycleDB===-18.05,"default incoming RMS");
 }
-console.log("PASS synthetic call controls, ringing and signal levels");
+console.log("PASS synthetic call controls, camera switching, playback, ringing and signal levels");
