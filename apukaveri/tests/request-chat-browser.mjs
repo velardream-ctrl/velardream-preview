@@ -244,6 +244,36 @@ try{
       const native=await page.evaluate(async()=>{const s=await navigator.mediaDevices.getUserMedia({audio:true,video:true});const tracks={audio:s.getAudioTracks().length,video:s.getVideoTracks().length};s.getTracks().forEach(t=>t.stop());return tracks;});assert.deepEqual(native,{audio:1,video:1});
       await page.locator('.chat-list-item[data-chat-order-id="'+agreementId+'"]').click();await page.locator(".ak-call-actions").waitFor();
      }
+     for(const page of [a,b]){
+      const original=page.viewportSize();
+      const theme=await page.evaluate(()=>document.documentElement.getAttribute("data-theme"));
+      await page.evaluate(()=>document.documentElement.setAttribute("data-theme","dark"));
+      assert.equal(await page.locator(".chat-person .chat-profile-link").count(),page===a?1:0);
+      try{
+       for(const width of [320,375,390,768]){
+        await page.setViewportSize({width,height:844});
+        const layout=await page.locator(".chat-person > .ak-call-actions").evaluate(row=>{
+         const [audio,video]=Array.from(row.children,el=>el.getBoundingClientRect());
+         const bounds=row.parentElement.getBoundingClientRect();
+         const phone=innerWidth<=560;
+         const profile=row.parentElement.querySelector(".chat-profile-link");
+         const ownRow=!profile||audio.top>=profile.getBoundingClientRect().bottom;
+         const icons=Array.from(row.querySelectorAll("svg"));
+         const centered=icons.length===2&&icons.every((icon,i)=>{
+          const box=icon.getBoundingClientRect(),r=[audio,video][i];
+          return Math.abs(box.left+box.width/2-r.left-r.width/2)<1&&Math.abs(box.top+box.height/2-r.top-r.height/2)<1;
+         });
+         return {fits:audio.left>=bounds.left-1&&video.right<=bounds.right+1&&audio.left>=0&&video.right<=innerWidth+1&&document.documentElement.scrollWidth<=innerWidth+1,
+          equal:Math.abs(audio.width-video.width)<1&&Math.abs(audio.top-video.top)<1&&video.left>=audio.right,
+          size:centered&&(!phone||ownRow&&Math.abs(video.left-audio.right-10)<1&&[audio,video].every(r=>r.height===48&&Math.abs(r.width-(bounds.width-10)/2)<1))};
+        });
+        assert.ok(layout.fits&&layout.equal&&layout.size,JSON.stringify({width,layout}));
+       }
+      }finally{
+       await page.setViewportSize(original);
+       await page.evaluate(value=>{if(value===null)document.documentElement.removeAttribute("data-theme");else document.documentElement.setAttribute("data-theme",value);},theme);
+      }
+     }
      const diagnoses=await a.evaluate(async()=>{const {callFailureText}=await import("/order-chat-ui.mjs");const result={};for(const lang of ["ru","fi","en"]){result[lang]=[callFailureText(lang,"media",{name:"NotAllowedError",message:"PRIVATE_FIXTURE"}),callFailureText(lang,"media",{name:"NotReadableError"}),callFailureText(lang,"request",{status:409}),callFailureText(lang,"request",{status:503}),callFailureText(lang,"connection"),callFailureText(lang,"request",{status:403}),callFailureText(lang,"unexpected",{message:"PRIVATE_FIXTURE"})];}return result;});
      for(const labels of Object.values(diagnoses)){assert.equal(new Set(labels).size,7);assert.ok(labels.every(t=>typeof t==="string"&&t.length>10&&!t.includes("PRIVATE_FIXTURE")));}
      console.log("PASS Chromium: localized, allowlisted call diagnostics without raw errors");
