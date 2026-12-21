@@ -296,12 +296,32 @@ try{
      const callEvents=[];for(const [page,label] of [[a,"customer"],[b,"helper"]])page.on("response",response=>{const path=new URL(response.url()).pathname;if(path.startsWith("/api/calls/")&&path!=="/api/calls/current")callEvents.push({label,path,status:response.status()});});
      // The preliminary request is still open; use its existing authorized chat.
      for(const page of [a,b]){await page.locator(".chat-back").first().click();await page.locator('.chat-list-item[data-chat-order-id="'+id+'"]').click();await page.locator(".ak-call-actions").waitFor();}
+     // Observe real oscillator starts without resuming audio or creating a gesture.
+     const observeRing=async page=>page.evaluate(()=>{
+      window.__ringStarts=0;
+      const start=OscillatorNode.prototype.start;
+      OscillatorNode.prototype.start=function(...args){
+       const result=start.apply(this,args);
+       if(document.querySelector(".ak-call-incoming"))window.__ringStarts++;
+       return result;
+      };
+     });
      await b.goto(base+"/#home");await b.waitForFunction(()=>location.hash==="#home"&&!document.querySelector('[data-app-screen="home"]')?.hidden);
+     await observeRing(b);
      const preStarted=a.waitForResponse(r=>new URL(r.url()).pathname==="/api/calls/start"&&r.request().method()==="POST");
      await a.locator(".ak-call-actions .ak-call-audio").click();const preResponse=await preStarted;assert.equal(preResponse.status(),201);assert.equal(preResponse.request().postDataJSON().helper,102);
      // Incoming outside chat, on the mobile viewport. Exercise the native button via keyboard.
      const melody=b.getByRole("button",{name:"Включить мелодию звонка",exact:true});
      await melody.waitFor({state:"visible"});
+     const dialog=b.getByRole("dialog",{name:/Входящий звонок/});
+     assert.equal(await dialog.count(),1);
+     assert.ok((await dialog.locator(".ak-call-name").innerText()).trim());
+     for(const label of ["Ответить","Отклонить"]){
+      const choice=dialog.getByRole("button",{name:label,exact:true});
+      assert.equal((await choice.innerText()).trim(),label);
+      assert.equal(await choice.isVisible(),true);
+     }
+     assert.equal(await b.evaluate(()=>location.hash),"#home");
      assert.equal(await melody.isEnabled(),true);
      assert.ok(await melody.evaluate(el=>{
       const rect=el.getBoundingClientRect(),hit=document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2);
@@ -314,18 +334,20 @@ try{
       el.dataset.keyboardActivation=String(event.isTrusted&&el.textContent==="Включаем звук…");
      },{once:true}));
      await b.keyboard.press("Enter");
+     await b.waitForFunction(()=>window.__ringStarts>0);
      assert.equal(await b.locator(".ak-call-ringtone").getAttribute("data-keyboard-activation"),"true");
      assert.equal(callEvents.filter(e=>e.label==="helper"&&e.path==="/api/calls/accept").length,0);
      await b.evaluate(()=>Object.defineProperty(navigator.mediaDevices,"getUserMedia",{configurable:true,value:async()=>{throw new DOMException("PRIVATE_FIXTURE","NotAllowedError");}}));
-     await b.locator('.ak-call-controls button[aria-label="Принять"]').click();
+     await b.locator('.ak-call-controls button[aria-label="Ответить"]').click();
      await b.locator(".ak-call-diagnostic[role=alert]").filter({hasText:"Разрешите доступ к микрофону"}).waitFor();
-     assert.equal(await b.locator('.ak-call-controls button[aria-label="Принять"]').isEnabled(),true);
+     assert.equal(await b.locator('.ak-call-controls button[aria-label="Ответить"]').isEnabled(),true);
      assert.equal(await b.locator(".ak-call-status").textContent(),"Входящий звонок");
      assert.equal(callEvents.filter(e=>e.label==="helper"&&e.path==="/api/calls/accept").length,0);
      assert.equal(await b.getByText("PRIVATE_FIXTURE",{exact:true}).count(),0);
      await b.evaluate(()=>{delete navigator.mediaDevices.getUserMedia;});
-     await b.locator('.ak-call-controls button[aria-label="Принять"]').click();
+     await b.locator('.ak-call-controls button[aria-label="Ответить"]').click();
      await b.locator(".ak-call-diagnostic").waitFor({state:"hidden"});
+     await dialog.waitFor({state:"detached"});
      console.log("PASS Chromium: permission failure leaves incoming call available for retry");
      for(const page of [a,b])await page.waitForFunction(()=>/^\d+:\d\d$/.test(document.querySelector(".ak-call-status")?.textContent||""),{},{timeout:30000});
      assert.equal(await b.evaluate(()=>location.hash),"#home");await b.goto(base+"/#chat");await b.waitForFunction(()=>/^\d+:\d\d$/.test(document.querySelector(".ak-call-status")?.textContent||""));
@@ -334,13 +356,13 @@ try{
      console.log("PASS Chromium: audio call before accepting order");
      for(const page of [a,b]){await page.locator(".chat-back").first().click();await page.locator('.chat-list-item[data-chat-order-id="'+agreementId+'"]').click();await page.locator(".ak-call-actions").waitFor();}
      await a.locator(".ak-call-actions .ak-call-audio").click();
-     await b.locator(".ak-call-screen").waitFor();await b.locator('.ak-call-controls button[aria-label="Принять"]').click();
+     await b.locator(".ak-call-screen").waitFor();await b.locator('.ak-call-controls button[aria-label="Ответить"]').click();
      for(const page of [a,b]){await page.waitForFunction(()=>/^\d+:\d\d$/.test(document.querySelector(".ak-call-status")?.textContent||""),{},{timeout:30000});assert.equal(await page.locator(".ak-call-avatar canvas").count(),1);}
      await a.locator('.ak-call-controls button[aria-label="Микрофон"]').click();assert.equal(await a.locator('.ak-call-controls button[aria-label="Микрофон"]').getAttribute("aria-pressed"),"true");
      const ended=a.waitForResponse(r=>new URL(r.url()).pathname==="/api/calls/end"&&r.request().method()==="POST");
      await a.locator(".ak-call-controls .ak-call-end").click();assert.equal((await ended).status(),200);await b.locator(".ak-call-screen").waitFor({state:"detached"});
      console.log("PASS Chromium: connected audio call, mute, hangup");
-     await a.locator(".ak-call-actions .ak-call-video").click();await b.locator('.ak-call-controls button[aria-label="Принять"]').click();
+     await a.locator(".ak-call-actions .ak-call-video").click();await b.locator('.ak-call-controls button[aria-label="Ответить"]').click();
      try{for(const page of [a,b]){
       await page.locator(".ak-call-video-active").waitFor({timeout:30000});
       await page.waitForFunction(()=>{const v=document.querySelector(".ak-call-remote");return v?.srcObject?.getVideoTracks().some(t=>t.readyState==="live")&&v.videoWidth>0&&v.videoHeight>0;},{},{timeout:30000});
@@ -350,6 +372,20 @@ try{
      await a.locator('.ak-call-controls button[aria-label="Камера"]').click();await b.locator(".ak-call-video-active").waitFor();await b.waitForFunction(()=>document.querySelector(".ak-call-remote")?.videoWidth>0);
      console.log("PASS Chromium: camera off/on and peer avatar fallback");
      await b.locator(".ak-call-controls .ak-call-end").click();await a.locator(".ak-call-screen").waitFor({state:"detached"});
+     // Reverse direction, fresh receiver outside chat and no prior gesture.
+     await a.goto(base+"/#home");await a.reload();
+     await a.locator('[data-app-screen="home"]').waitFor({state:"visible"});
+     await observeRing(a);
+     await b.locator(".ak-call-actions .ak-call-audio").click();
+     const reverse=a.getByRole("dialog",{name:/Входящий звонок/});
+     await reverse.waitFor({state:"visible"});
+     assert.equal(await reverse.count(),1);
+     assert.equal(await a.evaluate(()=>window.__ringStarts),0);
+     await reverse.getByRole("button",{name:"Включить мелодию звонка",exact:true}).click();
+     await a.waitForFunction(()=>window.__ringStarts>0);
+     await reverse.getByRole("button",{name:"Отклонить",exact:true}).click();
+     await reverse.waitFor({state:"detached"});
+     await b.locator(".ak-call-screen").waitFor({state:"detached"});
     }finally{delete env.CALLS_PILOT_ENABLED;delete env.CALLS_SIGNAL_KEY;}
    }
    async function reviewAgreement(page){
