@@ -46,8 +46,11 @@ current={id:"a",mode:"audio",incoming:true,state:"ringing"};
 await poll();
 const button=find("ringtone");
 await click(button,false);check(attempts===1&&!tones.length,"untrusted");
-await click(button);check(!button.hidden&&button.textContent.includes("Повторить"),"retry");
+await click(button);check(!button.hidden&&button.textContent.includes("повторить"),"retry");
 await click(button);resolveEarly();await flush();await poll();
+const paint=[...timers].find(([,delay])=>delay<=300);
+check(paint&&button.textContent==="Включаем звук…","visible on fast success");
+cancel(paint[0]);paint[0]();
 check(tones.join()==="520,660"&&button.hidden&&live.size===1&&timers.size===2,"incoming once");
 await click(find("audio"));check(!live.size&&timers.size===1,"answer");
 await click(find("end"));
@@ -91,5 +94,67 @@ for(const trusted of [false,true]){
  await tap;
  check(tones.length===before+Number(trusted)&&(!trusted||tones.at(-1)==="425"),"click-only ringback");
  caller.stop();check(!live.size&&!timers.size,"tap cleanup");
+}
+// Incoming control only. Simulate iOS Web Audio and HTMLAudio independently.
+for(const exit of ["answer","decline","cancel","expiry","hidden","offline","stop","pending","reject","timeout","blocked","missing"]){
+ const history=[],urls=new Set(),players=new Set();
+ let finishPlay,resumeLate;
+ class Blocked extends Audio {
+  resume(){if(exit==="blocked")return Promise.reject(Error("blocked"));return new Promise(resolve=>{resumeLate=()=>{this.state="running";resolve();};});}
+ }
+ class LocalAudio {
+  play(){
+   check(this.loop&&urls.has(this.src),"local loop");
+   history.push("play");players.add(this);
+   if(exit==="reject")return Promise.reject(Error("private error"));
+   if(exit==="pending"||exit==="timeout")return new Promise(r=>finishPlay=r);
+   return Promise.resolve();
+  }
+  pause(){players.delete(this);}
+  removeAttribute(){this.src="";}
+  load(){}
+ }
+ const globals={webkitAudioContext:Blocked,Audio:LocalAudio,Blob:class {
+  constructor([bytes],options){
+   const view=new DataView(bytes.buffer);
+   check(options.type==="audio/wav"&&view.getUint32(24,true)===8000&&view.getUint32(40,true)===20000,"wav format");
+   check(bytes[244]!==undefined&&bytes.slice(44,1400).some(n=>n!==128)&&bytes.slice(3900).every(n=>n===128),"tone and gap");
+  }
+ },URL:{createObjectURL(){urls.add("blob:test");return "blob:test";},revokeObjectURL(url){urls.delete(url);}}};
+ if(exit==="missing")delete globals.webkitAudioContext;
+ const create=buildController(doc,doc,nav,globals,class {},()=>false,schedule,cancel,schedule,cancel);
+ current={id:exit,mode:"audio",incoming:true,state:"ringing",expires:Date.now()+30000};
+ const receiver=create({lang:()=>"ru",peerAvatar:()=>null,api:async()=>({enabled:true,call:current})});
+ receiver.begin();await flush();
+ const pollCall=[...timers.keys()][0],enable=find("ringtone");
+ const fire=ms=>{const timer=[...timers].find(([,delay])=>ms(delay));check(timer,"expected timer");cancel(timer[0]);timer[0]();};
+ await click(enable,false);check(!resumeLate&&!history.length,"untrusted incoming");
+ nav.onLine=false;await click(enable);check(enable.textContent.includes("повторить")&&!resumeLate,"offline feedback");nav.onLine=true;
+ if(exit!=="missing"){
+ const tap=click(enable);
+ check(enable.textContent==="Включаем звук…"&&(resumeLate||exit==="blocked"),"immediate visible tap");
+ await tap;if(exit!=="blocked"){await pollCall();check(enable.textContent==="Включаем звук…","poll keeps progress");
+ fire(ms=>ms===2000);}
+ check(enable.textContent==="Звук не запустился, повторить"&&!history.length,"bounded resume");
+ await click(enable,false);check(!history.length,"no synthetic fallback");
+ }
+ const retry=click(enable);check(history.length===1,"play in trusted retry");await retry;
+ if(exit==="reject"||exit==="timeout"){
+  if(exit==="timeout")fire(ms=>ms===2000);
+  check(!enable.hidden&&enable.textContent.includes("повторить")&&!players.size&&!urls.size,"bounded fallback failure");
+ }else{
+  if(resumeLate)resumeLate();await flush();await pollCall();
+  check(!live.size&&players.size===1&&history.length===1,"no duplicate on late Web Audio");
+  if(exit==="answer")await click(find("audio"));
+  if(["decline","missing","blocked"].includes(exit))await click(find("end"));
+  if(exit==="cancel"){current=null;await pollCall();}
+  if(exit==="expiry")fire(ms=>ms>2000);
+  if(exit==="hidden"||exit==="pending"){doc.hidden=true;events.visibilitychange();doc.hidden=false;}
+  if(exit==="offline"){nav.onLine=false;events.offline();nav.onLine=true;}
+  if(exit==="stop")receiver.stop();
+ }
+ if(finishPlay){finishPlay();await flush();}
+ check(!players.size&&!urls.size&&!live.size&&timers.size<=1,"release "+exit);
+ receiver.stop();check(!timers.size,"no timers "+exit);
 }
 console.log("PASS synthetic call controls and ringing");
