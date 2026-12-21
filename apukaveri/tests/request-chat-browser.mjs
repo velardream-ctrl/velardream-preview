@@ -299,6 +299,23 @@ try{
      await b.goto(base+"/#home");await b.waitForFunction(()=>location.hash==="#home"&&!document.querySelector('[data-app-screen="home"]')?.hidden);
      const preStarted=a.waitForResponse(r=>new URL(r.url()).pathname==="/api/calls/start"&&r.request().method()==="POST");
      await a.locator(".ak-call-actions .ak-call-audio").click();const preResponse=await preStarted;assert.equal(preResponse.status(),201);assert.equal(preResponse.request().postDataJSON().helper,102);
+     // Incoming outside chat, on the mobile viewport. Exercise the native button via keyboard.
+     const melody=b.getByRole("button",{name:"Включить мелодию звонка",exact:true});
+     await melody.waitFor({state:"visible"});
+     assert.equal(await melody.isEnabled(),true);
+     assert.ok(await melody.evaluate(el=>{
+      const rect=el.getBoundingClientRect(),hit=document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2);
+      return el.tagName==="BUTTON"&&el.tabIndex===0&&rect.height>=44&&rect.top>=0&&rect.bottom<=innerHeight&&
+       rect.left>=0&&rect.right<=innerWidth&&el.contains(hit);
+     }),"incoming melody button is on screen and unobstructed");
+     await melody.focus();
+     assert.equal(await melody.evaluate(el=>document.activeElement===el),true);
+     await melody.evaluate(el=>el.addEventListener("click",event=>{
+      el.dataset.keyboardActivation=String(event.isTrusted&&el.textContent==="Включаем звук…");
+     },{once:true}));
+     await b.keyboard.press("Enter");
+     assert.equal(await b.locator(".ak-call-ringtone").getAttribute("data-keyboard-activation"),"true");
+     assert.equal(callEvents.filter(e=>e.label==="helper"&&e.path==="/api/calls/accept").length,0);
      await b.evaluate(()=>Object.defineProperty(navigator.mediaDevices,"getUserMedia",{configurable:true,value:async()=>{throw new DOMException("PRIVATE_FIXTURE","NotAllowedError");}}));
      await b.locator('.ak-call-controls button[aria-label="Принять"]').click();
      await b.locator(".ak-call-diagnostic[role=alert]").filter({hasText:"Разрешите доступ к микрофону"}).waitFor();
