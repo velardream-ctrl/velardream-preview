@@ -306,15 +306,23 @@ try{
        return result;
       };
      });
+     const settings=b.locator(".ak-ring-settings");
+     await settings.locator("summary").click();
+     const volume=settings.getByRole("slider",{name:"Громкость мелодии звонка"});
+     await volume.press("End");assert.equal(await volume.inputValue(),"100");
+     await volume.press("ArrowLeft");assert.equal(await volume.inputValue(),"99");
+     await settings.getByRole("button",{name:"Прослушать"}).press("Enter");
+     await settings.locator("summary").click();
      await b.goto(base+"/#home");await b.waitForFunction(()=>location.hash==="#home"&&!document.querySelector('[data-app-screen="home"]')?.hidden);
      await observeRing(b);
      const preStarted=a.waitForResponse(r=>new URL(r.url()).pathname==="/api/calls/start"&&r.request().method()==="POST");
      await a.locator(".ak-call-actions .ak-call-audio").click();const preResponse=await preStarted;assert.equal(preResponse.status(),201);assert.equal(preResponse.request().postDataJSON().helper,102);
-     // Incoming outside chat, on the mobile viewport. Exercise the native button via keyboard.
-     const melody=b.getByRole("button",{name:"Включить мелодию звонка",exact:true});
-     await melody.waitFor({state:"visible"});
+     // Incoming outside chat after a trusted settings preview.
      const dialog=b.getByRole("dialog",{name:/Входящий звонок/});
+     await dialog.waitFor({state:"visible"});
      assert.equal(await dialog.count(),1);
+     assert.equal(await dialog.locator("button").count(),2);
+     assert.equal(await dialog.locator(".ak-call-ringtone").count(),0);
      assert.ok((await dialog.locator(".ak-call-name").innerText()).trim());
      for(const label of ["Ответить","Отклонить"]){
       const choice=dialog.getByRole("button",{name:label,exact:true});
@@ -322,20 +330,7 @@ try{
       assert.equal(await choice.isVisible(),true);
      }
      assert.equal(await b.evaluate(()=>location.hash),"#home");
-     assert.equal(await melody.isEnabled(),true);
-     assert.ok(await melody.evaluate(el=>{
-      const rect=el.getBoundingClientRect(),hit=document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2);
-      return el.tagName==="BUTTON"&&el.tabIndex===0&&rect.height>=44&&rect.top>=0&&rect.bottom<=innerHeight&&
-       rect.left>=0&&rect.right<=innerWidth&&el.contains(hit);
-     }),"incoming melody button is on screen and unobstructed");
-     await melody.focus();
-     assert.equal(await melody.evaluate(el=>document.activeElement===el),true);
-     await melody.evaluate(el=>el.addEventListener("click",event=>{
-      el.dataset.keyboardActivation=String(event.isTrusted&&el.textContent==="Включаем звук…");
-     },{once:true}));
-     await b.keyboard.press("Enter");
      await b.waitForFunction(()=>window.__ringStarts>0);
-     assert.equal(await b.locator(".ak-call-ringtone").getAttribute("data-keyboard-activation"),"true");
      assert.equal(callEvents.filter(e=>e.label==="helper"&&e.path==="/api/calls/accept").length,0);
      await b.evaluate(()=>Object.defineProperty(navigator.mediaDevices,"getUserMedia",{configurable:true,value:async()=>{throw new DOMException("PRIVATE_FIXTURE","NotAllowedError");}}));
      await b.locator('.ak-call-controls button[aria-label="Ответить"]').click();
@@ -381,7 +376,9 @@ try{
      await reverse.waitFor({state:"visible"});
      assert.equal(await reverse.count(),1);
      assert.equal(await a.evaluate(()=>window.__ringStarts),0);
-     await reverse.getByRole("button",{name:"Включить мелодию звонка",exact:true}).click();
+     assert.equal(await reverse.locator("button").count(),2);
+     assert.equal(await reverse.locator(".ak-call-ringtone").count(),0);
+     await reverse.locator(".ak-call-name").click();
      await a.waitForFunction(()=>window.__ringStarts>0);
      await reverse.getByRole("button",{name:"Отклонить",exact:true}).click();
      await reverse.waitFor({state:"detached"});
