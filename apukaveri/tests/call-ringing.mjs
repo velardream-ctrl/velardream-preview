@@ -1,0 +1,379 @@
+// Run with node apukaveri/tests/call-ringing.mjs. Synthetic DOM and Web Audio only.
+import {readFileSync} from "node:fs";
+const source=readFileSync(new URL("../order-chat-ui.mjs",import.meta.url),"utf8");
+const check=(v,msg)=>{if(!v)throw Error(msg);};
+const timers=new Map(),events={},tones=[],live=new Set();
+let current=null,attempts=0,resolveEarly,broken=false;
+const schedule=(fn,ms)=>{timers.set(fn,ms);return fn;};
+const cancel=fn=>timers.delete(fn);
+function element(tag){
+ return {tag,className:"",style:{},children:[],dataset:{},classList:{toggle(name,on){this[name]=on;}},setAttribute(){},append(...els){this.children.push(...els);},
+ replaceChildren(){this.children=[];},remove(){this.children=[];this.className="";},
+ querySelector(sel){return this.children.find(e=>e.className.split(" ").includes(sel.slice(1)))||
+ this.children.map(e=>e.querySelector(sel)).find(Boolean);}};
+}
+const doc={body:element(),createElement:element,addEventListener:(k,fn)=>events[k]=fn};
+const track={readyState:"live",stop(){}};
+const nav={onLine:true,mediaDevices:{getUserMedia:async()=>({getAudioTracks:()=>[track],getTracks:()=>[track]})}};
+class Audio {
+ constructor(){this.state="suspended";this.currentTime=0;}
+ resume(){
+  attempts++;
+  if(attempts===1)return new Promise(r=>resolveEarly=()=>{this.state="running";r();});
+  if(attempts===2)return Promise.reject(Error("blocked"));
+  this.state="running";
+ }
+ createOscillator(){
+  if(broken)throw Error("unavailable");
+  const notes=[];
+  return {frequency:{setValueAtTime:f=>notes.push(f)},connect(){},disconnect(){live.delete(this);},
+   start(){tones.push(notes.join(","));live.add(this);},stop(){}};
+ }
+ createGain(){return {gain:{setValueAtTime(){},linearRampToValueAtTime(){}},connect(){},disconnect(){}};}
+ close(){this.state="closed";}
+}
+const body=source.slice(source.indexOf("export function createCallRinger"),source.indexOf("\n}",source.indexOf("function createCallController("))+2).replaceAll("export function","function");
+const buildController=Function("document","window","navigator","globalThis","RTCPeerConnection","hasAvatar","setInterval","clearInterval","setTimeout","clearTimeout",body+"\nreturn createCallController;");
+const controller=buildController(doc,doc,nav,{webkitAudioContext:Audio},class {},()=>false,schedule,cancel,schedule,cancel);
+const ui=controller({lang:()=>"ru",peerAvatar:()=>null,api:async route=>route==="calls/current"?{enabled:true,call:current}:{id:"a"}});
+const flush=async()=>{for(let i=0;i<10;i++)await Promise.resolve();};
+const click=async(el,isTrusted=true)=>{el.onclick({isTrusted,stopPropagation(){}});await flush();};
+const find=cls=>doc.body.querySelector(".ak-call-"+cls);
+ui.begin();await flush();
+const poll=[...timers.keys()][0];
+events.pointerdown({isTrusted:true});
+current={id:"a",mode:"audio",incoming:true,state:"ringing"};
+await poll();
+const gesture=async(isTrusted=true)=>{events.click({isTrusted,target:find("name")});await flush();};
+check(!find("ringtone")&&find("controls").children.length===2,"answer and decline only");
+events.click({isTrusted:true,target:{closest:()=>true}});
+await gesture(false);check(attempts===1&&!tones.length,"no audio on controls or synthetic events");
+await gesture();check(attempts===2&&!tones.length,"rejected attempt");
+await gesture();resolveEarly();await flush();await poll();
+check(tones.join()==="520,660"&&live.size===1&&timers.size===2,"incoming once");
+await click(find("audio"));check(!live.size&&timers.size===1,"answer");
+await click(find("end"));
+current=null;
+await click(ui.buttons({order:1}).children[0]);
+check(tones.at(-1)==="425"&&live.size===1&&timers.size===2,"outgoing immediately");
+current={id:"a",mode:"audio",incoming:false,state:"ringing"};
+await poll();check(tones.length===2,"no duplicate");
+nav.onLine=false;events.offline();check(!live.size&&timers.size===1,"offline");
+nav.onLine=true;await poll();check(live.size===1,"resume");
+await click(find("end"));check(!live.size&&timers.size===1,"cancel");
+current={id:"b",mode:"audio",incoming:true,state:"ringing"};
+broken=true;await poll();check(!find("ringtone")&&timers.size===1,"oscillator error");
+broken=false;await gesture();check(live.size===1,"retry graph");
+await click(find("end"));check(!live.size,"decline");
+current.expires=Date.now()-1;await poll();check(!live.size&&timers.size===1,"expired");
+current=null;await poll();
+current={id:"c",mode:"audio",incoming:true,state:"ringing"};
+await poll();check(live.size===1,"new call");
+ui.stop();check(!live.size&&!timers.size,"exit");
+attempts=0;ui.begin();await flush();
+await gesture();const count=tones.length;
+ui.stop();resolveEarly();await flush();
+check(tones.length===count&&!timers.size,"late resume after exit");
+// Fresh controller for each tap. No document handlers or previous audio activation.
+for(const trusted of [false,true]){
+ current=null;
+ const calls=[];
+ class TapAudio extends Audio {
+  resume(){calls.push("resume");this.state="running";}
+ }
+ const tapNav={onLine:true,mediaDevices:{getUserMedia(){
+  calls.push("media");return nav.mediaDevices.getUserMedia();
+ }}};
+ const fresh=buildController(doc,doc,tapNav,{webkitAudioContext:TapAudio},class {},()=>false,schedule,cancel,schedule,cancel);
+ const caller=fresh({lang:()=>"ru",peerAvatar:()=>null,api:async route=>route==="calls/current"?{enabled:true}:{id:"tap"}});
+ caller.begin();await flush();
+ const before=tones.length;
+ const tap=click(caller.buttons({order:2}).children[0],trusted);
+ check(calls.join()===(trusted?"resume,media":""),"click-only synchronous audio gate");
+ await tap;
+ check(tones.length===before+Number(trusted)&&(!trusted||tones.at(-1)==="425"),"click-only ringback");
+ caller.stop();check(!live.size&&!timers.size,"tap cleanup");
+}
+// Incoming control only. Simulate iOS Web Audio and HTMLAudio independently.
+for(const exit of ["answer","decline","cancel","expiry","hidden","offline","stop","pending","reject","timeout","blocked","missing"]){
+ const history=[],urls=new Set(),players=new Set();
+ let finishPlay,resumeLate;
+ class Blocked extends Audio {
+  resume(){if(exit==="blocked")return Promise.reject(Error("blocked"));return new Promise(resolve=>{resumeLate=()=>{this.state="running";resolve();};});}
+ }
+ class LocalAudio {
+  play(){
+   check(this.loop&&urls.has(this.src),"local loop");
+   history.push("play");players.add(this);
+   if(exit==="reject")return Promise.reject(Error("private error"));
+   if(exit==="pending"||exit==="timeout")return new Promise(r=>finishPlay=r);
+   return Promise.resolve();
+  }
+  pause(){players.delete(this);}
+  removeAttribute(){this.src="";}
+  load(){}
+ }
+ const globals={webkitAudioContext:Blocked,Audio:LocalAudio,Blob:class {
+  constructor([bytes],options){
+   const view=new DataView(bytes.buffer);
+   check(options.type==="audio/wav"&&view.getUint32(24,true)===8000&&view.getUint32(40,true)===20000,"wav format");
+   check(bytes[244]!==undefined&&bytes.slice(44,1400).some(n=>n!==128)&&bytes.slice(3900).every(n=>n===128),"tone and gap");
+  }
+ },URL:{createObjectURL(){urls.add("blob:test");return "blob:test";},revokeObjectURL(url){urls.delete(url);}}};
+ if(exit==="missing")delete globals.webkitAudioContext;
+ const create=buildController(doc,doc,nav,globals,class {},()=>false,schedule,cancel,schedule,cancel);
+ current={id:exit,mode:"audio",incoming:true,state:"ringing",expires:Date.now()+30000};
+ const receiver=create({lang:()=>"ru",peerAvatar:()=>null,api:async()=>({enabled:true,call:current})});
+ receiver.begin();await flush();
+ const pollCall=[...timers.keys()][0];
+ const fire=ms=>{const timer=[...timers].find(([,delay])=>ms(delay));check(timer,"expected timer");cancel(timer[0]);timer[0]();};
+ await gesture(false);check(!resumeLate&&!history.length,"untrusted incoming");
+ nav.onLine=false;await gesture();check(!resumeLate,"offline gesture ignored");nav.onLine=true;
+ if(exit!=="missing"){
+ const tap=gesture();
+ check((resumeLate||exit==="blocked"),"immediate visible tap");
+ await tap;if(exit!=="blocked"){await pollCall();check(!history.length,"poll does not play");
+ fire(ms=>ms===2000);}
+ check(!history.length,"bounded resume");
+ await gesture(false);check(!history.length,"no synthetic fallback");
+ }
+ const retry=gesture();check(history.length===1,"play in trusted retry");await retry;
+ if(exit==="reject"||exit==="timeout"){
+  if(exit==="timeout")fire(ms=>ms===2000);
+  check(!players.size&&!urls.size,"bounded fallback failure");
+ }else{
+  if(resumeLate)resumeLate();await flush();await pollCall();
+  check(!live.size&&players.size===1&&history.length===1,"no duplicate on late Web Audio");
+  if(exit==="answer")await click(find("audio"));
+  if(["decline","missing","blocked"].includes(exit))await click(find("end"));
+  if(exit==="cancel"){current=null;await pollCall();}
+  if(exit==="expiry")fire(ms=>ms>2000);
+  if(exit==="hidden"||exit==="pending"){doc.hidden=true;events.visibilitychange();doc.hidden=false;}
+  if(exit==="offline"){nav.onLine=false;events.offline();nav.onLine=true;}
+  if(exit==="stop")receiver.stop();
+ }
+ if(finishPlay){finishPlay();await flush();}
+ check(!players.size&&!urls.size&&!live.size&&timers.size<=(["hidden","offline","pending","reject","timeout"].includes(exit)?2:1),"release "+exit);
+ receiver.stop();check(!timers.size,"no timers "+exit);
+}
+// A warmed prefixed context rings automatically on older iPads.
+class ReadyAudio extends Audio {resume(){this.state="running";}}
+class Peer {
+ constructor(){this.iceGatheringState="complete";}
+ addTrack(){} close(){}
+ async createOffer(){return {sdp:"synthetic"};}
+ async setLocalDescription(description){this.localDescription=description;}
+}
+const legacy=Function("document","window","navigator","globalThis","RTCPeerConnection","hasAvatar","setInterval","clearInterval","setTimeout","clearTimeout","MediaStream",body+"\nreturn createCallController;")
+ (doc,doc,nav,{webkitAudioContext:ReadyAudio},Peer,()=>false,schedule,cancel,schedule,cancel,class {});
+current=null;
+const receiver=legacy({lang:()=>"ru",peerAvatar:()=>null,api:async()=>({enabled:true,call:current})});
+receiver.begin();await flush();events.click({isTrusted:true});await flush();
+current={id:"warm",incoming:true,mode:"audio",state:"ringing"};
+await [...timers.keys()][0]();
+check(!find("ringtone")&&find("controls").children.length===2,"no melody control on warmed iPad");
+const beforeTap=tones.length;
+await gesture(false);await gesture();
+check(tones.length===beforeTap&&live.size===1,"natural clicks do not restart the automatic melody");
+receiver.stop();
+for(const outcome of ["ringing","accepted","cancelled","expired"]){
+ let resolveOld,resolveNew,phase="initial";
+ const caller=legacy({lang:()=>"ru",peerAvatar:()=>null,api:async route=>{
+  if(route!=="calls/current")return {id:"return"};
+  if(phase==="initial")return {enabled:true};
+  return new Promise(resolve=>{if(phase==="hidden")resolveOld=resolve;else resolveNew=resolve;});
+ }});
+ caller.begin();await flush();
+ await click(caller.buttons({order:2}).children[0]);
+ check(live.size===1,"ring before hiding");
+ const count=tones.length;
+ doc.hidden=true;events.visibilitychange();check(!live.size,"stop when hidden");
+ phase="hidden";const old=[...timers.keys()][0]();
+ phase="visible";doc.hidden=false;events.visibilitychange();
+ const waiting={id:"return",incoming:false,state:"ringing",mode:"audio"};
+ resolveOld({enabled:true,call:waiting});await old;await flush();
+ check(tones.length===count&&resolveNew,"stale background poll cannot resume");
+ const next=outcome==="cancelled"?null:{...waiting,state:outcome==="accepted"?"accepted":"ringing",expires:Date.now()+(outcome==="expired"?-1:20000)};
+ resolveNew({enabled:true,call:next});await flush();
+ check(tones.length===count+Number(outcome==="ringing")&&live.size===Number(outcome==="ringing"),"return "+outcome);
+ if(outcome==="accepted")check(find("mic")&&!find("ringtone"),"conversation controls preserved");
+ caller.stop();check(!live.size&&!timers.size,"return cleanup");
+}
+// Each direction uses a new signed-in controller with a synthetic current-call response.
+for(const [device,caller] of [["iPhone","iPad"],["iPad","iPhone"]]){
+ for(const warm of [false,true]){
+  let resumes=0;
+  class IncomingAudio extends ReadyAudio {resume(){resumes++;super.resume();}}
+  const globals=device==="iPad"?{webkitAudioContext:IncomingAudio}:{AudioContext:IncomingAudio};
+  const create=buildController(doc,doc,nav,globals,Peer,()=>false,schedule,cancel,schedule,cancel);
+  current=null;const before=tones.length;
+  const incoming=create({lang:()=>"ru",peerAvatar:()=>null,api:async()=>({enabled:true,call:current})});
+  incoming.begin();await flush();
+  const refresh=[...timers.keys()][0];
+  if(warm){events.click({isTrusted:true});await flush();}
+  current={id:device,mode:"audio",incoming:true,alias:caller,state:"ringing",expires:Date.now()+30000};
+  await refresh();await refresh();
+  const screen=find("screen");
+  check(screen.classList["ak-call-incoming"]&&find("status").textContent==="Входящий звонок"&&find("name").textContent===caller,"caller identity "+device);
+  check(doc.body.children.filter(el=>el.children.length&&el.className==="ak-call-screen").length===1,"one dialog");
+  check(find("audio").children[0].textContent==="Ответить"&&find("end").children[0].textContent==="Отклонить","visible choices");
+  check(tones.length===before+Number(warm)&&resumes===Number(warm),"no autoplay "+device);
+  await gesture();
+  check(tones.at(-1)==="520,660"&&resumes===1&&live.size===1,"incoming oscillator "+device);
+  if(device==="iPhone"&&warm){await click(find("audio"));check(!screen.classList["ak-call-incoming"]&&find("mic"),"answered");}
+  else if(device==="iPhone"){current=null;await refresh();}
+  else if(warm)await click(find("end"));
+  else {const deadline=[...timers].find(([,ms])=>ms>10000);deadline[0]();}
+  check(!find("ringtone")&&!live.size,"incoming dismissed "+device);
+  incoming.stop();check(!timers.size,"incoming cleanup");
+ }
+}
+// Test the same settings controls mounted in the chat, with prefixed Web Audio.
+const saved=new Map(),gains=[];
+class MeteredAudio extends ReadyAudio {
+ createGain(){
+  const trace=[];gains.push(trace);
+  const add=(value,time)=>trace.push([value,time]);
+  return {gain:{setValueAtTime:add,linearRampToValueAtTime:add},connect(){},disconnect(){}};
+ }
+}
+for(const mode of ["save","restore","blocked"]){
+ const globals={webkitAudioContext:MeteredAudio};
+ Object.defineProperty(globals,"localStorage",{get(){
+  if(mode==="blocked")throw Error("storage disabled");
+  return {getItem:key=>saved.get(key),setItem:(key,value)=>saved.set(key,value)};
+ }});
+ const build=buildController(doc,doc,nav,globals,Peer,()=>false,schedule,cancel,schedule,cancel);
+ current=null;
+ const phone=build({lang:()=>"ru",peerAvatar:()=>null,api:async()=>({enabled:true,call:current})});
+ const panel=phone.volumeControl();
+ phone.begin();await flush();
+ const slider=panel.querySelector(".ak-ring-volume"),preview=panel.querySelector(".ak-ring-preview");
+ check(!panel.hidden&&slider.value===(mode==="restore"?"60":"80"),"device preference "+mode);
+ const before=gains.length;
+ await click(preview,false);check(gains.length===before,"no synthetic preview");
+ slider.value=mode==="blocked"?"100":"60";slider.oninput();
+ check(!!panel.querySelector(".ak-ring-storage").textContent===(mode==="blocked"),"storage fallback");
+ await click(preview);
+ const peak=Number(slider.value)/160;
+ check(live.size===1&&gains.at(-1)[1][0]===peak,"preview level");
+ await click(preview);check(live.size===1,"no overlapping previews");
+ if(mode==="restore"){
+  const finish=[...timers].find(([,delay])=>delay===500)[0];finish();
+  check(!live.size&&timers.size===1,"preview stops after one pair");
+ }
+ current={id:"preview-interrupt",mode:"audio",state:"ringing",incoming:true};
+ await [...timers.keys()][0]();
+ check(live.size===1&&gains.at(-1)[1][0]===peak,"incoming replaces preview");
+ phone.stop();check(!timers.size&&!live.size,"preview cleanup");
+}
+// Preview also works without a Web Audio constructor.
+{
+ let peak=0,plays=0,pauses=0;
+ const globals={Audio:class{play(){plays++;}pause(){pauses++;}removeAttribute(){}load(){}},
+  Blob:class{constructor([bytes]){peak=bytes.slice(44).reduce((p,n)=>Math.max(p,Math.abs(n-128)),0);}},
+  URL:{createObjectURL:()=>"blob:preview",revokeObjectURL(){}}};
+ const create=buildController(doc,doc,nav,globals,Peer,()=>false,schedule,cancel,schedule,cancel);
+ const phone=create({lang:()=>"ru",peerAvatar:()=>null,api:async()=>({enabled:true})});
+ phone.begin();await flush();
+ const panel=phone.volumeControl(),preview=panel.querySelector(".ak-ring-preview");
+ await click(preview,false);check(!plays,"trusted WAV preview only");
+ await click(preview);check(peak===64&&plays===1,"default WAV preview");
+ doc.hidden=true;events.visibilitychange();doc.hidden=false;
+ check(pauses===1&&timers.size===1,"hidden WAV preview stops");
+ phone.stop();
+}
+// A single combined capture per deliberate Answer. No capture while ringing or rendering.
+for(const mode of ["audio","video"])for(const finish of ["answer","endDuringGrant","denyThenRetry"]){
+ const captures=[],tracks=[],submissions=[];
+ let grant,stale,deferPoll=false;
+ class IncomingStream{
+  constructor(){this.tracks=[];}
+  getTracks(){return this.tracks;}
+  getVideoTracks(){return this.tracks.filter(t=>t.kind==="video");}
+  getAudioTracks(){return this.tracks.filter(t=>t.kind==="audio");}
+ }
+ const mediaDevices={getUserMedia(options){
+  captures.push(options);
+  if(finish==="denyThenRetry"&&captures.length===1)return Promise.reject({name:"NotAllowedError"});
+  return new Promise(resolve=>{grant=()=>{
+   const acquired=new IncomingStream();
+   for(const kind of ["audio","video"])if(options[kind]){
+    const t={kind,enabled:true,readyState:"live",stop(){this.readyState="ended";}};
+    tracks.push(t);acquired.tracks.push(t);
+   }
+   resolve(acquired);
+  };});
+ }};
+ const create=Function("document","window","navigator","globalThis","RTCPeerConnection","hasAvatar","setInterval","clearInterval","setTimeout","clearTimeout","MediaStream","callFailureText",body+"\nreturn createCallController;")
+  (doc,doc,{mediaDevices,onLine:true},{},Peer,()=>false,schedule,cancel,schedule,cancel,IncomingStream,()=>"Permission denied");
+ const makeElement=doc.createElement;doc.createElement=tag=>Object.assign(element(tag),{play:async()=>{}});
+ const invitation={id:"answer",mode,incoming:true,state:"ringing"};
+ const receiver=create({lang:()=>"ru",peerAvatar:()=>null,api:async route=>{
+  if(route==="calls/current"){
+   if(deferPoll)return new Promise(resolve=>stale=()=>resolve({enabled:true,call:{...invitation}}));
+   return {enabled:true,call:{...invitation,state:submissions.length?"accepted":"ringing"}};
+  }
+  if(route==="calls/accept")submissions.push(route);
+  return {};
+ }});
+ receiver.begin();await flush();
+ const refresh=[...timers.keys()][0];await refresh();await refresh();
+ const answer=find("audio");
+ await click(answer,false);check(captures.length===0,"no capture before trusted answer");
+ if(finish==="denyThenRetry"){
+  await click(answer);await refresh();
+  check(captures.length===1&&!answer.disabled&&!submissions.length,"retry only after explicit tap");
+ }
+ deferPoll=true;const inFlight=refresh();
+ const count=captures.length;
+ const first=click(answer);await click(answer);await first;
+ check(captures.length===count+1&&captures.every(p=>p.audio===true&&p.video===(mode==="video")),"one correct capture per answer "+mode);
+ if(finish==="endDuringGrant")await click(find("end"));
+ grant();await flush();stale();await inFlight;deferPoll=false;
+ if(finish!=="endDuringGrant"){
+  check(!find("audio")&&find("mic"),"stale poll cannot restore answer");
+  await click(answer);await refresh();await refresh();
+  check(captures.length===count+1&&submissions.length===1,"no recapture on rerender");
+  await click(find("end"));
+ }else check(!submissions.length,"no accept after cancellation");
+ check(tracks.length===(mode==="video"?2:1)&&tracks.every(t=>t.readyState==="ended"),"all local tracks stopped");
+ receiver.stop();doc.createElement=makeElement;
+}
+// Sample the actual gain commands and generated WAV, independent of speaker routing.
+const measure=async (source,level=80)=>{
+ let bytes,points=[],frequencies=[],period;
+ const globals={Blob:class {constructor([data]){bytes=data;}},URL:{createObjectURL:()=>"blob:test",revokeObjectURL(){}},Audio:class{play(){} pause(){} removeAttribute(){} load(){}}};
+ const build=Function("globalThis","setTimeout","clearTimeout",source.slice(source.indexOf("export function createCallRinger"),source.indexOf("// A transient WebRTC")).replace("export ","")+"\nreturn createCallRinger;")(globals,()=>1,()=>{});
+ const param={setValueAtTime:(v,t)=>points.push([t,v]),linearRampToValueAtTime:(v,t)=>points.push([t,v])};
+ const context={state:"running",currentTime:0,createGain:()=>({gain:param,connect(){},disconnect(){}}),createOscillator:()=>({frequency:{setValueAtTime:f=>frequencies.push(f)},connect(){},disconnect(){},start(){},stop(){}})};
+ const r=build({makeContext:()=>context,volume:()=>level,schedule:(fn,ms)=>{period=ms;return 1;},cancel(){},clock:()=>0});
+ function stats(samples,n){
+  const rms=a=>Math.sqrt(a.reduce((s,x)=>s+x*x,0)/a.length);
+  const db=v=>+(20*Math.log10(v)).toFixed(2);
+  const peak=samples.reduce((p,x)=>Math.max(p,Math.abs(x)),0);
+  return {peak,peakDB:db(peak),burstDB:db(rms(samples.slice(0,n))),cycleDB:db(rms(samples))};
+ }
+ function render(outgoing){
+  points=[];frequencies=[];r.setRinging(true,45000,outgoing);
+  const data=[];let phase=0;
+  for(let i=0;i<period*8;i++){
+   const t=i/8000,k=points.findIndex(([at])=>at>t);
+   let amp=0;
+   if(k>0){const [a,x]=points[k-1],[b,y]=points[k];amp=x+(y-x)*(t-a)/(b-a);}
+   data.push(amp*Math.sin(phase));phase+=2*Math.PI*frequencies[!outgoing&&t>=.24?1:0]/8000;
+  }
+  return stats(data,outgoing?7920:3440);
+ }
+ await r.arm();const outgoing=render(true),incoming=render(false);
+ await r.playLocal();const wav=stats([...bytes.slice(44)].map(x=>(x-128)/128),3440);r.dispose();
+ return {outgoing,incoming,wav};
+};
+for(const level of [10,80,100]){
+ const {outgoing,incoming,wav}=await measure(source,level);
+ check(outgoing.peak===.12&&outgoing.cycleDB===-27.79,"unchanged ringback");
+ check(incoming.peak===level/160&&wav.peak===level/160&&wav.peak<=.625,"headroom and volume scaling");
+ check(Math.abs(incoming.cycleDB-wav.cycleDB)<.05,"consistent levels");
+ if(level===80)check(incoming.cycleDB===-18.05,"default incoming RMS");
+}
+console.log("PASS synthetic call controls, capture permissions, ringing and signal levels");

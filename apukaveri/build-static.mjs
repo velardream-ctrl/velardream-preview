@@ -3,6 +3,9 @@ import { copyFile, mkdir, rm, writeFile, readFile } from "node:fs/promises";
 
 const root = new URL("./", import.meta.url);
 const server = process.argv.includes("--server");
+const callsRC=process.argv.includes("--calls-rc");
+if(callsRC&&!server)throw Error("--calls-rc requires --server");
+const classic=callsRC?await (await import("./compat/build.mjs")).classicClient(root):null;
 const output = new URL(server ? "./server-build/" : "./public-build/", root);
 await mkdir(output, { recursive: true });
 const files = [
@@ -47,8 +50,14 @@ if (server) {
   for (const file of [...files].sort()) {
     hash.update(file+"\0");hash.update(await readFile(new URL(file,root)));hash.update("\0");
   }
+  if(classic)hash.update("classic-client-v1\0").update(classic);
   const version=hash.digest("hex").slice(0,20);
-  const html=await readFile(new URL("sandbox.html",root),"utf8");
+  let html=await readFile(new URL("sandbox.html",root),"utf8");
+  if(classic){
+    const moduleTag='<script type="module" src="sandbox.mjs"></script>';
+    if(html.split(moduleTag).length!==2)throw Error("Expected one cabinet entry");
+    html=html.replace(moduleTag,'<script defer src="sandbox.mjs"></script>');
+  }
   const marker='<meta name="apukaveri-release" content="dev">';
   if(!html.includes(marker))throw Error("Missing application release marker");
   await writeFile(new URL("sandbox.html",output),html.replace(marker,'<meta name="apukaveri-release" content="'+version+'">').replace('src="sandbox.mjs"','src="sandbox.mjs?v='+version+'"'));
@@ -57,6 +66,7 @@ if (server) {
   await writeFile(new URL("admin.html",output),adminHtml.replace(marker,'<meta name="apukaveri-release" content="'+version+'">').replace('src="/owner.mjs"','src="/owner.mjs?v='+version+'"'));
   // Version local static imports, so a fresh shell cannot reuse older module URLs.
   for(const file of files.filter(f=>f.endsWith(".mjs"))){
+    if(classic&&file==="sandbox.mjs"){await writeFile(new URL(file,output),classic);continue;}
     const source=await readFile(new URL(file,root),"utf8");
     const versioned=source.replace(/(\bfrom\s*|\bimport\s*)(["'])(\.\/[^"'?]+\.mjs)\2/g,(all,prefix,quote,relative)=>files.includes(relative.slice(2))?prefix+quote+relative+"?v="+version+quote:all);
     await writeFile(new URL(file,output),versioned);
