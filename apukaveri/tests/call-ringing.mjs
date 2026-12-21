@@ -255,7 +255,7 @@ for(const mode of ["save","restore","blocked"]){
  slider.value=mode==="blocked"?"100":"60";slider.oninput();
  check(!!panel.querySelector(".ak-ring-storage").textContent===(mode==="blocked"),"storage fallback");
  await click(preview);
- const peak=Number(slider.value)/160;
+ const peak=mode==="blocked" ? .875:.375;
  check(live.size===1&&gains.at(-1)[1][0]===peak,"preview level");
  await click(preview);check(live.size===1,"no overlapping previews");
  if(mode==="restore"){
@@ -369,10 +369,11 @@ const measure=async (source,level=80)=>{
  await r.playLocal();const wav=stats([...bytes.slice(44)].map(x=>(x-128)/128),3440);r.dispose();
  return {outgoing,incoming,wav};
 };
-for(const level of [10,80,100]){
+for(const level of [10,80,90,100]){
  const {outgoing,incoming,wav}=await measure(source,level);
  check(outgoing.peak===.12&&outgoing.cycleDB===-27.79,"unchanged ringback");
- check(incoming.peak===level/160&&wav.peak===level/160&&wav.peak<=.625,"headroom and volume scaling");
+ const peak=level>80 ? .5+(level-80)*.01875:level/160;
+ check(incoming.peak===peak&&wav.peak===peak&&wav.peak<=.875,"headroom and volume scaling");
  check(Math.abs(incoming.cycleDB-wav.cycleDB)<.05,"consistent levels");
  if(level===80)check(incoming.cycleDB===-18.05,"default incoming RMS");
 }

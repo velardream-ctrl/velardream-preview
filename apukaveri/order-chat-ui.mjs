@@ -246,11 +246,13 @@ export function callFailureText(locale,phase,error){
 export function createCallRinger({makeContext=()=>{const C=globalThis.AudioContext||globalThis.webkitAudioContext;return C?new C():null;},schedule=setInterval,cancel=clearInterval,clock=()=>Date.now(),onChange=()=>{},onStop=()=>{},volume=()=>80}={}){
  let context=null,outgoing=false,failed=false,active=false,interval=null,until=0;
  // Same peak and envelope for the incoming oscillator and 8-bit PCM fallback.
- // 80% = 0.50 peak. Even 100% leaves 4.08 dB of digital headroom.
+ // 80% = 0.50 peak. Even 100% leaves 1.16 dB of digital headroom.
  const attack=.02,holdEnd=.16,noteEnd=.19,secondAt=.24;
  function incomingPeak(){
   const level=volume();
-  return (Number.isFinite(level)?Math.min(100,Math.max(10,level)):80)/160;
+  const percent=Number.isFinite(level)?Math.min(100,Math.max(10,level)):80;
+  // Keep existing low levels and the default unchanged. 100% = 112/128 in PCM.
+  return percent<=80?percent/160:.5+(percent-80)*.01875;
  }
  // Local mono PCM wave, including the gap between rings. No fetch or microphone.
  function ringWave(){
