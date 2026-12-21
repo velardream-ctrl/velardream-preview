@@ -362,17 +362,27 @@ try{
      assert.equal(await b.evaluate(()=>location.hash),"#home");
      await b.waitForFunction(()=>window.__ringStarts>0);
      assert.equal(callEvents.filter(e=>e.label==="helper"&&e.path==="/api/calls/accept").length,0);
-     await b.evaluate(()=>Object.defineProperty(navigator.mediaDevices,"getUserMedia",{configurable:true,value:async()=>{throw new DOMException("PRIVATE_FIXTURE","NotAllowedError");}}));
+     await b.evaluate(()=>{
+      const native=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+      window.__answerCaptures=[];
+      Object.defineProperty(navigator.mediaDevices,"getUserMedia",{configurable:true,value:async opts=>{
+       window.__answerCaptures.push(opts);
+       if(window.__answerCaptures.length===1)throw new DOMException("PRIVATE_FIXTURE","NotAllowedError");
+       return native(opts);
+      }});
+     });
      await b.locator('.ak-call-controls button[aria-label="Ответить"]').click();
      await b.locator(".ak-call-diagnostic[role=alert]").filter({hasText:"Разрешите доступ к микрофону"}).waitFor();
      assert.equal(await b.locator('.ak-call-controls button[aria-label="Ответить"]').isEnabled(),true);
      assert.equal(await b.locator(".ak-call-status").textContent(),"Входящий звонок");
      assert.equal(callEvents.filter(e=>e.label==="helper"&&e.path==="/api/calls/accept").length,0);
      assert.equal(await b.getByText("PRIVATE_FIXTURE",{exact:true}).count(),0);
-     await b.evaluate(()=>{delete navigator.mediaDevices.getUserMedia;});
+     assert.deepEqual(await b.evaluate(()=>window.__answerCaptures),[{audio:true,video:false}]);
      await b.locator('.ak-call-controls button[aria-label="Ответить"]').click();
      await b.locator(".ak-call-diagnostic").waitFor({state:"hidden"});
      await dialog.waitFor({state:"detached"});
+     assert.deepEqual(await b.evaluate(()=>window.__answerCaptures),[{audio:true,video:false},{audio:true,video:false}]);
+     await b.evaluate(()=>{delete navigator.mediaDevices.getUserMedia;delete window.__answerCaptures;});
      console.log("PASS Chromium: permission failure leaves incoming call available for retry");
      for(const page of [a,b])await page.waitForFunction(()=>/^\d+:\d\d$/.test(document.querySelector(".ak-call-status")?.textContent||""),{},{timeout:30000});
      assert.equal(await b.evaluate(()=>location.hash),"#home");await b.goto(base+"/#chat");await b.waitForFunction(()=>/^\d+:\d\d$/.test(document.querySelector(".ak-call-status")?.textContent||""));
@@ -387,14 +397,60 @@ try{
      const ended=a.waitForResponse(r=>new URL(r.url()).pathname==="/api/calls/end"&&r.request().method()==="POST");
      await a.locator(".ak-call-controls .ak-call-end").click();assert.equal((await ended).status(),200);await b.locator(".ak-call-screen").waitFor({state:"detached"});
      console.log("PASS Chromium: connected audio call, mute, hangup");
+     await b.evaluate(()=>{
+      const native=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+      window.__videoCaptures=[];
+      Object.defineProperty(navigator.mediaDevices,"getUserMedia",{configurable:true,value:async opts=>{
+       window.__videoCaptures.push(opts);return native(opts);
+      }});
+     });
+     // Real RTCRtpSender and video tracks, two synthetic identities on the CI camera.
+     await a.evaluate(()=>{
+      const devices=navigator.mediaDevices,acquire=devices.getUserMedia.bind(devices);
+      Object.defineProperty(devices,"enumerateDevices",{configurable:true,value:async()=>["user","environment"].map(deviceId=>({deviceId,kind:"videoinput"}))});
+      Object.defineProperty(devices,"getUserMedia",{configurable:true,value:async options=>{
+       const face=options.video?.facingMode?.exact||"user";
+       const media=options.audio===false?new MediaStream([document.querySelector(".ak-call-local").srcObject.getVideoTracks()[0].clone()]):await acquire(options);
+       const track=media.getVideoTracks()[0];
+       if(track){
+        const settings=track.getSettings.bind(track);
+        track.getSettings=()=>({...settings(),deviceId:face,facingMode:face});
+       }
+       return media;
+      }});
+     });
      await a.locator(".ak-call-actions .ak-call-video").click();await b.locator('.ak-call-controls button[aria-label="Ответить"]').click();
      try{for(const page of [a,b]){
       await page.locator(".ak-call-video-active").waitFor({timeout:30000});
       await page.waitForFunction(()=>{const v=document.querySelector(".ak-call-remote");return v?.srcObject?.getVideoTracks().some(t=>t.readyState==="live")&&v.videoWidth>0&&v.videoHeight>0;},{},{timeout:30000});
      }}catch(err){console.log("Synthetic call HTTP statuses",JSON.stringify(callEvents));for(const [page,label] of [[a,"customer"],[b,"helper"]])console.log(label,await page.evaluate(()=>{const v=document.querySelector(".ak-call-remote"),l=document.querySelector(".ak-call-local");return {status:document.querySelector(".ak-call-status")?.textContent||null,remoteTracks:v?.srcObject?.getTracks().map(t=>({kind:t.kind,state:t.readyState,muted:t.muted})),localTracks:l?.srcObject?.getTracks().map(t=>({kind:t.kind,state:t.readyState})),width:v?.videoWidth||0,height:v?.videoHeight||0};}));throw err;}
      console.log("PASS Chromium: two-way video frames received");
-     await a.locator('.ak-call-controls button[aria-label="Камера"]').click();await b.locator(".ak-call-avatar").waitFor();assert.equal(await b.locator(".ak-call-remote").isVisible(),false);
+     const flip=a.getByRole("button",{name:"Переключить камеру",exact:true});
+     await flip.waitFor();
+     await a.evaluate(()=>{window.__callMic=document.querySelector(".ak-call-local").srcObject.getAudioTracks()[0];});
+     const initialSize=a.viewportSize();
+     for(const width of [320,375,390,768]){
+      await a.setViewportSize({width,height:844});
+      assert.ok(await a.locator(".ak-call-controls").evaluate(row=>{
+       const boxes=Array.from(row.querySelectorAll(".ak-call-action"),button=>button.getBoundingClientRect());
+       return boxes.length===4&&boxes.every((r,i)=>r.width>=44&&r.height>=44&&r.left>=0&&r.right<=innerWidth+1&&
+        r.bottom<=innerHeight+1&&Math.abs(r.top-boxes[0].top)<1&&(!i||r.left>=boxes[i-1].right));
+      }),"in-call buttons fit "+width);
+     }
+     await a.setViewportSize(initialSize);
+     for(const face of ["environment","user"]){
+      await flip.click();
+      await a.waitForFunction(expected=>{
+       const media=document.querySelector(".ak-call-local").srcObject;
+       return media.getVideoTracks()[0].getSettings().facingMode===expected&&media.getAudioTracks()[0]===window.__callMic&&window.__callMic.readyState==="live";
+      },face);
+      await b.waitForFunction(()=>document.querySelector(".ak-call-remote")?.srcObject?.getVideoTracks().some(t=>!t.muted&&t.readyState==="live"));
+     }
+     await a.evaluate(()=>{delete navigator.mediaDevices.getUserMedia;delete navigator.mediaDevices.enumerateDevices;delete window.__callMic;});
+     await a.locator('.ak-call-controls button[aria-label="Камера"]').click();await b.locator(".ak-call-avatar").waitFor();assert.equal(await b.locator(".ak-call-remote").isVisible(),false);assert.equal(await flip.isDisabled(),true);
      await a.locator('.ak-call-controls button[aria-label="Камера"]').click();await b.locator(".ak-call-video-active").waitFor();await b.waitForFunction(()=>document.querySelector(".ak-call-remote")?.videoWidth>0);
+     assert.deepEqual(await b.evaluate(()=>window.__videoCaptures),[{audio:true,video:true}]);
+     await b.evaluate(()=>{delete navigator.mediaDevices.getUserMedia;delete window.__videoCaptures;});
      console.log("PASS Chromium: camera off/on and peer avatar fallback");
      await b.locator(".ak-call-controls .ak-call-end").click();await a.locator(".ak-call-screen").waitFor({state:"detached"});
      // Reverse direction, fresh receiver outside chat and no prior gesture.
