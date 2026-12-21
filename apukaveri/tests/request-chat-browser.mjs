@@ -361,6 +361,7 @@ try{
      }
      assert.equal(await b.evaluate(()=>location.hash),"#home");
      await b.waitForFunction(()=>window.__ringStarts>0);
+     assert.equal(await b.locator(".ak-ring-last").getAttribute("data-state"),"scheduled");
      assert.equal(callEvents.filter(e=>e.label==="helper"&&e.path==="/api/calls/accept").length,0);
      await b.evaluate(()=>Object.defineProperty(navigator.mediaDevices,"getUserMedia",{configurable:true,value:async()=>{throw new DOMException("PRIVATE_FIXTURE","NotAllowedError");}}));
      await b.locator('.ak-call-controls button[aria-label="Ответить"]').click();
@@ -408,8 +409,10 @@ try{
      assert.equal(await a.evaluate(()=>window.__ringStarts),0);
      assert.equal(await reverse.locator("button").count(),2);
      assert.equal(await reverse.locator(".ak-call-ringtone").count(),0);
+     assert.equal(await a.locator(".ak-ring-last").getAttribute("data-state"),"cold");
      await reverse.locator(".ak-call-name").click();
      await a.waitForFunction(()=>window.__ringStarts>0);
+     await a.waitForFunction(()=>document.querySelector(".ak-ring-last")?.dataset.state==="scheduled");
      await reverse.getByRole("button",{name:"Отклонить",exact:true}).click();
      await reverse.waitFor({state:"detached"});
      await b.locator(".ak-call-screen").waitFor({state:"detached"});

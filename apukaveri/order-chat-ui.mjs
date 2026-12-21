@@ -245,6 +245,7 @@ export function callFailureText(locale,phase,error){
 // AudioContext is created/resumed only by a trusted user gesture. Never bypass autoplay policy.
 export function createCallRinger({makeContext=()=>{const C=globalThis.AudioContext||globalThis.webkitAudioContext;return C?new C():null;},schedule=setInterval,cancel=clearInterval,clock=()=>Date.now(),onChange=()=>{},onStop=()=>{},volume=()=>80}={}){
  let context=null,outgoing=false,failed=false,active=false,interval=null,until=0;
+ let audioIssue="",pulseAt=null;
  // Same peak and envelope for the incoming oscillator and 8-bit PCM fallback.
  // 80% = 0.50 peak. Even 100% leaves 1.16 dB of digital headroom.
  const attack=.02,holdEnd=.16,noteEnd=.19,secondAt=.24;
@@ -293,22 +294,23 @@ export function createCallRinger({makeContext=()=>{const C=globalThis.AudioConte
    audio=new globalThis.Audio();
    media=audio;audio.loop=true;
    mediaUrl=globalThis.URL.createObjectURL(ringWave());
-   audio.onerror=()=>{if(media===audio){releaseMedia();onChange();}};
+   audio.onerror=()=>{if(media===audio){audioIssue="failed";releaseMedia();sync();onChange();}};
    audio.src=mediaUrl;
    limitMedia();
    await audio.play();
    if(media!==audio)return false;
    playing=true;return true;
-  }catch{if(media===audio)releaseMedia();return false;}
+  }catch(error){if(media===audio){audioIssue=error?.name==="NotAllowedError"?"blocked":"failed";releaseMedia();}return false;}
  }
  const nodes=new Set();
  function release(node){if(!nodes.delete(node))return;try{node.osc.disconnect();}catch{}try{node.gain.disconnect();}catch{}}
  function stop(){active=false;until=0;releaseMedia();silence();onStop();}
- function silence(){if(interval!==null){cancel(interval);interval=null;}for(const node of [...nodes]){node.osc.onended=null;try{node.osc.stop();}catch{}release(node);}}
+ function silence(){pulseAt=null;if(interval!==null){cancel(interval);interval=null;}for(const node of [...nodes]){node.osc.onended=null;try{node.osc.stop();}catch{}release(node);}}
  function pulse(){
   if(!active)return;
   if(clock()>=until){stop();return;}
   if(context?.state!=="running")return;
+  if(!outgoing&&pulseAt&&clock()-pulseAt.wall>800&&context.currentTime<=pulseAt.audio){onChange();return;}
   let node;
   try{
    const t=context.currentTime,osc=context.createOscillator(),gain=context.createGain();
@@ -331,6 +333,7 @@ export function createCallRinger({makeContext=()=>{const C=globalThis.AudioConte
     note(520,t);note(660,t+secondAt);
    }
    osc.connect(gain);gain.connect(context.destination);osc.start(t);osc.stop(t+Math.max(.001,duration));
+   if(!outgoing)pulseAt={wall:clock(),audio:t};
   }catch{failed=true;silence();onChange();}
  }
  function sync(){
@@ -348,7 +351,7 @@ export function createCallRinger({makeContext=()=>{const C=globalThis.AudioConte
  }
  async function arm(){
   try{
-   failed=false;
+   failed=false;audioIssue="";
    if(!context||context.state==="closed"){
     const created=makeContext();
     if(!created)return false;
@@ -364,10 +367,24 @@ export function createCallRinger({makeContext=()=>{const C=globalThis.AudioConte
    if(c.state!=="running")await c.resume();
    if(context!==c||c.state!=="running")return false;
    sync();return !failed;
-  }catch{return false;}
+  }catch(error){
+   audioIssue=error?.name==="NotAllowedError"?"blocked":"failed";return false;
+  }
+ }
+ function signalState(){
+  if(playing)return "wav";
+  if(media)return "pending";
+  if(interval!==null&&context?.state==="running"){
+   if(pulseAt&&clock()-pulseAt.wall>800&&context.currentTime<=pulseAt.audio)return "stalled";
+   return "scheduled";
+  }
+  if(failed)return "failed";
+  if(audioIssue)return audioIssue;
+  if(!context)return "cold";
+  return context.state==="interrupted"?"interrupted":"suspended";
  }
  function dispose(){stop();const c=context;context=null;if(c)c.onstatechange=null;try{Promise.resolve(c?.close()).catch(()=>{});}catch{}}
- return {get ready(){return media?playing:!failed&&context?.state==="running";},playLocal,releaseMedia,arm,setRinging,stop,dispose};
+ return {signalState,get ready(){return media?playing:!failed&&context?.state==="running";},playLocal,releaseMedia,arm,setRinging,stop,dispose};
 
 }
 // A transient WebRTC disconnect is not a terminal failure. One bounded grace period per outage.
@@ -420,18 +437,52 @@ function createCallController({api,lang,peerAvatar,onEnabled,onNotice,beforeMedi
   if(soundAttempt!==null)clearTimeout(soundAttempt);
   soundAttempt=null;
  }
- function enableIncomingSound(event){
-  if(!event.isTrusted||ringer.ready||soundAttempt!==null||!timer||!enabled||working||document.hidden||navigator.onLine===false)return;
+ // Session-only diagnostics. No call IDs, names, media, storage or telemetry.
+ const ringMessages={
+  ru:{none:"Входящих за сеанс нет",received:"Вызов получен",expired:"Срок вызова истёк",hidden:"Страница скрыта",offline:"Нет сети",cold:"Нужно касание",suspended:"Звук приостановлен",interrupted:"Звук прерван",pending:"Запуск звука…",blocked:"Браузер запретил звук",failed:"Ошибка запуска",timeout:"Запуск не завершён",stalled:"Аудиочасы не идут",scheduled:"Сигнал Web Audio запланирован",wav:"Запущен WAV",dialog:"Окно создано",hint:"Если не слышно, коснитесь имени"},
+  fi:{none:"Ei saapuvia puheluja tässä istunnossa",received:"Puhelu saapui",expired:"Puhelu vanheni",hidden:"Sivu piilossa",offline:"Ei verkkoyhteyttä",cold:"Kosketus tarvitaan",suspended:"Ääni keskeytetty",interrupted:"Ääni katkesi",pending:"Käynnistetään…",blocked:"Selain esti äänen",failed:"Käynnistys epäonnistui",timeout:"Käynnistys viipyy",stalled:"Äänikello pysähtyi",scheduled:"Web Audio ajastettu",wav:"WAV käynnistyi",dialog:"Puheluikkuna luotu",hint:"Jos et kuule ääntä, kosketa nimeä"},
+  en:{none:"No incoming calls this session",received:"Incoming event received",expired:"Call expired",hidden:"Page hidden",offline:"Offline",cold:"Tap needed",suspended:"Audio suspended",interrupted:"Audio interrupted",pending:"Starting audio…",blocked:"Browser blocked playback",failed:"Playback failed",timeout:"Playback timed out",stalled:"Audio clock stalled",scheduled:"Web Audio tone scheduled",wav:"WAV playback started",dialog:"Dialog created",hint:"If silent, tap the name"}
+ };
+ let lastRing="none",ringHint=null,timedOut=false;
+ function paintRingState(){
+  const labels=ringMessages[lang()]||ringMessages.en;
+  const info=volumePanel?.querySelector(".ak-ring-last");
+  if(info){
+   info.dataset.state=lastRing;
+   const prefix=["none","received","expired"].includes(lastRing)?"":labels.dialog+" · ";
+   info.textContent=prefix+labels[lastRing];
+  }
+  if(ringHint){
+   ringHint.hidden=working||!call?.incoming||call.state!=="ringing"||["wav","pending","hidden","offline"].includes(lastRing)||(lastRing==="scheduled"&&!globalThis.Audio);
+   ringHint.textContent=labels.hint;
+  }
+ }
+ function observeIncoming(){
+  if(!working&&call?.incoming&&call.state==="ringing"&&overlay){
+   const state=ringer.signalState();
+   lastRing=document.hidden?"hidden":navigator.onLine===false?"offline":
+    state==="scheduled"||state==="wav"?state:soundAttempt!==null?"pending":timedOut?"timeout":state;
+  }
+  paintRingState();
+ }
+ function enableIncomingSound(event,explicit=false){
+  if(!event.isTrusted||soundAttempt!==null||!timer||!enabled||working||document.hidden||navigator.onLine===false)return;
   if(!call?.incoming||call.state!=="ringing"||Number.isFinite(call.expires)&&call.expires<=Date.now())return;
-  const local=!!globalThis.Audio&&(useLocal||!(globalThis.AudioContext||globalThis.webkitAudioContext));
+  const state=ringer.signalState();
+  // An advancing Web Audio clock cannot prove audibility. A deliberate tap can try WAV.
+  const alternate=explicit&&(state==="scheduled"||state==="stalled");
+  if(ringer.ready&&(!alternate||!globalThis.Audio))return;
+  const local=!!globalThis.Audio&&(alternate||useLocal||!(globalThis.AudioContext||globalThis.webkitAudioContext));
   function finish(ok){
    if(soundAttempt!==token)return;
    cancelAttempt();
-   if(!ok&&local)ringer.releaseMedia();
+   if(!ok&&local){ringer.releaseMedia();syncRinger();}
    useLocal=!ok&&!local;
+   observeIncoming();
   }
-  const token=setTimeout(()=>finish(false),2000);
-  soundAttempt=token;
+  timedOut=false;
+  const token=setTimeout(()=>{if(soundAttempt===token){timedOut=true;finish(false);}},2000);
+  soundAttempt=token;observeIncoming();
   // Only this gesture may start audio, never a timeout or a rejected promise.
   const result=local?ringer.playLocal():ringer.arm();
   result.then(finish,()=>finish(false));
@@ -484,13 +535,15 @@ function createCallController({api,lang,peerAvatar,onEnabled,onNotice,beforeMedi
     clearTimeout(token);
     if(!local)ringer.setRinging(true,Date.now()+600);
     if(!ringer.ready){fail();return;}
+    status.textContent=(ringMessages[lang()]||ringMessages.en)[ringer.signalState()];
     retryLocal=local;previewTimer=setTimeout(stopPreview,500);
    });
   };
-  panel.append(summary,slider,value,preview,note,status);
-  panel.hidden=!enabled;volumePanel=panel;return panel;
+  panel.append(summary,slider,value,preview,note,status,make("p","ak-ring-last"));
+  panel.hidden=!enabled;volumePanel=panel;paintRingState();return panel;
  }
  function updateSoundButton(){
+  observeIncoming();
   const button=controls?.querySelector(".ak-call-ringtone");
   if(!button)return;
   button.hidden=ringer.ready;
@@ -502,7 +555,7 @@ function createCallController({api,lang,peerAvatar,onEnabled,onNotice,beforeMedi
   const ringing=(!refreshOutgoing||call?.incoming)&&!!timer&&enabled&&!working&&!document.hidden&&navigator.onLine!==false&&call?.state==="ringing";
   ringer.setRinging(ringing,call?.expires,call?.incoming===false);updateSoundButton();
  }
- function clear(){stopPreview();cancelIncomingTimeout();refreshOutgoing=useLocal=triedSound=false;ringer.stop();epoch++;working=false;call=null;recovery.reset();pollRecovery.reset();negotiated=remoteApplied=false;started=0;failures=0;if(pc){pc.onconnectionstatechange=null;pc.ontrack=null;pc.close();pc=null;}stream?.getTracks().forEach(t=>t.stop());stream=null;remoteStream=null;if(remote)remote.srcObject=null;if(local)local.srcObject=null;overlay?.remove();overlay=remote=local=avatar=status=diagnostic=controls=null;}
+ function clear(){ringHint=null;timedOut=false;stopPreview();cancelIncomingTimeout();refreshOutgoing=useLocal=triedSound=false;ringer.stop();epoch++;working=false;call=null;recovery.reset();pollRecovery.reset();negotiated=remoteApplied=false;started=0;failures=0;if(pc){pc.onconnectionstatechange=null;pc.ontrack=null;pc.close();pc=null;}stream?.getTracks().forEach(t=>t.stop());stream=null;remoteStream=null;if(remote)remote.srcObject=null;if(local)local.srcObject=null;overlay?.remove();overlay=remote=local=avatar=status=diagnostic=controls=null;}
  function end(notice=false){const id=call?.id;clear();if(id){const request=api("calls/end",{id}).catch(()=>{});ending=request;request.finally(()=>{if(ending===request)ending=null;});}if(notice)onNotice?.(words().closed);}
  function reportFailure(phase,error){const text=callFailureText(lang(),phase,error);if(phase==="media"&&call?.incoming&&call.state==="ringing"&&diagnostic){diagnostic.textContent=text;diagnostic.hidden=false;}else onNotice?.(text,true);}
  function clearDiagnostic(){if(diagnostic){diagnostic.hidden=true;diagnostic.textContent="";}}
@@ -517,7 +570,11 @@ function createCallController({api,lang,peerAvatar,onEnabled,onNotice,beforeMedi
   if(!overlay){overlay=make("div","ak-call-screen");overlay.setAttribute("role","dialog");overlay.setAttribute("aria-modal","true");overlay.setAttribute("aria-label",w[call.mode]);
    remote=make("video","ak-call-remote");remote.autoplay=true;remote.playsInline=true;remote.hidden=true;
    local=make("video","ak-call-local");local.autoplay=true;local.playsInline=true;local.muted=true;local.hidden=true;
-   avatar=portrait(call);const identity=make("div","ak-call-identity");identity.append(make("p","ak-call-title",w[call.mode]),avatar,make("strong","ak-call-name",call.alias));status=make("p","ak-call-status");diagnostic=make("p","ak-call-diagnostic");diagnostic.setAttribute("role","alert");diagnostic.hidden=true;identity.append(status,diagnostic);controls=make("div","ak-call-controls");overlay.append(remote,local,identity,controls);document.body.append(overlay);
+   avatar=portrait(call);const identity=make("div","ak-call-identity");identity.append(make("p","ak-call-title",w[call.mode]),avatar,make("strong","ak-call-name",call.alias));status=make("p","ak-call-status");diagnostic=make("p","ak-call-diagnostic");diagnostic.setAttribute("role","alert");diagnostic.hidden=true;ringHint=make("p","ak-call-hint");ringHint.hidden=true;
+   identity.append(status,diagnostic,ringHint);
+   // A direct click target also receives taps on older touch Safari.
+   identity.onclick=event=>enableIncomingSound(event,true);
+   controls=make("div","ak-call-controls");overlay.append(remote,local,identity,controls);document.body.append(overlay);
   }
   overlay.classList.toggle("ak-call-incoming",!!incoming);
   overlay.setAttribute("aria-label",incoming?w.incoming+" · "+call.alias:w[call.mode]);
@@ -568,6 +625,10 @@ function createCallController({api,lang,peerAvatar,onEnabled,onNotice,beforeMedi
    if(!stream&&(data.call.state==="accepted"||!data.call.incoming)){ignoredCallId=data.call.id;if(call)clear();return;}
    if(call?.state==="accepted"&&data.call.state==="ringing")return;
    if(refreshOutgoing&&!document.hidden&&visibility===visibilityVersion)refreshOutgoing=false;
+   if(!call&&data.call.incoming&&data.call.state==="ringing"){
+    lastRing=Number.isFinite(data.call.expires)&&data.call.expires<=Date.now()?"expired":"received";
+    paintRingState();
+   }
    call=data.call;show();
    if(call?.state!=="accepted")return;
    if(!stream||!started&&call.accepted&&Date.now()-call.accepted>40000){fail();return;}
@@ -582,10 +643,10 @@ function createCallController({api,lang,peerAvatar,onEnabled,onNotice,beforeMedi
  }
  function unlockRinger(event){if(event.isTrusted&&timer&&enabled&&!working&&!document.hidden&&!call&&!ringer.ready)void ringer.arm().then(updateSoundButton);}
  document.addEventListener("click",event=>{
-  if(event.target?.closest?.(".ak-call-actions, .ak-call-controls"))return;
+  if(event.target?.closest?.(".ak-call-actions, .ak-call-controls, .ak-call-identity"))return;
   if(call?.incoming)enableIncomingSound(event);
   else unlockRinger(event);
- },true);document.addEventListener("pointerdown",unlockRinger,{passive:true});document.addEventListener("keydown",unlockRinger);
+ },true);document.addEventListener("touchend",unlockRinger,{passive:true});document.addEventListener("pointerdown",unlockRinger,{passive:true});document.addEventListener("keydown",unlockRinger);
  window.addEventListener("pagehide",()=>{if(stream||pc)end();else clear();ringer.dispose();});
  document.addEventListener("visibilitychange",()=>{
   stopPreview();visibilityVersion++;
@@ -600,7 +661,7 @@ function createCallController({api,lang,peerAvatar,onEnabled,onNotice,beforeMedi
   if(!event.isTrusted)return;
   unlockRinger(event);
   return start(info.order,mode,info.alias,info.peer,info.helper);
- }));return row;},begin(){if(!timer&&capable()){timer=setInterval(tick,1800);tick();}},stop(){if(timer)clearInterval(timer);timer=null;enabled=false;stunEnabled=false;ignoredCallId=null;if(stream||pc)end();else clear();ringer.dispose();},end};
+ }));return row;},begin(){if(!timer&&capable()){timer=setInterval(tick,1800);tick();}},stop(){lastRing="none";volumePanel=null;if(timer)clearInterval(timer);timer=null;enabled=false;stunEnabled=false;ignoredCallId=null;if(stream||pc)end();else clear();ringer.dispose();},end};
 }
 
 export function createOrderChat({api,getLocale,getUser,getOwnAvatar,getCategories,onViewHelper,resolveHelsinki,helsinkiDate,onChanged,onUnread,onList,onNotice}){

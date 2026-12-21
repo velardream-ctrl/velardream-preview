@@ -1,6 +1,7 @@
 // Run with node apukaveri/tests/call-ringing.mjs. Synthetic DOM and Web Audio only.
 import {readFileSync} from "node:fs";
 const source=readFileSync(new URL("../order-chat-ui.mjs",import.meta.url),"utf8");
+const signaling=readFileSync(new URL("../server/call-signaling.mjs",import.meta.url),"utf8");
 const check=(v,msg)=>{if(!v)throw Error(msg);};
 const timers=new Map(),events={},tones=[],live=new Set();
 let current=null,attempts=0,resolveEarly,broken=false;
@@ -340,6 +341,82 @@ for(const mode of ["audio","video"])for(const finish of ["answer","endDuringGran
  check(tracks.length===(mode==="video"?2:1)&&tracks.every(t=>t.readyState==="ended"),"all local tracks stopped");
  receiver.stop();doc.createElement=makeElement;
 }
+// Use the real /calls/current response mapper with an in-memory assigned-order fixture.
+// There is no network, live session, device registration, database or external logging.
+const currentApi=Function("voiceKey",signaling.replace(/^import .*$/gm,"").replaceAll("export async function","async function")+"\nreturn callApi;")(async()=>true);
+for(const [role,receiverId,callerId] of [["customer",11,22],["helper",22,11]]){
+ const record={caller:callerId,callee:receiverId,id:"fixture",order_id:7,mode:"video",state:"ringing",expires:Date.now()+30000};
+ const sql=query=>({run:async()=>{},first:async()=>{
+  if(query.includes("sqlite_master"))return {ok:1};
+  if(query.startsWith("SELECT c.*"))return record;
+  if(query.startsWith("SELECT customer,provider"))return {customer:11,provider:22};
+  if(query.startsWith("SELECT alias"))return {alias:"Test contact"};
+  throw Error("unexpected fixture query");
+ }});
+ const read=user=>currentApi({path:"/api/calls/current",post:false,user,sql,json:value=>value,now:Date.now(),
+  env:{invitationPilot:true,CALLS_PILOT_ENABLED:"true"},session:"fixture"});
+ const incoming=await read({id:receiverId,pilot_role:role});
+ const outgoing=await read({id:callerId,pilot_role:role==="customer"?"helper":"customer"});
+ check(incoming.call.incoming&&!outgoing.call.incoming&&incoming.call.peer===callerId,"direction "+role);
+ for(const path of ["cold","prepared","interrupted","blocked","stalled","silentRunning"]){
+  let context,wav=0,delivered=false;
+  class MobileAudio extends Audio {
+   constructor(){super();context=this;}
+   async resume(){
+    if(path==="blocked")throw Object.assign(Error("not exposed"),{name:"NotAllowedError"});
+    this.state="running";
+   }
+  }
+  const globals={webkitAudioContext:MobileAudio,Blob:class{},URL:{createObjectURL:()=>"blob:local",revokeObjectURL(){}},
+   Audio:class{play(){wav++;}pause(){wav--;}removeAttribute(){}load(){}}};
+  const create=buildController(doc,doc,nav,globals,Peer,()=>false,schedule,cancel,schedule,cancel);
+  const phone=create({lang:()=>"ru",peerAvatar:()=>null,api:async route=>{
+   check(route==="calls/current"||route==="calls/end","local fixture only");
+   return delivered?incoming:{enabled:true,call:null};
+  }});
+  const panel=phone.volumeControl(),last=panel.querySelector(".ak-ring-last");
+  phone.begin();await flush();
+  const refresh=[...timers.keys()][0];
+  check(last.dataset.state==="none","no invitation yet");
+  if(path==="prepared"||path==="interrupted"||path==="stalled"||path==="silentRunning"){
+   await click(panel.querySelector(".ak-ring-preview"));
+   const stop=[...timers].find(([,ms])=>ms===500)[0];stop();
+  }
+  delivered=true;await refresh();
+  check(find("screen")&&find("controls").children.length===2&&!find("ringtone"),"dialog, no extra action "+role);
+  if(path==="cold"||path==="blocked"){
+   check(!context&&!wav&&last.dataset.state==="cold","no gesture yet");
+   await click(find("identity"),false);check(!context&&!wav,"ignore untrusted gesture");
+   await click(find("identity"));
+  }
+  if(path==="interrupted"){
+   doc.hidden=true;events.visibilitychange();
+   check(last.dataset.state==="hidden"&&!live.size,"background stops");
+   context.state="interrupted";context.onstatechange();
+   doc.hidden=false;events.visibilitychange();await flush();
+   check(last.dataset.state==="interrupted"&&find("screen")&&!live.size,"foreground needs resume");
+   await click(find("identity"));
+  }
+  if(path==="stalled"){
+   const now=Date.now;
+   try{Date.now=()=>now()+1000;await refresh();}finally{Date.now=now;}
+   check(last.dataset.state==="stalled"&&live.size===1,"scheduled with stalled clock");
+  }
+  if(path==="silentRunning"){
+   context.currentTime=1;await refresh();
+   check(last.dataset.state==="scheduled"&&live.size===1,"scheduling is not proof of audibility");
+  }
+  if(path==="blocked"||path==="stalled"||path==="silentRunning"){
+   if(path==="blocked")check(last.dataset.state==="blocked"&&!live.size&&!wav,"browser refusal");
+   await click(find("identity"));
+   check(last.dataset.state==="wav"&&wav===1&&!live.size,"trusted fallback without overlap");
+  }else check(last.dataset.state==="scheduled"&&live.size===1&&!wav,"one scheduled oscillator");
+  check(!last.textContent.includes("Test contact")&&!last.textContent.includes("fixture"),"no personal details");
+  await click(find("end"));phone.stop();
+  check(!live.size&&!wav&&!timers.size,"teardown "+role+" "+path);
+ }
+}
+console.log("PASS both recipient roles: cold, preview, interruption, refusal, clock stall and manual WAV while running");
 // Sample the actual gain commands and generated WAV, independent of speaker routing.
 const measure=async (source,level=80)=>{
  let bytes,points=[],frequencies=[],period;
