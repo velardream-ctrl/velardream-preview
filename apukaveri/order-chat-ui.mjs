@@ -1,4 +1,4 @@
-import {DEFAULT_POLICY,readPolicy,detectTextLanguage} from "./translation-policy.mjs";
+import {copyDefaultPolicy,readPolicy,detectTextLanguage} from "./translation-policy.mjs";
 import {displayThumbnail,hasAvatar,avatarPreviewButton,uploadAvatarPhoto} from "./profile-tools.mjs";
 import {volunteerIcon} from "./service-categories.mjs";
 const chatListCopy={
@@ -105,7 +105,7 @@ const translationLabels={
  en:{translated:"Machine translation",original:"Show original",back:"Show translation",enable:"Automatically translate profiles",hint:"Chats, orders and support are translated only on request. Cloudflare AI processes the text; use invented test data. Translations may contain errors.",consent:"Allow this text to be sent to Cloudflare AI for translation? Use invented test data only.",limit:"Translation limit reached. Original remains available.",field:"Text is too long to translate.",unavailable:"Translation is currently unavailable.",same:"Text is already in the selected language.",loading:"Translating…",chars:"chars"}
 };
 let translationScope="",translationOn=false,translationAdmin=false,translationGeneration=0;
-let policy=structuredClone(DEFAULT_POLICY);
+let policy=copyDefaultPolicy();
 const translationNodes=new WeakMap(),translationMemory=new Map(),translationPending=new Map(),shown=new Set(),originalRequested=new Set();
 let translationObserver=null;
 const words=locale=>translationLabels[locale]||translationLabels.fi;
