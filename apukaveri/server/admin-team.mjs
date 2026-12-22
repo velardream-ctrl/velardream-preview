@@ -9,7 +9,20 @@ const validPassword=x=>typeof x==="string"&&x.length>=16&&x.length<=128;
 const randomToken=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),v=>v.toString(16).padStart(2,"0")).join("");
 const validToken=x=>typeof x==="string"&&/^[a-f0-9]{64}$/.test(x);
 const active="a.account_state='active' AND a.verified=1 AND (a.owner=1 OR (a.staff_role='admin' AND a.pilot_role IS NULL AND c.enabled=1))";
-export const teamReady=sql=>sql("SELECT 1 FROM sqlite_master WHERE type='table' AND name='admin_team_credentials'").first();
+// Resolve columns on the current connection without reading credentials or caching
+// a migration decision across requests. Only a verified legacy DB may omit team ACLs.
+export async function teamSchema(sql){
+ try{
+  await sql("SELECT c.account_id,c.enabled,p.admin_id,p.customer,p.helper,x.session_hash,x.admin_id,x.admin_session_hash FROM admin_team_credentials c,admin_test_pairs p,admin_test_sessions x LIMIT 0").first();
+  return {ready:true};
+ }catch(error){
+  if(!/\bno such table: (?:main\.)?(?:admin_team_credentials|admin_test_pairs|admin_test_sessions)\b/i.test(String(error?.cause||error)))throw error;
+  const {results}=await sql("SELECT name FROM sqlite_master WHERE name IN ('admin_team_credentials','admin_test_pairs','admin_test_sessions')").all();
+  const names=new Set(results.map(row=>row.name));
+  return {ready:false,partial:names.size>0,pairs:names.has("admin_test_pairs"),sessions:names.has("admin_test_sessions")};
+ }
+}
+export const teamReady=async sql=>(await teamSchema(sql)).ready;
 export const namedOwner=sql=>sql("SELECT 1 FROM admin_team_credentials c JOIN accounts a ON a.id=c.account_id WHERE a.owner=1").first();
 export async function teamMember(sql,user){return !!user&&(user.owner===1||!!await sql("SELECT 1 FROM admin_team_credentials WHERE account_id=? AND enabled=1",user.id).first());}
 async function issueSession({sql,digest,adminSecret,now,json},id,remember=false){
@@ -20,7 +33,7 @@ async function issueSession({sql,digest,adminSecret,now,json},id,remember=false)
 export async function teamAuth(ctx){
  const {path,post,b,sql,json,env,adminEnabled,password,digest,now}=ctx;
  if(!["/api/admin/team-login","/api/admin/team-activate","/api/admin/team-recover"].includes(path))return;
- if(!env.invitationPilot||!adminEnabled||!await teamReady(sql))return json({},503);
+ if(!env.invitationPilot||!adminEnabled||!(ctx.teamAvailable??await teamReady(sql)))return json({},503);
  if(!post)return json({},405);
  if(path.endsWith("team-recover")){
   if(!validLogin(b.login)||!validPassword(b.password)||!validToken(b.code)||!validToken(b.new_code)||b.code===b.new_code||typeof b.bootstrap!=="string"||b.bootstrap.length>128||b.password===ctx.adminSecret)return json({},400);
@@ -67,7 +80,7 @@ const isTeamPath=path=>path.startsWith("/api/admin/team/")||path==="/api/admin/l
 export async function teamApi(ctx){
  const {path,post,b,user,env,sql,json,now,password,digest,url}=ctx;
  if(!isTeamPath(path))return;
- if(!env.invitationPilot||!await teamReady(sql))return json({},503);
+ if(!env.invitationPilot||!(ctx.teamAvailable??await teamReady(sql)))return json({},503);
  if(!await teamMember(sql,user))return json({},403);
  const owner=user.owner===1;
  if(path==="/api/admin/team/list"&&!post){
