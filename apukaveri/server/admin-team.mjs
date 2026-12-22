@@ -1,3 +1,4 @@
+import {LEGAL_COUNTRIES} from "../legal-countries.mjs";
 import {registrationCopy,termsVersion,privacyVersion} from "../registration-terms.mjs";
 import {orderTerms,orderSafety,CONTRACT_TEMPLATE_VERSION} from "./order-contracts.mjs";
 import {demoInsuranceTerms} from "./insurance-demo.mjs";
@@ -8,7 +9,20 @@ const validPassword=x=>typeof x==="string"&&x.length>=16&&x.length<=128;
 const randomToken=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),v=>v.toString(16).padStart(2,"0")).join("");
 const validToken=x=>typeof x==="string"&&/^[a-f0-9]{64}$/.test(x);
 const active="a.account_state='active' AND a.verified=1 AND (a.owner=1 OR (a.staff_role='admin' AND a.pilot_role IS NULL AND c.enabled=1))";
-export const teamReady=sql=>sql("SELECT 1 FROM sqlite_master WHERE type='table' AND name='admin_team_credentials'").first();
+// Resolve columns on the current connection without reading credentials or caching
+// a migration decision across requests. Only a verified legacy DB may omit team ACLs.
+export async function teamSchema(sql){
+ try{
+  await sql("SELECT c.account_id,c.enabled,p.admin_id,p.customer,p.helper,x.session_hash,x.admin_id,x.admin_session_hash FROM admin_team_credentials c,admin_test_pairs p,admin_test_sessions x LIMIT 0").first();
+  return {ready:true};
+ }catch(error){
+  if(!/\bno such table: (?:main\.)?(?:admin_team_credentials|admin_test_pairs|admin_test_sessions)\b/i.test(String(error?.cause||error)))throw error;
+  const {results}=await sql("SELECT name FROM sqlite_master WHERE name IN ('admin_team_credentials','admin_test_pairs','admin_test_sessions')").all();
+  const names=new Set(results.map(row=>row.name));
+  return {ready:false,partial:names.size>0,pairs:names.has("admin_test_pairs"),sessions:names.has("admin_test_sessions")};
+ }
+}
+export const teamReady=async sql=>(await teamSchema(sql)).ready;
 export const namedOwner=sql=>sql("SELECT 1 FROM admin_team_credentials c JOIN accounts a ON a.id=c.account_id WHERE a.owner=1").first();
 export async function teamMember(sql,user){return !!user&&(user.owner===1||!!await sql("SELECT 1 FROM admin_team_credentials WHERE account_id=? AND enabled=1",user.id).first());}
 async function issueSession({sql,digest,adminSecret,now,json},id,remember=false){
@@ -19,7 +33,7 @@ async function issueSession({sql,digest,adminSecret,now,json},id,remember=false)
 export async function teamAuth(ctx){
  const {path,post,b,sql,json,env,adminEnabled,password,digest,now}=ctx;
  if(!["/api/admin/team-login","/api/admin/team-activate","/api/admin/team-recover"].includes(path))return;
- if(!env.invitationPilot||!adminEnabled||!await teamReady(sql))return json({},503);
+ if(!env.invitationPilot||!adminEnabled||!(ctx.teamAvailable??await teamReady(sql)))return json({},503);
  if(!post)return json({},405);
  if(path.endsWith("team-recover")){
   if(!validLogin(b.login)||!validPassword(b.password)||!validToken(b.code)||!validToken(b.new_code)||b.code===b.new_code||typeof b.bootstrap!=="string"||b.bootstrap.length>128||b.password===ctx.adminSecret)return json({},400);
@@ -66,7 +80,7 @@ const isTeamPath=path=>path.startsWith("/api/admin/team/")||path==="/api/admin/l
 export async function teamApi(ctx){
  const {path,post,b,user,env,sql,json,now,password,digest,url}=ctx;
  if(!isTeamPath(path))return;
- if(!env.invitationPilot||!await teamReady(sql))return json({},503);
+ if(!env.invitationPilot||!(ctx.teamAvailable??await teamReady(sql)))return json({},503);
  if(!await teamMember(sql,user))return json({},403);
  const owner=user.owner===1;
  if(path==="/api/admin/team/list"&&!post){
@@ -167,18 +181,31 @@ export async function teamApi(ctx){
  }
  if(path==="/api/admin/legal-drafts"){
   const key=post?b.key:url.searchParams.get("key"),language=post?b.language:url.searchParams.get("language");
-  if(!keys.includes(key)||!langs.includes(language))return json({},400);
-  const rows=(await sql("SELECT id,revision,title,body,consent_label,document_hash,author,created FROM legal_document_drafts WHERE document_key=? AND language=? ORDER BY revision DESC LIMIT 30",key,language).all()).results;
+  // Requests from older admin tabs have no country and still address Finland.
+  const country=post?(Object.hasOwn(b,"country")?b.country:"FI"):(url.searchParams.get("country")??"FI");
+  if(!keys.includes(key)||!langs.includes(language)||!LEGAL_COUNTRIES.includes(country))return json({},400);
+  const finland=country==="FI";
+  if(!finland&&!await sql("SELECT 1 FROM sqlite_master WHERE type='table' AND name='legal_market_drafts'").first())return json({error:"market_storage_unavailable"},503);
+  const select="SELECT id,revision,title,body,consent_label,document_hash,author,created FROM ";
+  const where=" WHERE document_key=? AND language=? ORDER BY revision DESC LIMIT 30";
+  const rows=(await (finland?sql(select+"legal_document_drafts"+where,key,language):sql(select+"legal_market_drafts WHERE country=? AND document_key=? AND language=? ORDER BY revision DESC LIMIT 30",country,key,language)).all()).results;
   if(post){
    if(!Number.isSafeInteger(b.expected)||b.expected!==(rows[0]?.revision??0)||typeof b.title!=="string"||!b.title.trim()||b.title.trim().length>200||typeof b.body!=="string"||!b.body.trim()||b.body.trim().length>12000||typeof b.consent_label!=="string"||b.consent_label.length>500)return json({error:"invalid_or_stale_draft"},409);
-   const title=b.title.trim(),body=b.body.trim(),label=b.consent_label.trim(),revision=b.expected+1,hash=await digest(JSON.stringify({key,language,revision,title,body,label}));
-   try{await sql("INSERT INTO legal_document_drafts(document_key,language,revision,title,body,consent_label,document_hash,author,created) VALUES(?,?,?,?,?,?,?,?,?)",key,language,revision,title,body,label,hash,user.id,now).run();}
-   catch{return json({error:"draft_changed"},409);}
-   await sql("INSERT INTO events(actor,kind,detail) VALUES(?,'legal_draft_saved',?)",user.id,JSON.stringify({key,language,revision,hash})).run();
-   return json({revision,hash,published:false},201);
+   const title=b.title.trim(),body=b.body.trim(),label=b.consent_label.trim(),revision=b.expected+1;
+   const content={key,language,revision,title,body,label};
+   const hash=await digest(JSON.stringify(finland?content:{country,...content}));
+   try{
+    await env.DB.batch([
+     finland?sql("INSERT INTO legal_document_drafts(document_key,language,revision,title,body,consent_label,document_hash,author,created) VALUES(?,?,?,?,?,?,?,?,?)",key,language,revision,title,body,label,hash,user.id,now):
+      sql("INSERT INTO legal_market_drafts(country,document_key,language,revision,title,body,consent_label,document_hash,author,created) VALUES(?,?,?,?,?,?,?,?,?,?)",country,key,language,revision,title,body,label,hash,user.id,now),
+     sql("INSERT INTO events(actor,kind,detail) VALUES(?,'legal_draft_saved',?)",user.id,JSON.stringify({country,key,language,revision,hash}))
+    ]);
+   }catch{return json({error:"draft_changed"},409);}
+   return json({country,key,language,revision,hash,published:false},201);
   }
+  if(!finland)return json({country,key,language,drafts:rows,source:null,published:false});
   const r=registrationCopy[language],source=key==="terms"?{title:r.termsTitle,body:r.terms.join("\n\n"),consent_label:r.accept,version:termsVersion}:key==="privacy"?{title:r.privacyTitle,body:r.privacy,consent_label:r.acknowledge,version:privacyVersion}:key==="order"?{title:"Order agreement",body:orderTerms[language].join("\n\n"),consent_label:"",version:CONTRACT_TEMPLATE_VERSION}:key==="insurance"?{title:"Insurance exercise",body:demoInsuranceTerms[language].join("\n\n"),consent_label:"",version:"demo-insurance-2026-12-01.1"}:key.startsWith("order_")?{title:key,body:orderSafety[language][key.slice(6)],consent_label:"",version:CONTRACT_TEMPLATE_VERSION}:null;
-  return json({key,language,drafts:rows,source,published:false});
+  return json({country,key,language,drafts:rows,source,published:false});
  }
  return json({},405);
 }

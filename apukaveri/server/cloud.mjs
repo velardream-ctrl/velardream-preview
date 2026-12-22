@@ -98,6 +98,12 @@ export default {
       return Response.redirect(new URL("/", url), 302);
     }
 
+    if (url.pathname === "/qa-apukaveri-chime.mp3") {
+      if (request.method !== "GET" && request.method !== "HEAD")
+        return new Response(null, {status:405, headers:{Allow:"GET, HEAD"}});
+      return serveChime(request, env.ASSETS, url.origin, env.CALLS_CHIME_BYTES);
+    }
+
     // Workers Assets can resolve encoded paths and extensionless HTML aliases.
     // Allow only known public URLs before forwarding to the binding.
     if ((pilot || invitationPilot) && !pilotPaths.has(url.pathname)) return new Response(null, { status: 404 });
@@ -114,17 +120,64 @@ export default {
   },
 };
 
+// Workers Assets may ignore Range. Read the fixed small asset without client headers.
+async function serveChime(request, assets, origin, bytes) {
+  const size = 92492;
+  const headers = new Headers({
+    "Accept-Ranges":"bytes", "Content-Type":"audio/mpeg", "Cache-Control":"private, no-store"
+  });
+  let data = bytes;
+  // Production supplies a Data module. Only unwrapped local builds need Assets.
+  if (bytes === undefined) try {
+    const asset = await assets.fetch(new Request(new URL("/qa-apukaveri-chime.mp3", origin), {
+      method:"GET", redirect:"error"
+    }));
+    if (asset.status === 200) data = await asset.arrayBuffer();
+  } catch {
+    // Do not return an upstream error page as audio.
+  }
+  if (ArrayBuffer.isView(data)) data = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
+  if (!(data instanceof ArrayBuffer) || data.byteLength !== size) {
+    headers.set("Content-Length","0");
+    return new Response(null,{status:502,headers});
+  }
+  const range = request.headers.get("Range");
+  let start = 0, end = size - 1;
+  if (range !== null) {
+    const match = /^bytes=(\d*)-(\d*)$/i.exec(range.trim());
+    if (match && match[1]) {
+      start = Number(match[1]);
+      if (match[2]) end = Math.min(end,Number(match[2]));
+    } else if (match && match[2]) {
+      start = Math.max(0,size - Number(match[2]));
+    } else {
+      start = size;
+    }
+    if (start > end) {
+      headers.set("Content-Range","bytes */" + size);
+      headers.set("Content-Length","0");
+      return new Response(null,{status:416,headers});
+    }
+    headers.set("Content-Range",`bytes ${start}-${end}/${size}`);
+  }
+  headers.set("Content-Length",String(end - start + 1));
+  const body = request.method === "HEAD" ? null : new Uint8Array(data,start,end - start + 1);
+  return new Response(body,{status:range === null ? 200 : 206,headers});
+}
+
 const publicPaths = new Set([
+  "/qa-apukaveri-chime.mp3",
   "/release.json", "/", "/index.html", "/account.html", "/account.webmanifest", "/account-worker.js", "/dispatch.html", "/sandbox.html",
-  "/location-select.mjs", "/finnish-cities.mjs", "/business-review-reasons.mjs", "/availability-calendar.mjs", "/availability.mjs", "/helper-profile.js", "/sandbox.mjs", "/order-chat-ui.mjs", "/translation-policy.mjs", "/theme.mjs", "/registration-terms.mjs", "/owner.mjs",
+  "/location-select.mjs", "/finnish-cities.mjs", "/legal-countries.mjs", "/business-review-reasons.mjs", "/availability-calendar.mjs", "/availability.mjs", "/helper-profile.js", "/sandbox.mjs", "/order-chat-ui.mjs", "/translation-policy.mjs", "/theme.mjs", "/registration-terms.mjs", "/owner.mjs",
   "/service-categories.mjs", "/profile-languages.mjs", "/profile-tools.mjs", "/helsinki.mjs", "/manifest.webmanifest", "/sw.js",
   "/logo.svg", "/icon192.png", "/icon512.png",
 ]);
 
 const pilotPaths = new Set([
+  "/qa-apukaveri-chime.mp3",
   "/manifest.webmanifest", "/release.json",
   "/", "/sandbox.html", "/sandbox.mjs", "/order-chat-ui.mjs", "/translation-policy.mjs", "/theme.mjs", "/registration-terms.mjs", "/owner.mjs",
-  "/business-review-reasons.mjs", "/availability-calendar.mjs", "/availability.mjs", "/location-select.mjs", "/profile-languages.mjs", "/profile-tools.mjs", "/service-categories.mjs",
+  "/legal-countries.mjs", "/business-review-reasons.mjs", "/availability-calendar.mjs", "/availability.mjs", "/location-select.mjs", "/profile-languages.mjs", "/profile-tools.mjs", "/service-categories.mjs",
   "/helsinki.mjs", "/logo.svg", "/icon192.png", "/icon512.png",
 ]);
 

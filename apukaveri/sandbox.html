@@ -826,7 +826,7 @@ html[data-theme=dark] #helperSettings .helper-steps{background:#1c211e;border-co
 
 /* Avatar preview is a separate action from opening a conversation or profile. */
 .chat-list-item,.directory-person{position:relative}
-#chatCenter .chat-list-open,.directory-person-open{position:absolute;inset:0;width:100%;height:100%;min-height:0;padding:0;border:0;border-radius:inherit;background:transparent;z-index:1}
+#chatCenter .chat-list-open,.directory-person-open{position:absolute;left:0;top:0;inset:0;width:100%;height:100%;min-height:0;padding:0;border:0;border-radius:inherit;background:transparent;z-index:1}
 #chatCenter .chat-list-open:focus-visible,.directory-person-open:focus-visible{outline:2px solid #65b98a;outline-offset:-3px}
 .avatar-preview-trigger{position:relative;z-index:2;cursor:zoom-in;padding:0;min-height:0;overflow:hidden;border-radius:50%}
 #chatCenter button.chat-list-avatar,.directory-person button.directory-avatar{padding:0;min-height:0;border-radius:50%}
@@ -923,21 +923,54 @@ html[data-theme=dark] .chat-voice-play-wave i.played{color:#94edb2;opacity:1}
 .ak-call-actions{display:inline-flex;gap:6px;align-items:center;margin-left:auto}
 .ak-call-action{display:inline-grid;place-items:center;flex:0 0 44px;width:44px;height:44px;min-height:44px;padding:0!important;border-radius:50%!important;background:#285c45!important;color:#d4f1de!important;border:1px solid #47755d!important;cursor:pointer}
 .ak-call-action svg{width:24px;height:24px}
-.ak-call-screen{position:fixed;inset:0;z-index:10000;background:#182b23;color:#f1faf3;display:flex;flex-direction:column;justify-content:center;align-items:center;isolation:isolate;padding:calc(18px + env(safe-area-inset-top)) 16px calc(22px + env(safe-area-inset-bottom))}
+.chat-person > .ak-call-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-column-gap:10px;width:100%;margin:10px 0 0}
+.chat-person > .ak-call-actions > .ak-call-action{display:flex;align-items:center;justify-content:center;width:100%;min-width:0;height:48px;border-radius:999px!important}
+.chat-person > .ak-call-actions > .ak-call-action svg{display:block;flex:none;margin:0}
+.ak-call-screen{position:fixed;top:0;right:0;bottom:0;left:0;inset:0;z-index:10000;background:#182b23;color:#f1faf3;display:flex;flex-direction:column;justify-content:center;align-items:center;isolation:isolate;padding:calc(18px + env(safe-area-inset-top)) 16px calc(22px + env(safe-area-inset-bottom))}
 .ak-call-screen [hidden]{display:none!important}
 .ak-call-identity{position:relative;z-index:2;display:grid;justify-items:center;gap:12px;text-align:center;max-width:100%;overflow-wrap:anywhere}
 .ak-call-title,.ak-call-status{margin:0;color:#d5e8dc}
 .ak-call-name{font-size:clamp(20px,5vw,32px)}
 .ak-call-avatar{display:grid;place-items:center;border-radius:50%;width:clamp(115px,36vw,190px);aspect-ratio:1;overflow:hidden;background:#365d48;color:#e5f5e9;font-size:3rem}
 .ak-call-avatar canvas{width:100%;height:100%;border-radius:50%}
-.ak-call-remote{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#111b17;z-index:0}
-.ak-call-local{position:absolute;right:16px;top:calc(16px + env(safe-area-inset-top));width:min(28vw,150px);aspect-ratio:3/4;object-fit:cover;border:1px solid #a9cab5;border-radius:14px;z-index:3;transform:scaleX(-1)}
-.ak-call-video-active .ak-call-identity{position:absolute;top:calc(14px + env(safe-area-inset-top));left:16px;right:32%;text-shadow:0 1px 6px #000}
+.ak-call-remote{position:absolute;top:0;right:0;bottom:0;left:0;inset:0;width:100%;height:100%;object-fit:contain;background:#111b17;z-index:0}
+.ak-call-local{position:absolute;right:16px;top:calc(16px + env(safe-area-inset-top));width:28vw;max-width:150px;width:min(28vw,150px);aspect-ratio:3/4;object-fit:cover;border:1px solid #a9cab5;border-radius:14px;z-index:3;transform:scaleX(-1)}
+.ak-call-video-active .ak-call-identity{display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:0;bottom:auto;height:auto;position:absolute;top:14px;top:calc(14px + env(safe-area-inset-top));left:16px;right:32%;text-shadow:0 1px 6px #000}
+.ak-call-video-active .ak-call-identity>*{flex:none;max-width:100%;margin:0;line-height:1.2;word-wrap:break-word}
+.ak-call-video-active .ak-call-name{margin:6px 0;font-size:20px;font-size:clamp(20px,5vw,32px)}
+@media(max-width:599px){.ak-call-video-active .ak-call-identity{right:calc(28vw + 24px)}}
 .ak-call-video-active .ak-call-avatar{display:none}
-.ak-call-controls{position:absolute;bottom:calc(26px + env(safe-area-inset-bottom));display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;max-width:calc(100% - 24px);z-index:4}
-.ak-call-controls .ak-call-action{width:56px;height:56px;flex-basis:56px}
+.ak-call-controls{position:absolute;bottom:26px;bottom:calc(26px + env(safe-area-inset-bottom));display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;max-width:calc(100% - 24px);z-index:4}
+.ak-call-controls .ak-call-action svg{display:block;margin:0;flex:none}
+.ak-call-controls .ak-call-action{-webkit-appearance:none;appearance:none;display:flex;align-items:center;justify-content:center;width:56px;height:56px;flex-basis:56px}
 .ak-call-controls .ak-call-end{background:#b83e39!important;border-color:#df7772!important;color:white!important}
 .ak-call-controls .ak-call-action[aria-pressed=true]{background:#e5e9e6!important;color:#244333!important}
+/* The same body-level call dialog stays mounted across cabinet routes. */
+.ak-call-screen.ak-call-incoming{top:0;right:0;bottom:0;left:0;z-index:10010;overflow:auto;justify-content:flex-start;background:rgba(8,24,19,.82)}
+.ak-call-incoming .ak-call-identity,.ak-call-incoming .ak-call-controls{box-sizing:border-box;width:100%;max-width:390px;background:#18372c;color:#fff}
+.ak-call-incoming .ak-call-identity{margin-top:auto;padding:22px 16px 12px;border-radius:24px 24px 0 0;flex:none}
+.ak-call-incoming .ak-call-status{grid-row:1;font-size:22px;font-weight:750;color:#fff}
+.ak-call-incoming .ak-call-title{grid-row:4}
+.ak-call-incoming .ak-call-hint{margin:0;font-size:.9rem;color:#d5e8dc;cursor:pointer}
+.ak-call-incoming .ak-call-name{cursor:pointer}
+.ak-call-incoming .ak-call-avatar{width:92px;height:92px}
+.ak-call-incoming .ak-call-name{font-size:24px;word-break:break-word}
+.ak-call-incoming .ak-call-controls{position:relative;bottom:auto;flex:none;margin-bottom:auto;padding:10px 12px 20px;border-radius:0 0 24px 24px;gap:0}
+.ak-call-incoming .ak-call-controls .ak-call-action{display:flex;align-items:center;justify-content:center;flex:1 1 110px;width:auto;margin:4px;min-width:110px;border-radius:16px!important;font-size:16px;font-weight:700;color:white!important;background:#19704a!important}
+.ak-call-incoming .ak-call-controls .ak-call-end{background:#ae3333!important}
+.ak-call-incoming .ak-call-action svg{width:18px;height:18px;margin-right:5px}
+.ak-call-incoming .ak-call-action:focus,.ak-call-incoming .ak-call-ringtone:focus{outline:3px solid #ffdc84;outline-offset:2px}
+.ak-call-controls[data-state^="accepted"]{width:calc(100% - 24px);max-width:360px;gap:0}
+.ak-call-controls[data-state^="accepted"] .ak-call-action{margin:4px}
+.ak-call-controls .ak-call-switch:disabled{opacity:.5;cursor:default}
+.ak-call-controls[data-state^="accepted"] .ak-call-sound{order:-1;flex:0 0 100%;min-height:44px;margin-bottom:8px;white-space:normal}
+.ak-call-controls[data-state^="accepted"] button:focus{outline:3px solid #ffdf85;outline-offset:1px}
+.ak-call-local.ak-call-rear{transform:none}
+.ak-call-swapped .ak-call-local{top:0;left:0;right:0;bottom:0;width:100%;max-width:none;height:100%;object-fit:contain;background:#111b17;border:0;border-radius:0;z-index:0}
+.ak-call-screen:not(.ak-call-swapped) .ak-call-local,.ak-call-swapped .ak-call-remote,.ak-call-screen .ak-call-swap{position:absolute;left:auto;bottom:auto;right:16px;top:16px;top:calc(16px + env(safe-area-inset-top));width:28vw;max-width:150px;height:37.333vw;max-height:200px;box-sizing:border-box;object-fit:cover;border:1px solid #a9cab5;border-radius:14px;z-index:3}
+.ak-call-screen .ak-call-swap{background:transparent;padding:0;margin:0;cursor:pointer;z-index:4;box-shadow:none}
+.ak-call-screen .ak-call-swap:focus{outline:3px solid #ffdf85;outline-offset:2px}
+.ak-call-screen .ak-call-swap[hidden]{display:none}
 .ak-call-sound{background:#365d48!important;color:#fff!important;border-radius:99px!important;font-size:.8rem}
 
 </style>

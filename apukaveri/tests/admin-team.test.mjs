@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {database} from "../server/local.mjs";
-import worker from "../server/worker.mjs";
+import worker,{password} from "../server/worker.mjs";
 import {termsVersion,privacyVersion} from "../registration-terms.mjs";
 
 test("personal team accounts, isolated test-role shortcuts, legal drafts and messages",async()=>{
@@ -31,6 +31,27 @@ test("personal team accounts, isolated test-role shortcuts, legal drafts and mes
  assert.equal((await call("admin/legal-drafts",draft,owner)).status,409);
  await ok(await call("admin/legal-drafts",{...draft,expected:1,body:"Second draft"},owner),201);
  const d=(await (await ok(await call("admin/legal-drafts?key=terms&language=ru",undefined,admin))).json());assert.equal(d.drafts.length,2);assert.equal(d.published,false);assert.equal(d.drafts[1].author,a.id);
+ // Country is separate from language, and Finnish legacy data is unchanged.
+ const readMarket=async(country,language="ru",key="terms")=>(await ok(await call("admin/legal-drafts?"+new URLSearchParams({country,language,key}),undefined,admin))).json();
+ assert.equal(d.country,"FI");
+ assert.equal((await readMarket("FI")).drafts[0].body,"Second draft");
+ const emptyUS=await readMarket("US");
+ assert.deepEqual(emptyUS.drafts,[]);assert.equal(emptyUS.source,null);
+ assert.equal((await call("admin/legal-drafts?key=terms&language=ru&country=ZZ",undefined,admin)).status,400);
+ assert.equal((await call("admin/legal-drafts",{...draft,country:null},admin)).status,400);
+ assert.ok([401,403].includes((await call("admin/legal-drafts?key=terms&language=ru&country=US")).status));
+ const us={...draft,country:"US",body:"US Russian test text"};
+ const concurrent=await Promise.all([call("admin/legal-drafts",us,admin),call("admin/legal-drafts",us,owner)]);
+ assert.deepEqual(concurrent.map(r=>r.status).sort(),[201,409]);
+ assert.equal((await readMarket("US")).drafts[0].body,us.body);
+ assert.equal((await readMarket("US","en")).drafts.length,0);
+ assert.equal((await readMarket("US","ru","privacy")).drafts.length,0);
+ assert.equal((await readMarket("RU")).drafts.length,0);
+ await ok(await call("admin/legal-drafts",{...us,language:"en",body:"US English test text"},admin),201);
+ await ok(await call("admin/legal-drafts",{...us,country:"RU",body:"RU Russian test text"},owner),201);
+ assert.equal((await readMarket("US")).drafts[0].body,us.body);
+ assert.equal((await readMarket("FI")).drafts[0].body,"Second draft");
+ assert.equal(one("SELECT COUNT(*) n FROM legal_market_drafts").n,3);
  await ok(await call("admin/team/messages",{recipient:ownerId,body:"QA from legal administrator"},admin),201);
  const m=(await (await ok(await call("admin/team/messages?recipient="+a.id,undefined,owner))).json());assert.equal(m.items[0].sender,a.id);
  const consent={role:"customer",language:"ru",termsVersion,privacyVersion,acceptTerms:true,ackPrivacy:true};
@@ -104,4 +125,35 @@ test("personal team accounts, isolated test-role shortcuts, legal drafts and mes
  assert.equal((await call("me",undefined,buyer)).status,401);
  assert.equal((await call("me",undefined,helper)).status,401);
  assert.equal((await call("me",undefined,returned)).status,401);
+});
+
+test("ordinary login survives legacy schema and partial migration cannot grant admin",async()=>{
+ const db=database(),origin="https://pilot.example.invalid";
+ const env={MODE:"synthetic",DB:db,invitationPilot:true,PILOT_ADMIN_PASSWORD:"qa-owner-secret-for-migration-test-only"};
+ const email="demo-d1test@example.invalid",pass="qa-synthetic-password";
+ db.prepare("INSERT INTO accounts(email,password,verified,pilot_role) VALUES(?,?,1,'customer')").bind(email,await password(pass,"qa-migration")).run();
+ const request=(path,body,cookie)=>worker.fetch(new Request(origin+"/api/"+path,{
+  method:body?"POST":"GET",headers:{Origin:origin,"Content-Type":"application/json",Cookie:cookie||""},
+  ...(body?{body:JSON.stringify(body)}:{})
+ }),env);
+ async function login(){
+  const response=await request("login",{email,password:pass});
+  assert.equal(response.status,200);
+  const cookie=response.headers.get("Set-Cookie").split(";")[0];
+  assert.equal((await request("me",null,cookie)).status,200);
+  assert.notEqual((await request("admin/access",null,cookie)).status,200);
+  return cookie;
+ }
+ const cookie=await login();
+ const rename=(from,to)=>db.prepare("ALTER TABLE "+from+" RENAME TO "+to).bind().run();
+ rename("admin_team_credentials","old_credentials");
+ assert.equal((await request("me",null,cookie)).status,200);
+ assert.equal((await request("admin/login",{password:env.PILOT_ADMIN_PASSWORD})).status,503);
+ rename("admin_test_pairs","old_pairs");
+ rename("admin_test_sessions","old_sessions");
+ await login();
+ rename("old_credentials","admin_team_credentials");
+ rename("old_pairs","admin_test_pairs");
+ rename("old_sessions","admin_test_sessions");
+ await login();
 });

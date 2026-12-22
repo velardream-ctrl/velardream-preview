@@ -9,6 +9,16 @@
   // Retain dashboard variables and reject a new deploy without the owner secret.
   "keep_vars": true,
   "secrets": {"required": ["PILOT_ADMIN_PASSWORD"]},
+  // Local entry above. For production use the external binary module instead:
+  // From apukaveri/ after node build-static.mjs --server --calls-rc:
+  // set -eu
+  // test "$(wc -c < "$CHIME_FILE")" -eq 92492
+  // test "$(sha256sum < "$CHIME_FILE" | cut -d' ' -f1)" = eda2403679b2a56ce2f3a54b7e374a38b420d47e4fc7eb66ea9f92c1fbe64e2a
+  // compat/node_modules/.bin/esbuild server/production-chime-entry.mjs --bundle --format=esm --platform=neutral --external:cloudflare:* --external:./qa-apukaveri-chime.mp3 --outfile="$PRIVATE_BUILD/worker.mjs"
+  // Upload worker.mjs as main_module (application/javascript+module) and the verified
+  // CHIME_FILE as qa-apukaveri-chime.mp3 (application/octet-stream) in the same
+  // Cloudflare multipart version upload. Preserve existing bindings and assets.
+  // Keep both private files outside Git. Do not deploy this example directly.
   "assets": {
     "directory": "./server-build",
     "binding": "ASSETS",

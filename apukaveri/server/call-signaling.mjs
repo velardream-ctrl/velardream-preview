@@ -32,7 +32,16 @@ const participant="(c.caller=? AND c.caller_session=? OR c.callee=? AND (c.state
 const uuid=x=>typeof x==="string"&&/^[a-f0-9-]{36}$/.test(x);
 const aad=(id,kind)=>new TextEncoder().encode("apukaveri-call-v1:"+id+":"+kind);
 export async function purgeCalls(sql,now){
- if(!await sql("SELECT 1 FROM sqlite_master WHERE type='table' AND name='pilot_calls'").first())return;
+ try{
+  await purgeExistingCalls(sql,now);
+  return true;
+ }catch(error){
+  // D1 wraps SQLite errors. Never turn a failed write or missing dependency into an empty inbox.
+  if(/\bno such table: (?:main\.)?pilot_calls\b/i.test(String(error?.cause||error)))return false;
+  throw error;
+ }
+}
+async function purgeExistingCalls(sql,now){
  await sql("UPDATE pilot_calls AS c SET state=CASE WHEN expires<=? THEN CASE WHEN state='ringing' THEN 'missed' ELSE 'expired' END ELSE 'failed' END,offer=NULL,answer=NULL WHERE state IN "+active+" AND (expires<=? OR NOT "+eligible+" OR NOT "+validSession("caller")+" OR (state='accepted' AND NOT "+validSession("callee")+"))",now,now,now,now).run();
  await sql("DELETE FROM pilot_calls WHERE created<? AND state NOT IN "+active,now-30*86400000).run();
 }
@@ -40,8 +49,7 @@ export async function callApi({path,post,b,user,sql,json,now,env,session,url,cov
  if(!path.startsWith("/api/calls/"))return;
  const key=env.invitationPilot&&env.CALLS_PILOT_ENABLED==="true"&&await voiceKey(env.CALLS_SIGNAL_KEY);
  if(!key||!user.pilot_role||!session)return path==="/api/calls/current"&&!post?json({enabled:false,call:null}):json({},403);
- if(!await sql("SELECT 1 FROM sqlite_master WHERE type='table' AND name='pilot_calls'").first())return json({},503);
- await purgeCalls(sql,now);
+ if(!await purgeCalls(sql,now))return json({},503);
  const args=[user.id,session,user.id,session];
  const find=id=>sql("SELECT c.* FROM pilot_calls c WHERE c.id=? AND "+participant,id,...args).first();
  const allowed=(orderId,caller,callee)=>pairAllowed({sql,json,now,env,url,covers},orderId,caller,callee);

@@ -212,7 +212,7 @@ async function api(name, data) {
   if(data)pendingWrites++;
   try{
   let r;
-  const controller=!data?new AbortController():null;
+  const controller=!data&&typeof AbortController==="function"?new AbortController():null;
   const timeout=controller?setTimeout(()=>controller.abort(),12000):null;
   try{
   if(navigator.onLine===false)throw Error("offline");
@@ -224,7 +224,7 @@ async function api(name, data) {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(data),
         }
-      : {signal:controller.signal,cache:"no-store"},
+      : {signal:controller?.signal,cache:"no-store"},
   );
   }catch(error){
     if(!data&&offlineReads.has(name))return offlineRead(name,error);
@@ -484,10 +484,10 @@ async function checkRelease(manual=false){
   if(!releaseCheck){
     lastReleaseCheck=Date.now();
     releaseCheck=(async()=>{
-      const controller=new AbortController();
-      const timeout=setTimeout(()=>controller.abort(),10000);
+      const controller=typeof AbortController==="function"?new AbortController():null;
+      const timeout=controller?setTimeout(()=>controller.abort(),10000):null;
       try{
-        const response=await fetch("/release.json",{cache:"no-store",credentials:"same-origin",signal:controller.signal});
+        const response=await fetch("/release.json",{cache:"no-store",credentials:"same-origin",signal:controller?.signal});
         if(!response.ok)throw Error("release");
         const {version}=await response.json();
         if(!/^[a-f0-9]{20}$/.test(version))throw Error("release");
@@ -1898,12 +1898,13 @@ el("app").onclick = async (e) => {
     if(offlineMode||!permitDraftDiscard())return;
     const enableRole=!me.linked_account;if(enableRole&&!confirm(roleMenuCopy[locale].confirm))return;
     for(const b of document.querySelectorAll("[data-switch-role]"))b.disabled=true;
+    chatUI.stopCalls();
     try{
       await api("workspace/switch",{role,enableRole});
       clearOfflineSnapshot();stopLiveConnection();clearToasts();chatUI.discardDrafts();
       orderSnapshot="";lastOrderRows=[];selectedOrderTab=null;chatUnread=0;homeCounts={active:0,pending:0,incoming:0};activeScreen=activeNav="home";
       pushAccount=null;lastPushSync=0;history.replaceState(null,"",location.pathname+location.search+"#home");await refresh();
-    }catch(err){noticeToast(roleMenuCopy[locale].fail,{error:true});}
+    }catch(err){chatUI.resumeCalls();noticeToast(roleMenuCopy[locale].fail,{error:true});}
     finally{for(const b of document.querySelectorAll("[data-switch-role]"))b.disabled=false;}return;
   }
   const modeButton=e.target.closest("button[data-help-mode]");if(modeButton){setOrderHelpMode(modeButton.dataset.helpMode);if(directoryTarget)paintDirectoryTarget();else{repeatTarget=null;el("repeatOrder").hidden=true;}return;}
@@ -2278,7 +2279,8 @@ el("app").onclick = async (e) => {
   }
 };
 async function leaveForEntry(role){
-  await api("logout",{});
+  chatUI.stopCalls();
+  try{await api("logout",{});}catch(error){chatUI.resumeCalls();throw error;}
   pushEnabled=false;pushAccount=null;lastPushSync=0;
   clearOfflineSnapshot();offlineBoot=false;setOffline(false);me=null;stopLiveConnection();
   clearToasts();chatUI.discardDrafts();orderSnapshot="";lastOrderRows=[];selectedOrderTab=null;chatUnread=0;homeCounts={active:0,pending:0,incoming:0};
