@@ -14,7 +14,7 @@ import { finance } from "./finance.mjs";
 import { insuranceApi } from "./insurance.mjs";
 import { contractsApi } from "./order-contracts.mjs";
 import { insuranceDemoAdmin } from "./insurance-demo.mjs";
-import {teamReady,namedOwner,teamAuth,teamApi} from "./admin-team.mjs";
+import {teamSchema,namedOwner,teamAuth,teamApi} from "./admin-team.mjs";
 import {
   intervalsForDate,
   normalizeIntervals,
@@ -152,7 +152,9 @@ export default {
       const adminRoute=path==="/api/admin"||path.startsWith("/api/admin/")||path.startsWith("/api/chat/support-");
       const adminMode=!!env.invitationPilot&&adminRoute;
       const adminSecret=env.PILOT_ADMIN_PASSWORD;
-      const teamAvailable=!!env.invitationPilot&&!!await teamReady(sql);
+      const schema=env.invitationPilot?await teamSchema(sql):{ready:false};
+      const teamAvailable=schema.ready;
+      if(schema.partial&&adminMode)return json({},503);
       const adminEnabled=typeof adminSecret==="string"&&adminSecret.length>=32&&adminSecret.length<=128;
       const cookie = adminMode?"ak_admin_session":"ak_session";
       const secret =
@@ -171,6 +173,11 @@ export default {
           now,
           Number(Boolean(env.invitationPilot)),
         ).first();
+      // A partial migration must not turn a delegated test session into a regular one.
+      if(schema.partial&&user){
+        if(schema.pairs&&await sql("SELECT 1 FROM admin_test_pairs WHERE customer=? OR helper=?",user.id,user.id).first())return json({},503);
+        if(schema.sessions&&await sql("SELECT 1 FROM admin_test_sessions WHERE session_hash=?",session).first())return json({},503);
+      }
       if (path === "/api/pilot-role" && !post) return json({ role: pilot?.role ?? null });
       if (pilot && path === "/api/register" && post) {
         if (b.termsVersion !== termsVersion || b.privacyVersion !== privacyVersion ||
@@ -289,7 +296,7 @@ export default {
         const result=await sql("SELECT a.id FROM same_person_accounts s JOIN accounts a ON a.id=s.related_id WHERE s.account_id=? AND a.pilot_role=? AND a.account_state='active' AND a.verified=1",account.id,role).first();
         return result?.id??null;
       }
-      const teamContext={path,post,b,user,env,sql,json,now,password,digest,url,adminSecret,adminEnabled,session};
+      const teamContext={path,post,b,user,env,sql,json,now,password,digest,url,adminSecret,adminEnabled,session,teamAvailable};
       if(adminMode){const auth=await teamAuth(teamContext);if(auth)return auth;}
       if(adminMode&&path==="/api/admin/login"&&post){
         if(teamAvailable&&await namedOwner(sql))return json({error:"named_owner_required"},401);

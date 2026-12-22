@@ -1,4 +1,4 @@
-import {DEFAULT_POLICY,readPolicy,detectTextLanguage} from "./translation-policy.mjs";
+import {copyDefaultPolicy,readPolicy,detectTextLanguage} from "./translation-policy.mjs";
 import {displayThumbnail,hasAvatar,avatarPreviewButton,uploadAvatarPhoto} from "./profile-tools.mjs";
 import {volunteerIcon} from "./service-categories.mjs";
 const chatListCopy={
@@ -105,7 +105,7 @@ const translationLabels={
  en:{translated:"Machine translation",original:"Show original",back:"Show translation",enable:"Automatically translate profiles",hint:"Chats, orders and support are translated only on request. Cloudflare AI processes the text; use invented test data. Translations may contain errors.",consent:"Allow this text to be sent to Cloudflare AI for translation? Use invented test data only.",limit:"Translation limit reached. Original remains available.",field:"Text is too long to translate.",unavailable:"Translation is currently unavailable.",same:"Text is already in the selected language.",loading:"Translating…",chars:"chars"}
 };
 let translationScope="",translationOn=false,translationAdmin=false,translationGeneration=0;
-let policy=structuredClone(DEFAULT_POLICY);
+let policy=copyDefaultPolicy();
 const translationNodes=new WeakMap(),translationMemory=new Map(),translationPending=new Map(),shown=new Set(),originalRequested=new Set();
 let translationObserver=null;
 const words=locale=>translationLabels[locale]||translationLabels.fi;
@@ -222,63 +222,639 @@ const voiceCopy={
  en:{message:"Voice message",record:"Record voice message",stop:"Stop",cancel:"Discard recording",send:"Send voice message",play:"Play",expired:"Recording unavailable or expired",error:"Could not record or play audio",limit:"Voice message limit reached",unsupported:"This browser cannot record audio",hint:"Up to 30 seconds · kept for 30 days",recording:"Recording…"}
 };
 const isVoice=body=>typeof body==="string"&&/^\[\[ak-voice:[a-f0-9-]{36}\]\]$/.test(body);
-// RUN-031: foreground, direct WebRTC prototype; no paid relay or media recording.
-function createCallController({api,lang,peerAvatar,onEnabled,onNotice,beforeMedia}){
- const words=()=>({ru:{audio:"Голосовой звонок",video:"Видеозвонок",incoming:"Входящий звонок",ring:"Вызов…",connecting:"Соединение…",accept:"Принять",end:"Завершить",decline:"Отклонить",mic:"Микрофон",camera:"Камера",sound:"Включить звук",error:"Звонок недоступен. Проверьте разрешения и соединение.",closed:"Звонок завершён"},fi:{audio:"Äänipuhelu",video:"Videopuhelu",incoming:"Saapuva puhelu",ring:"Soitetaan…",connecting:"Yhdistetään…",accept:"Vastaa",end:"Lopeta",decline:"Hylkää",mic:"Mikrofoni",camera:"Kamera",sound:"Ota ääni käyttöön",error:"Puhelu ei onnistu. Tarkista käyttöoikeudet ja yhteys.",closed:"Puhelu päättyi"},en:{audio:"Audio call",video:"Video call",incoming:"Incoming call",ring:"Calling…",connecting:"Connecting…",accept:"Accept",end:"End",decline:"Decline",mic:"Microphone",camera:"Camera",sound:"Enable sound",error:"Call unavailable. Check permissions and connection.",closed:"Call ended"}}[lang()]||{});
- const icons={audio:'<path d="M22 16.9v3a2 2 0 0 1-2.2 2 18 18 0 0 1-8-2.9 18 18 0 0 1-5.5-5.5 18 18 0 0 1-2.9-8A2 2 0 0 1 5.4 3h3a2 2 0 0 1 2 1.7l.5 3a2 2 0 0 1-.6 2l-1.3 1.3a14 14 0 0 0 5 5l1.3-1.3a2 2 0 0 1 2-.6l3 .5a2 2 0 0 1 1.7 2Z"/>',video:'<rect x="3" y="5" width="13" height="14" rx="2"/><path d="m16 10 5-3v10l-5-3"/>',mic:'<rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3"/>',end:'<path d="m3 17 2-5c4-3 10-3 14 0l2 5-5 1-1-4H9l-1 4z"/>'};
- const make=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text)e.textContent=text;return e;};
- const action=(type,label,fn)=>{const b=make("button","ak-call-action ak-call-"+type);b.type="button";b.title=label;b.setAttribute("aria-label",label);b.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+icons[type]+'</svg>';b.onclick=e=>{e.stopPropagation();fn(b);};return b;};
- let enabled=false,timer=null,working=false,polling=false,epoch=0,call=null,stream=null,pc=null,overlay=null,remote=null,local=null,avatar=null,status=null,controls=null,started=0,negotiated=false,remoteApplied=false,failures=0,ending=null,remoteStream=null;
- const capable=()=>typeof RTCPeerConnection!=="undefined"&&!!navigator.mediaDevices?.getUserMedia;
- function clear(){epoch++;working=false;call=null;negotiated=remoteApplied=false;started=0;failures=0;if(pc){pc.onconnectionstatechange=null;pc.ontrack=null;pc.close();pc=null;}stream?.getTracks().forEach(t=>t.stop());stream=null;remoteStream=null;if(remote)remote.srcObject=null;if(local)local.srcObject=null;overlay?.remove();overlay=remote=local=avatar=status=controls=null;}
- function end(notice=false){const id=call?.id;clear();if(id){const request=api("calls/end",{id}).catch(()=>{});ending=request;request.finally(()=>{if(ending===request)ending=null;});}if(notice)onNotice?.(words().closed);}
- function fail(){end();onNotice?.(words().error,true);}
- async function acquire(mode,version){beforeMedia?.();const s=await navigator.mediaDevices.getUserMedia({audio:true,video:mode==="video"});if(version!==epoch||!s.getAudioTracks().some(t=>t.readyState==="live")||mode==="video"&&!s.getVideoTracks().some(t=>t.readyState==="live")){s.getTracks().forEach(t=>t.stop());throw Error("Required media track unavailable");}stream=s;}
- function portrait(info){const box=make("div","ak-call-avatar"),pixels=peerAvatar(info.peer);if(hasAvatar(pixels)){const canvas=make("canvas");canvas.width=canvas.height=48;displayThumbnail(canvas,pixels);box.append(canvas);}else box.textContent=(info.alias||"?").charAt(0).toUpperCase();return box;}
- function show(){
-  if(!call)return;const w=words();
-  if(!overlay){overlay=make("div","ak-call-screen");overlay.setAttribute("role","dialog");overlay.setAttribute("aria-modal","true");overlay.setAttribute("aria-label",w[call.mode]);
-   remote=make("video","ak-call-remote");remote.autoplay=true;remote.playsInline=true;remote.hidden=true;
-   local=make("video","ak-call-local");local.autoplay=true;local.playsInline=true;local.muted=true;local.hidden=true;
-   avatar=portrait(call);const identity=make("div","ak-call-identity");identity.append(make("p","ak-call-title",w[call.mode]),avatar,make("strong","ak-call-name",call.alias));status=make("p","ak-call-status");identity.append(status);controls=make("div","ak-call-controls");overlay.append(remote,local,identity,controls);document.body.append(overlay);
-  }
-  if(stream&&call.mode==="video"){if(local.srcObject!==stream){local.srcObject=stream;local.play().catch(()=>{});}local.hidden=!stream.getVideoTracks().some(t=>t.enabled);}
-  remote.hidden=call.mode!=="video"||!call.peer_video||!remote.srcObject?.getVideoTracks().length;
-  overlay.classList.toggle("ak-call-video-active",!remote.hidden);
-  status.textContent=call.state==="ringing"?(call.incoming?w.incoming:w.ring):started?Math.floor((Date.now()-started)/60000)+":"+String(Math.floor((Date.now()-started)/1000)%60).padStart(2,"0"):w.connecting;
-  const stateKey=call.state+":"+call.incoming;
-  if(controls.dataset.state!==stateKey){controls.dataset.state=stateKey;controls.replaceChildren();
-   if(call.state==="ringing"&&call.incoming){const accept=action("audio",w.accept,async b=>{if(working)return;working=true;b.disabled=true;const v=epoch,id=call.id;try{await acquire(call.mode,v);await api("calls/accept",{id});if(v!==epoch){api("calls/end",{id}).catch(()=>{});return;}call.state="accepted";show();}catch{if(v===epoch)fail();}finally{if(v===epoch)working=false;}});controls.append(accept);}
-   if(call.state==="accepted"){for(const type of ["mic",...(call.mode==="video"?["video"]:[])]){const b=action(type,type==="mic"?w.mic:w.camera,button=>{const tracks=type==="mic"?stream?.getAudioTracks():stream?.getVideoTracks();if(!tracks?.length)return;const enabled=!tracks[0].enabled;tracks.forEach(t=>t.enabled=enabled);button.setAttribute("aria-pressed",String(!enabled));if(type==="video"){local.hidden=!enabled;api("calls/camera",{id:call.id,enabled}).catch(()=>{onNotice?.(words().error,true);});}});b.setAttribute("aria-pressed","false");controls.append(b);}const sound=make("button","ak-call-sound",w.sound);sound.type="button";sound.onclick=()=>remote.play().catch(()=>{});controls.append(sound);}
-   controls.append(action("end",call.state==="ringing"&&call.incoming?w.decline:w.end,()=>end()));
+// RUN-031: report only bounded, localized failure categories; never display raw errors or network metadata.
+const callFailureCopy={
+ ru:{permission:"Разрешите доступ к микрофону и, для видео, к камере в настройках браузера. Затем повторите попытку.",device:"Микрофон или камера недоступны. Проверьте подключение и закройте другие приложения, использующие их.",session:"Звонок недоступен. Проверьте вход в аккаунт и доступ к переписке.",busy:"Вызов уже недоступен или один из участников занят.",service:"Сервис звонков временно недоступен. Повторите попытку позже.",network:"Не удалось установить соединение. Проверьте интернет или попробуйте другую сеть.",unknown:"Не удалось выполнить звонок. Повторите попытку."},
+ fi:{permission:"Salli mikrofonin ja videopuhelussa kameran käyttö selaimen asetuksissa. Yritä sitten uudelleen.",device:"Mikrofoni tai kamera ei ole käytettävissä. Tarkista laitteet ja sulje niitä käyttävät muut sovellukset.",session:"Puhelu ei ole käytettävissä. Tarkista kirjautuminen ja keskustelun käyttöoikeus.",busy:"Puhelu ei ole enää käytettävissä tai toinen osallistuja on varattu.",service:"Puhelupalvelu ei ole tilapäisesti käytettävissä. Yritä myöhemmin uudelleen.",network:"Yhteyttä ei voitu muodostaa. Tarkista internetyhteys tai kokeile toista verkkoa.",unknown:"Puhelu epäonnistui. Yritä uudelleen."},
+ en:{permission:"Allow microphone access and, for video, camera access in browser settings. Then try again.",device:"The microphone or camera is unavailable. Check your devices and close other apps using them.",session:"The call is unavailable. Check your sign-in and conversation access.",busy:"The call is no longer available or a participant is busy.",service:"The calling service is temporarily unavailable. Try again later.",network:"Could not establish a connection. Check your internet connection or try a different network.",unknown:"The call could not be completed. Try again."}
+};
+export function callFailureText(locale,phase,error){
+ let reason="unknown";
+ if(phase==="media"){
+  if(["NotAllowedError","PermissionDeniedError","SecurityError"].includes(error?.name))reason="permission";
+  else if(["NotFoundError","DevicesNotFoundError","NotReadableError","TrackStartError","OverconstrainedError","AbortError","MediaTrackUnavailable"].includes(error?.name))reason="device";
+ }else if(["request","signal","connection","poll"].includes(phase)){
+  if([401,403,404].includes(error?.status))reason="session";
+  else if(error?.status===409||error?.code==="call_unavailable")reason="busy";
+  else if(error?.status===429||Number.isInteger(error?.status)&&error.status>=500)reason="service";
+  else if(phase==="connection"||phase==="signal"||["TypeError","AbortError","NetworkError"].includes(error?.name)||error?.code==="offline")reason="network";
+ }
+ return (callFailureCopy[locale]||callFailureCopy.fi)[reason];
+}
+// RUN-031: local foreground ringtone and ringback. No media capture, recording, downloads or external service.
+// AudioContext is created/resumed only by a trusted user gesture. Never bypass autoplay policy.
+export function createCallRinger({makeContext=()=>{const C=globalThis.AudioContext||globalThis.webkitAudioContext;return C?new C():null;},schedule=setInterval,cancel=clearInterval,clock=()=>Date.now(),onChange=()=>{},onStop=()=>{},volume=()=>80}={}){
+ let context=null,outgoing=false,failed=false,active=false,interval=null,until=0;
+ let audioIssue="",pulseAt=null;
+ const chime="/qa-apukaveri-chime.mp3";
+ let buffer=null,loading=null,loadTimer=null,cancelLoad=null,preview=false;
+ function level(){
+  const v=volume();
+  return Number.isFinite(v)?Math.min(100,Math.max(10,v))/100:.8;
+ }
+ function forgetLoad(){
+  if(loadTimer!==null)clearTimeout(loadTimer);
+  loadTimer=null;loading=null;
+  if(cancelLoad)cancelLoad();cancelLoad=null;
+ }
+ function loadChime(){
+  if(loading)return loading;
+  const owner=context;
+  const job=new Promise((resolve,reject)=>{
+   cancelLoad=reject;loadTimer=setTimeout(reject,6000);
+   globalThis.fetch(chime,{mode:"same-origin",credentials:"same-origin",redirect:"error"})
+    .then(response=>{
+     if(!response.ok)throw Error("Unavailable");
+     return response.arrayBuffer();
+    }).then(data=>{
+     // Safari 12 supports callback-based decodeAudioData.
+     return owner.decodeAudioData(data,resolve,reject);
+    }).catch(reject);
+  });
+  const result=job.then(decoded=>{
+   if(loading!==result||owner!==context)return false;
+   forgetLoad();
+   if(!decoded||!(decoded.duration>0)){failed=true;onChange();return false;}
+   buffer=decoded;sync();onChange();return !failed;
+  },()=>{
+   if(loading===result){forgetLoad();failed=true;onChange();}
+   return false;
+  });
+  loading=result;
+  return result;
+ }
+ let media=null,expiry=null,playing=false;
+ function releaseMedia(){
+  const audio=media;media=null;playing=false;
+  if(expiry!==null){clearTimeout(expiry);expiry=null;}
+  if(audio){
+   audio.onpause=audio.onerror=null;
+   try{audio.pause();audio.removeAttribute("src");audio.load();}catch{}
   }
  }
- async function start(order,mode,alias,peer,helper){if(!enabled||!capable()||call||working||ending)return;working=true;const v=++epoch;try{await acquire(mode,v);const result=await api("calls/start",{order,mode,...(helper?{helper}:{})});if(v!==epoch){api("calls/end",{id:result.id}).catch(()=>{});return;}call={id:result.id,order_id:order,peer,alias,mode,state:"ringing",incoming:false};show();}catch{if(v===epoch)fail();}finally{if(v===epoch)working=false;}}
+ function limitMedia(){
+  if(expiry!==null)clearTimeout(expiry);
+  expiry=setTimeout(()=>{stop();onChange();},Math.max(0,until-clock()));
+ }
+ async function playLocal(){
+  if(!active||outgoing||clock()>=until||media)return false;
+  forgetLoad();silence();
+  let audio;
+  try{
+   audio=new globalThis.Audio();
+   media=audio;audio.loop=!preview;audioIssue="";
+   try{audio.volume=level();}catch{} // Some iOS versions reserve media volume for hardware controls.
+   audio.onerror=()=>{if(media===audio){audioIssue="failed";releaseMedia();if(!preview)sync();onChange();}};
+   // A browser can pause a looping MP3 without hiding the page or rejecting play().
+   // Release that element; only a new trusted tap can call play() again.
+   audio.onpause=()=>{
+    if(media!==audio||!playing||!audio.paused)return;
+    audioIssue="mediaPaused";releaseMedia();onChange();
+   };
+   audio.src=chime;
+   limitMedia();
+   await audio.play();
+   if(media!==audio)return false;
+   playing=true;
+   if(audio.paused){audio.onpause();return false;}
+   return true;
+  }catch(error){if(media===audio){audioIssue=error?.name==="NotAllowedError"?"blocked":"failed";releaseMedia();}return false;}
+ }
+ const nodes=new Set();
+ function release(node){if(!nodes.delete(node))return;try{node.osc.disconnect();}catch{}try{node.gain.disconnect();}catch{}}
+ function stop(){failed=false;preview=false;forgetLoad();active=false;until=0;if(audioIssue==="mediaPaused")audioIssue="";releaseMedia();silence();onStop();}
+ function silence(){
+  if(!media&&expiry!==null){clearTimeout(expiry);expiry=null;}
+  pulseAt=null;if(interval!==null){cancel(interval);interval=null;}for(const node of [...nodes]){node.osc.onended=null;try{node.osc.stop();}catch{}release(node);}}
+ function pulse(){
+  if(!active)return;
+  if(clock()>=until){stop();return;}
+  if(context?.state!=="running")return;
+  let node;
+  try{
+   const t=context.currentTime,osc=outgoing?context.createOscillator():context.createBufferSource(),gain=context.createGain();
+   node={osc,gain};nodes.add(node);osc.onended=()=>release(node);
+   if(outgoing){
+    osc.type="sine";
+    osc.frequency.setValueAtTime(425,t);
+    gain.gain.setValueAtTime(0,t);gain.gain.linearRampToValueAtTime(.12,t+.03);
+    gain.gain.setValueAtTime(.12,t+.92);gain.gain.linearRampToValueAtTime(0,t+.99);
+   }else{
+    osc.buffer=buffer;osc.loop=!preview;
+    gain.gain.setValueAtTime(level(),t);
+   }
+   osc.connect(gain);gain.connect(context.destination);osc.start(t);
+   if(outgoing)osc.stop(t+Math.max(.001,Math.min(1,(until-clock())/1000)));
+   else{
+    pulseAt={wall:clock(),audio:t};
+    osc.stop(t+(until-clock())/1000);
+    limitMedia();
+   }
+  }catch{failed=true;silence();onChange();}
+ }
+ function sync(){
+  if(!active)return;
+  if(clock()>=until){stop();return;}
+  if(media||failed||context?.state!=="running"||interval!==null)return;
+  if(!outgoing){
+   if(!buffer){void loadChime();return;}
+   if(!pulseAt)pulse();
+   return;
+  }
+  pulse();if(active&&!failed)interval=schedule(pulse,4000);
+ }
+ function setRinging(value,expires,caller=false,sample=false,manual=false){
+  preview=sample;
+  if(outgoing!==caller){forgetLoad();failed=false;releaseMedia();silence();outgoing=caller;}
+  if(!value){stop();return;}
+  const deadline=Number.isFinite(expires)?expires:Infinity;
+  const prior=until;
+  until=active?Math.min(until,deadline):Math.min(clock()+45000,deadline);
+  active=true;
+  if(!manual)sync();
+  if(prior!==until&&(media||pulseAt))limitMedia();
+ }
+ async function arm(sample=false){
+  try{
+   failed=false;audioIssue="";
+   if(!context||context.state==="closed"){
+    const created=makeContext();
+    if(!created)return false;
+    forgetLoad();buffer=null;context=created;
+    created.onstatechange=()=>{
+     if(context!==created)return;
+     if(created.state==="running")sync();else silence();
+     onChange();
+    };
+   }
+   const c=context;
+   // Each trusted gesture gets its own synchronous resume, even if an earlier promise hangs.
+   if(c.state!=="running")await c.resume();
+   if(context!==c||c.state!=="running")return false;
+   if((sample||active&&!outgoing)&&!buffer)return loadChime();
+   sync();return !failed;
+  }catch(error){
+   audioIssue=error?.name==="NotAllowedError"?"blocked":"failed";return false;
+  }
+ }
+ function signalState(){
+  if(playing)return "mp3";
+  if(media)return "pending";
+  if(loading)return "pending";
+  if((pulseAt||interval!==null)&&context?.state==="running"){
+   if(pulseAt&&clock()-pulseAt.wall>800&&context.currentTime<=pulseAt.audio)return "stalled";
+   return "scheduled";
+  }
+  if(failed)return "failed";
+  if(audioIssue)return audioIssue;
+  if(!context)return "cold";
+  return context.state==="interrupted"?"interrupted":"suspended";
+ }
+ function dispose(){stop();buffer=null;const c=context;context=null;if(c)c.onstatechange=null;try{Promise.resolve(c?.close()).catch(()=>{});}catch{}}
+ return {signalState,get ready(){return media?playing:!failed&&!loading&&context?.state==="running";},playLocal,releaseMedia,arm,setRinging,stop,dispose};
+
+}
+// A transient WebRTC disconnect is not a terminal failure. One bounded grace period per outage.
+export function createCallRecovery({schedule=setTimeout,cancel=clearTimeout,onChange=()=>{},onExpired=()=>{},grace=15000}={}){
+ let pending=null,generation=0,reconnecting=false;
+ function reset(){generation++;if(pending!==null)cancel(pending);pending=null;const changed=reconnecting;reconnecting=false;if(changed)onChange(false);}
+ function update(state){
+  if(state==="connected"){reset();return;}
+  if(state==="failed"||state==="closed"){reset();onExpired();return;}
+  if(state!=="disconnected"||reconnecting)return;
+  reconnecting=true;const version=++generation;
+  pending=schedule(()=>{if(version!==generation||!reconnecting)return;pending=null;reset();onExpired();},grace);
+  onChange(true);
+ }
+ return {get reconnecting(){return reconnecting;},update,reset};
+}
+// Only transient read failures may extend an already established call, never authorization failures.
+export function isTransientCallPollError(error){
+ return Number.isInteger(error?.status)?error.status>=500&&error.status<=599:["TypeError","NetworkError","AbortError"].includes(error?.name)||error?.code==="offline";
+}
+// RUN-031: authenticated foreground calls survive navigation. Optional public STUN; no TURN or recording.
+function createCallController({api,lang,peerAvatar,onEnabled,onNotice,beforeMedia}){
+ const words=()=>({ru:{audio:"Голосовой звонок",video:"Видеозвонок",incoming:"Входящий звонок",ring:"Вызов…",connecting:"Соединение…",reconnecting:"Восстановление соединения…",accept:"Ответить",end:"Завершить",decline:"Отклонить",mic:"Микрофон",camera:"Камера",sound:"Возобновить воспроизведение",swap:"Поменять видео местами",flip:"Переключить камеру",singleCamera:"Доступна одна камера",cameraFailed:"Не удалось переключить камеру.",cameraDenied:"Нет доступа к камере. Проверьте разрешения.",cameraLost:"Видео недоступно. Нажмите «Камера», чтобы повторить.",ringtone:"Включить звук вызова",outgoingRetry:"Звук недоступен. Повторить",error:"Звонок недоступен. Проверьте разрешения и соединение.",closed:"Звонок завершён"},fi:{audio:"Äänipuhelu",video:"Videopuhelu",incoming:"Saapuva puhelu",ring:"Soitetaan…",connecting:"Yhdistetään…",reconnecting:"Yhteyttä palautetaan…",accept:"Vastaa",end:"Lopeta",decline:"Hylkää",mic:"Mikrofoni",camera:"Kamera",sound:"Jatka toistoa",swap:"Vaihda videoiden paikkoja",flip:"Vaihda kameraa",singleCamera:"Vain yksi kamera",cameraFailed:"Kameran vaihto epäonnistui.",cameraDenied:"Tarkista kameran käyttöoikeudet.",cameraLost:"Video ei ole käytettävissä. Yritä uudelleen Kamera-painikkeella.",ringtone:"Ota soittoääni käyttöön",outgoingRetry:"Ääni ei ole käytettävissä. Yritä uudelleen",error:"Puhelu ei onnistu. Tarkista käyttöoikeudet ja yhteys.",closed:"Puhelu päättyi"},en:{audio:"Audio call",video:"Video call",incoming:"Incoming call",ring:"Calling…",connecting:"Connecting…",reconnecting:"Reconnecting…",accept:"Answer",end:"End",decline:"Decline",mic:"Microphone",camera:"Camera",sound:"Resume playback",swap:"Swap videos",flip:"Switch camera",singleCamera:"Only one camera available",cameraFailed:"Could not switch cameras.",cameraDenied:"Check camera permissions.",cameraLost:"Video unavailable. Tap Camera to retry.",ringtone:"Enable ringtone",outgoingRetry:"Sound unavailable. Retry",error:"Call unavailable. Check permissions and connection.",closed:"Call ended"}}[lang()]||{});
+ const icons={switch:'<path d="M3 11V7a2 2 0 0 1 2-2h3l2-2h4l2 2h3a2 2 0 0 1 2 2v4M21 15v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-3"/><path d="M7 12a5 5 0 0 1 9-2l1 2m0-4v4h-4m4 2a5 5 0 0 1-9 2l-1-2m0 4v-4h4"/>',audio:'<path d="M22 16.9v3a2 2 0 0 1-2.2 2 18 18 0 0 1-8-2.9 18 18 0 0 1-5.5-5.5 18 18 0 0 1-2.9-8A2 2 0 0 1 5.4 3h3a2 2 0 0 1 2 1.7l.5 3a2 2 0 0 1-.6 2l-1.3 1.3a14 14 0 0 0 5 5l1.3-1.3a2 2 0 0 1 2-.6l3 .5a2 2 0 0 1 1.7 2Z"/>',video:'<rect x="3" y="5" width="13" height="14" rx="2"/><path d="m16 10 5-3v10l-5-3"/>',mic:'<rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3"/>',end:'<path d="m3 17 2-5c4-3 10-3 14 0l2 5-5 1-1-4H9l-1 4z"/>'};
+ const make=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text)e.textContent=text;return e;};
+ const action=(type,label,fn)=>{const b=make("button","ak-call-action ak-call-"+type);b.type="button";b.title=label;b.setAttribute("aria-label",label);b.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+icons[type]+'</svg>';b.onclick=e=>{e.stopPropagation();fn(b,e);};return b;};
+ let enabled=false,timer=null,working=false,polling=false,epoch=0,call=null,stream=null,pc=null,overlay=null,remote=null,local=null,avatar=null,status=null,diagnostic=null,controls=null,started=0,negotiated=false,remoteApplied=false,failures=0,ending=null,remoteStream=null,stunEnabled=false,ignoredCallId=null;
+ const capable=()=>typeof RTCPeerConnection!=="undefined"&&!!navigator.mediaDevices?.getUserMedia;
+ let triedSound=false,soundAttempt=null,useLocal=false;
+ let visibilityVersion=0,refreshOutgoing=false;
+ let incomingTimeout=null,incomingDeadline=0;
+ function cancelIncomingTimeout(){
+  if(incomingTimeout!==null)clearTimeout(incomingTimeout);
+  incomingTimeout=null;incomingDeadline=0;
+ }
+ function trackIncomingExpiry(){
+  if(!call?.incoming||call.state!=="ringing"||!Number.isFinite(call.expires)){
+   cancelIncomingTimeout();return;
+  }
+  if(call.expires<=Date.now()){clear();return;}
+  if(incomingDeadline===call.expires)return;
+  cancelIncomingTimeout();
+  const id=call.id;
+  incomingDeadline=call.expires;
+  incomingTimeout=setTimeout(()=>{
+   if(call?.id===id&&call.incoming&&call.state==="ringing")clear();
+  },incomingDeadline-Date.now());
+ }
+ function cancelAttempt(){
+  if(soundAttempt!==null)clearTimeout(soundAttempt);
+  soundAttempt=null;
+ }
+ // Session-only diagnostics. No call IDs, names, media, storage or telemetry.
+ const ringMessages={
+  ru:{none:"Входящих за сеанс нет",received:"Вызов получен",expired:"Срок вызова истёк",hidden:"Страница скрыта",offline:"Нет сети",cold:"Нужно касание",suspended:"Звук приостановлен",interrupted:"Звук прерван",pending:"Запуск звука…",blocked:"Браузер запретил звук",failed:"Ошибка запуска",timeout:"Запуск не завершён",stalled:"Аудиочасы не идут",scheduled:"Сигнал Web Audio запланирован",mp3:"Запущен MP3. На iOS громкость может зависеть от кнопок устройства.",dialog:"Окно создано",hint:"Если не слышно, коснитесь имени"},
+  fi:{none:"Ei saapuvia puheluja tässä istunnossa",received:"Puhelu saapui",expired:"Puhelu vanheni",hidden:"Sivu piilossa",offline:"Ei verkkoyhteyttä",cold:"Kosketus tarvitaan",suspended:"Ääni keskeytetty",interrupted:"Ääni katkesi",pending:"Käynnistetään…",blocked:"Selain esti äänen",failed:"Käynnistys epäonnistui",timeout:"Käynnistys viipyy",stalled:"Äänikello pysähtyi",scheduled:"Web Audio ajastettu",mp3:"MP3 käynnistyi. iOS voi säätää ääntä laitteen painikkeilla.",dialog:"Puheluikkuna luotu",hint:"Jos et kuule ääntä, kosketa nimeä"},
+  en:{none:"No incoming calls this session",received:"Incoming event received",expired:"Call expired",hidden:"Page hidden",offline:"Offline",cold:"Tap needed",suspended:"Audio suspended",interrupted:"Audio interrupted",pending:"Starting audio…",blocked:"Browser blocked playback",failed:"Playback failed",timeout:"Playback timed out",stalled:"Audio clock stalled",scheduled:"Web Audio tone scheduled",mp3:"MP3 playback started. iOS may use the device volume buttons.",dialog:"Dialog created",hint:"If silent, tap the name"}
+ };
+ let lastRing="none",ringHint=null,timedOut=false;
+ function paintRingState(){
+  const labels=ringMessages[lang()]||ringMessages.en;
+  const info=volumePanel?.querySelector(".ak-ring-last");
+  if(info){
+   info.dataset.state=lastRing;
+   const prefix=["none","received","expired"].includes(lastRing)?"":labels.dialog+" · ";
+   info.textContent=prefix+(lastRing==="mediaPaused"?labels.interrupted:labels[lastRing]);
+  }
+  if(ringHint){
+   ringHint.hidden=working||!call?.incoming||call.state!=="ringing"||["mp3","pending","hidden","offline"].includes(lastRing)||(lastRing==="scheduled"&&!globalThis.Audio);
+   ringHint.textContent=(["failed","blocked","timeout"].includes(lastRing)?labels[lastRing]+" · ":"")+labels.hint;
+  }
+ }
+ function observeIncoming(){
+  if(!working&&call?.incoming&&call.state==="ringing"&&overlay){
+   const state=ringer.signalState();
+   lastRing=document.hidden?"hidden":navigator.onLine===false?"offline":
+    state==="scheduled"||state==="mp3"?state:soundAttempt!==null?"pending":timedOut?"timeout":state;
+  }
+  paintRingState();
+ }
+ function enableIncomingSound(event,explicit=false){
+  if(!event.isTrusted||soundAttempt!==null||!timer||!enabled||working||document.hidden||navigator.onLine===false)return;
+  if(!call?.incoming||call.state!=="ringing"||Number.isFinite(call.expires)&&call.expires<=Date.now())return;
+  const state=ringer.signalState();
+  // An advancing Web Audio clock cannot prove audibility. A deliberate tap can try MP3.
+  const alternate=explicit&&(state==="scheduled"||state==="stalled");
+  if(ringer.ready&&(!alternate||!globalThis.Audio))return;
+  const local=!!globalThis.Audio&&(alternate||state==="mediaPaused"||useLocal||!(globalThis.AudioContext||globalThis.webkitAudioContext));
+  function finish(ok){
+   if(soundAttempt!==token)return;
+   cancelAttempt();
+   if(!ok&&local){ringer.releaseMedia();syncRinger();}
+   useLocal=!ok&&!local;
+   observeIncoming();
+  }
+  timedOut=false;
+  const token=setTimeout(()=>{if(soundAttempt===token){timedOut=true;finish(false);}},2000);
+  soundAttempt=token;observeIncoming();
+  // Only this gesture may start audio, never a timeout or a rejected promise.
+  const result=local?ringer.playLocal():ringer.arm();
+  result.then(finish,()=>finish(false));
+ }
+ const volumeKey="apukaveri.ringtone.volume.v1";
+ let volume=80,previewTimer=null,volumePanel=null;
+ try{
+  const saved=Number(globalThis.localStorage.getItem(volumeKey));
+  if(Number.isInteger(saved)&&saved>=10&&saved<=100)volume=saved;
+ }catch{}
+ const ringer=createCallRinger({onChange:updateSoundButton,onStop:cancelAttempt,volume:()=>volume});
+ function stopPreview(){
+  if(previewTimer===null)return;
+  clearTimeout(previewTimer);previewTimer=null;ringer.stop();
+ }
+ function volumeControl(){
+  const labels={
+   ru:["Громкость мелодии звонка","Прослушать","Только до закрытия страницы","Не удалось воспроизвести. Попробуйте ещё раз."],
+   fi:["Soittoäänen voimakkuus","Kuuntele","Vain sivun sulkemiseen asti","Toisto epäonnistui. Yritä uudelleen."],
+   en:["Ringtone volume","Preview","Only until this page closes","Playback failed. Try again."]
+  }[lang()]||["Ringtone volume","Preview","Session only","Try again"];
+  const panel=make("details","ak-ring-settings"),summary=make("summary","",labels[0]);
+  const slider=make("input","ak-ring-volume"),value=make("span","ak-ring-value",volume+"%");
+  slider.type="range";slider.min="10";slider.max="100";slider.step="1";slider.value=String(volume);
+  slider.setAttribute("aria-valuetext",volume+"%");slider.setAttribute("aria-label",labels[0]);slider.style.cssText="width:100%;min-height:44px";
+  const preview=make("button","ak-ring-preview",labels[1]),note=make("span","ak-ring-storage"),status=make("span","ak-ring-result");
+  preview.type="button";preview.style.cssText="min-height:44px;margin:4px 12px";
+  note.setAttribute("role","status");status.setAttribute("role","status");
+  slider.oninput=()=>{
+   const next=Number(slider.value);
+   if(!Number.isInteger(next)||next<10||next>100)return;
+   stopPreview();status.textContent="";volume=next;value.textContent=volume+"%";slider.setAttribute("aria-valuetext",value.textContent);
+   try{globalThis.localStorage.setItem(volumeKey,String(volume));note.textContent="";}
+   catch{note.textContent=labels[2];}
+  };
+  let retryLocal=false;
+  preview.onclick=event=>{
+   if(!event.isTrusted||!timer||!enabled||call||working||ending||document.hidden)return;
+   stopPreview();status.textContent="";
+   const local=!!globalThis.Audio&&(retryLocal||!(globalThis.AudioContext||globalThis.webkitAudioContext));
+   const fail=()=>{stopPreview();retryLocal=!local;status.textContent=labels[3];};
+   const token=setTimeout(fail,6500);
+   previewTimer=token;
+   const sampleMs=7632; // One Apukaveri chime, also bounded on legacy media elements.
+   // Only start one sample. Never overlap a live call or await microphone access.
+   if(local)ringer.setRinging(true,Date.now()+sampleMs+2000,false,true,true);
+   const sample=local?ringer.playLocal():ringer.arm(true);
+   void sample.then(ok=>{
+    if(previewTimer!==token)return;
+    if(!ok||call||working||!enabled||document.hidden){fail();return;}
+    clearTimeout(token);
+    if(!local)ringer.setRinging(true,Date.now()+sampleMs+100,false,true);
+    if(!ringer.ready){fail();return;}
+    status.textContent=(ringMessages[lang()]||ringMessages.en)[ringer.signalState()];
+    retryLocal=local;previewTimer=setTimeout(stopPreview,sampleMs);
+   });
+  };
+  panel.append(summary,slider,value,preview,note,status,make("p","ak-ring-last"));
+  panel.hidden=!enabled;volumePanel=panel;paintRingState();return panel;
+ }
+ function updateSoundButton(){
+  observeIncoming();
+  if(previewTimer!==null&&ringer.signalState()==="failed"){
+   const result=volumePanel?.querySelector(".ak-ring-result");
+   if(result)result.textContent=(ringMessages[lang()]||ringMessages.en).failed;
+  }
+  const button=controls?.querySelector(".ak-call-ringtone");
+  if(!button)return;
+  button.hidden=ringer.ready;
+  button.textContent=(triedSound||!(globalThis.AudioContext||globalThis.webkitAudioContext))?words().outgoingRetry:words().ringtone;
+ }
+ const recovery=createCallRecovery({onChange:()=>{if(call&&overlay)show();},onExpired:()=>{if(call)fail();}});
+ const pollRecovery=createCallRecovery({grace:10000,onExpired:()=>{if(call)fail("poll");}});
+ function syncRinger(){
+  const ringing=(!refreshOutgoing||call?.incoming)&&!!timer&&enabled&&!working&&!document.hidden&&navigator.onLine!==false&&call?.state==="ringing";
+  ringer.setRinging(ringing,call?.expires,call?.incoming===false);updateSoundButton();
+ }
+ let camera=null,playAttempt=0;
+ function playbackNeeded(video,needed){
+  if(video!==remote||!video.srcObject)return;
+  const button=controls?.querySelector(".ak-call-sound");
+  if(button)button.hidden=!needed;
+ }
+ function playRemote(){
+  const video=remote,attempt=++playAttempt;
+  if(!video?.srcObject)return;
+  const failed=()=>{if(attempt===playAttempt)playbackNeeded(video,video.paused!==false);};
+  try{
+   Promise.resolve(video.play()).then(()=>{
+    if(attempt===playAttempt)playbackNeeded(video,video.paused===true);
+   },failed);
+  }catch{failed();}
+ }
+ function updateCameras(){
+  syncPreview();
+  const flip=controls?.querySelector(".ak-call-switch");
+  if(!flip)return;
+  const track=stream?.getVideoTracks()[0],toggle=controls.querySelector(".ak-call-video");
+  const live=track?.readyState==="live"&&track.enabled;
+  const unsupported=!camera?.sender?.replaceTrack||camera.single;
+  flip.disabled=!!unsupported||!!camera?.busy||!live;
+  flip.title=camera?.single?words().singleCamera:words().flip;
+  toggle.disabled=!!camera?.busy;
+  toggle.setAttribute("aria-pressed",String(!live));
+ }
+ function prepareCamera(sender){
+  const state={sender,busy:false,single:false,devices:[],pending:null,previous:null};
+  camera=state;
+  updateCameras();
+  const devices=navigator.mediaDevices;
+  if(!devices.enumerateDevices)return;
+  // Enumerate only after capture permission. An incomplete list is not proof of two cameras.
+  Promise.resolve().then(()=>devices.enumerateDevices()).then(list=>{
+   if(camera!==state)return;
+   state.devices=list.filter(d=>d.kind==="videoinput"&&d.deviceId);
+   const current=stream.getVideoTracks()[0]?.getSettings?.().deviceId;
+   state.single=state.devices.length===1&&state.devices[0].deviceId===current;
+   updateCameras();
+  }).catch(()=>{});
+ }
+ function reportCamera(message){
+  diagnostic.textContent=message;diagnostic.hidden=false;
+ }
+ function sendCamera(enabled){
+  const id=call.id,version=epoch;
+  api("calls/camera",{id,enabled}).catch(()=>{if(version===epoch)onNotice?.(words().error,true);});
+ }
+ async function switchCamera(restoreOnly=false){
+  const state=camera,media=stream,old=media?.getVideoTracks()[0];
+  if(!state||state.busy||!state.sender?.replaceTrack||!old||call?.state!=="accepted")return;
+  if(!restoreOnly&&(state.single||!old.enabled||old.readyState!=="live"))return;
+  const current=()=>state===camera&&media===stream;
+  const settings=restoreOnly?state.previous:old.getSettings?.()||{};
+  const id=settings?.deviceId,face=settings?.facingMode;
+  const other=state.devices.find(d=>d.deviceId!==id);
+  const canRestore=id?!!other:!!face&&state.devices.length>1;
+  const desired=face==="environment"?"user":"environment";
+  const target=!face&&id&&other?{deviceId:{exact:other.deviceId}}:{facingMode:{exact:desired}};
+  const original=id?{deviceId:{exact:id}}:face?{facingMode:{exact:face}}:true;
+  state.previous=settings;state.busy=true;clearDiagnostic();updateCameras();
+  async function replace(video,restoring){
+   let capture;
+   try{capture=await navigator.mediaDevices.getUserMedia({audio:false,video});}
+   catch(error){
+    if(!current())return;
+    // Only release a live camera on a capture conflict with a known alternative.
+    if(restoring||!canRestore||!["NotReadableError","AbortError","TrackStartError"].includes(error?.name))throw error;
+    old.stop();local.hidden=true;
+    capture=await navigator.mediaDevices.getUserMedia({audio:false,video});
+   }
+   const next=capture.getVideoTracks()[0];
+   for(const track of capture.getTracks())if(track!==next)track.stop();
+   if(!next||next===old)throw Error("No new video");
+   if(!current()){next.stop();return;}
+   state.pending=next;
+   try{
+    const actual=next.getSettings?.()||{};
+    if(next.readyState!=="live"||(!restoring&&(
+     (id&&actual.deviceId===id)||(face&&actual.facingMode===face)
+    )))throw Error("Camera unavailable");
+    await state.sender.replaceTrack(next);
+    if(!current())return;
+    media.removeTrack(old);media.addTrack(next);
+    state.face=actual.facingMode||(restoring?face||state.face:(face||state.face)==="environment"?"user":"environment");
+    state.pending=null;old.stop();
+    local.srcObject=media;local.hidden=false;
+    try{Promise.resolve(local.play()).catch(()=>{});}catch{}
+   }finally{
+    if(state.pending===next){state.pending=null;next.stop();}
+   }
+  }
+  try{
+   if(restoreOnly){await replace(original,true);if(current())sendCamera(true);return;}
+   await replace(target,false);
+  }catch(error){
+   if(!current())return;
+   if(!restoreOnly&&(old.readyState!=="live"||old.muted)){
+    try{await replace(original,true);}catch{}
+   }
+   if(!current())return;
+   const live=media.getVideoTracks()[0];
+   if(!live||live.readyState!=="live"||live===old&&live.muted){
+    if(live)live.enabled=false;
+    local.hidden=true;sendCamera(false);reportCamera(words().cameraLost);
+   }else reportCamera(error?.name==="NotAllowedError"?words().cameraDenied:words().cameraFailed);
+  }finally{
+   if(current()){state.busy=false;updateCameras();}
+  }
+ }
+ let swap=null,swapped=false;
+ function syncPreview(){
+  if(!swap)return;
+  const face=stream?.getVideoTracks()[0]?.getSettings?.().facingMode||camera?.face;
+  local.classList.toggle("ak-call-rear",face==="environment");
+  swap.hidden=remote.hidden||local.hidden;
+  if(swap.hidden)swapped=false;
+  overlay.classList.toggle("ak-call-swapped",swapped);
+  swap.setAttribute("aria-pressed",String(swapped));
+ }
+ function clear(){
+  swap=null;swapped=false;
+  playAttempt++;
+  if(remote)remote.onplaying=remote.onpause=null;
+  camera?.pending?.stop();camera=null;
+  ringHint=null;timedOut=false;stopPreview();cancelIncomingTimeout();refreshOutgoing=useLocal=triedSound=false;ringer.stop();epoch++;working=false;call=null;recovery.reset();pollRecovery.reset();negotiated=remoteApplied=false;started=0;failures=0;if(pc){pc.onconnectionstatechange=null;pc.ontrack=null;pc.close();pc=null;}stream?.getTracks().forEach(t=>t.stop());stream=null;remoteStream=null;if(remote)remote.srcObject=null;if(local)local.srcObject=null;overlay?.remove();overlay=remote=local=avatar=status=diagnostic=controls=null;}
+ function end(notice=false){const id=call?.id;clear();if(id){const request=api("calls/end",{id}).catch(()=>{});ending=request;request.finally(()=>{if(ending===request)ending=null;});}if(notice)onNotice?.(words().closed);}
+ function reportFailure(phase,error){const text=callFailureText(lang(),phase,error);if(phase==="media"&&call?.incoming&&call.state==="ringing"&&diagnostic){diagnostic.textContent=text;diagnostic.hidden=false;}else onNotice?.(text,true);}
+ function clearDiagnostic(){if(diagnostic){diagnostic.hidden=true;diagnostic.textContent="";}}
+ function fail(phase="connection",error){end();reportFailure(phase,error);}
+ async function acquire(mode,version){beforeMedia?.();const s=await navigator.mediaDevices.getUserMedia({audio:true,video:mode==="video"});if(version!==epoch||!s.getAudioTracks().some(t=>t.readyState==="live")||mode==="video"&&!s.getVideoTracks().some(t=>t.readyState==="live")){s.getTracks().forEach(t=>t.stop());throw Object.assign(Error("Required media track unavailable"),{name:"MediaTrackUnavailable"});}stream=s;}
+ function portrait(info){const box=make("div","ak-call-avatar"),pixels=peerAvatar(info.peer);if(hasAvatar(pixels)){const canvas=make("canvas");canvas.width=canvas.height=48;displayThumbnail(canvas,pixels);box.append(canvas);}else box.textContent=(info.alias||"?").charAt(0).toUpperCase();return box;}
+ function show(){
+  stopPreview();
+  trackIncomingExpiry();
+  if(!call)return;
+  const w=words(),incoming=call.state==="ringing"&&call.incoming;
+  if(!overlay){overlay=make("div","ak-call-screen");overlay.setAttribute("role","dialog");overlay.setAttribute("aria-modal","true");overlay.setAttribute("aria-label",w[call.mode]);
+   remote=make("video","ak-call-remote");remote.autoplay=true;remote.playsInline=true;remote.hidden=true;
+   const video=remote;
+   video.onplaying=()=>playbackNeeded(video,false);
+   video.onpause=()=>playbackNeeded(video,video.paused&&!video.ended);
+   local=make("video","ak-call-local");local.autoplay=true;local.playsInline=true;local.muted=true;local.hidden=true;
+   avatar=portrait(call);const identity=make("div","ak-call-identity");identity.append(make("p","ak-call-title",w[call.mode]),avatar,make("strong","ak-call-name",call.alias));status=make("p","ak-call-status");diagnostic=make("p","ak-call-diagnostic");diagnostic.setAttribute("role","alert");diagnostic.hidden=true;ringHint=make("p","ak-call-hint");ringHint.hidden=true;
+   identity.append(status,diagnostic,ringHint);
+   // A direct click target also receives taps on older touch Safari.
+   identity.onclick=event=>enableIncomingSound(event,true);
+   controls=make("div","ak-call-controls");overlay.append(remote,local,identity,controls);document.body.append(overlay);
+  }
+  overlay.classList.toggle("ak-call-incoming",!!incoming);
+  overlay.setAttribute("aria-label",incoming?w.incoming+" · "+call.alias:w[call.mode]);
+  if(stream&&call.mode==="video"){if(local.srcObject!==stream){local.srcObject=stream;local.play().catch(()=>{});}local.hidden=!stream.getVideoTracks().some(t=>t.enabled&&t.readyState==="live");}
+  remote.hidden=call.mode!=="video"||!call.peer_video||!remote.srcObject?.getVideoTracks().length;
+  overlay.classList.toggle("ak-call-video-active",!remote.hidden);
+  status.textContent=call.state==="ringing"?(call.incoming?w.incoming:w.ring):recovery.reconnecting?w.reconnecting:started?Math.floor((Date.now()-started)/60000)+":"+String(Math.floor((Date.now()-started)/1000)%60).padStart(2,"0"):w.connecting;
+  const stateKey=call.state+":"+call.incoming;
+  if(controls.dataset.state!==stateKey){controls.dataset.state=stateKey;controls.replaceChildren();
+   swap?.remove();swap=null;
+   if(call.state==="ringing"&&call.incoming){const accept=action("audio",w.accept,async (b,event)=>{
+    if(!event.isTrusted||working||stream||call?.state!=="ringing"||!call.incoming||controls?.querySelector(".ak-call-audio")!==b)return;
+    working=true;b.disabled=true;ringer.stop();clearDiagnostic();const v=epoch,id=call.id;let phase="media";try{await acquire(call.mode,v);phase="request";await api("calls/accept",{id});if(v!==epoch){return;}call.state="accepted";show();}catch(error){if(v===epoch){if(phase==="media"){b.disabled=false;reportFailure(phase,error);}else{ignoredCallId=id;clear();reportFailure(phase,error);}}}finally{if(v===epoch){working=false;syncRinger();}}});accept.append(make("span","ak-call-caption",w.accept));controls.append(accept);}
+   if(call.state==="ringing"&&!call.incoming){
+    const ringButton=make("button","ak-call-sound ak-call-ringtone",w.ringtone);
+    ringButton.type="button";ringButton.setAttribute("aria-live","polite");
+    ringButton.onclick=event=>{
+     if(!event.isTrusted||!timer||!enabled||working||document.hidden||navigator.onLine===false||call?.state!=="ringing")return;
+     triedSound=true;
+     void ringer.arm().then(updateSoundButton);
+     updateSoundButton();
+    };
+    controls.append(ringButton);
+   }
+   if(call.state==="accepted"){
+    for(const type of ["mic",...(call.mode==="video"?["video"]:[])]){
+     const b=action(type,type==="mic"?w.mic:w.camera,(button,event)=>{
+      if(!event.isTrusted)return;
+      const tracks=type==="mic"?stream?.getAudioTracks():stream?.getVideoTracks();
+      if(!tracks?.length)return;
+      if(type==="video"){
+       if(camera?.busy)return;
+       if(tracks[0].readyState!=="live"||tracks[0].muted&&!tracks[0].enabled){void switchCamera(true);return;}
+      }
+      const enabled=!tracks[0].enabled;
+      tracks.forEach(t=>t.enabled=enabled);button.setAttribute("aria-pressed",String(!enabled));
+      if(type==="video"){local.hidden=!enabled;sendCamera(enabled);updateCameras();}
+     });
+     const track=type==="mic"?stream?.getAudioTracks()[0]:stream?.getVideoTracks()[0];
+     b.setAttribute("aria-pressed",String(!track?.enabled));controls.append(b);
+    }
+    if(call.mode==="video"){
+     swap=make("button","ak-call-swap");
+     swap.type="button";swap.title=w.swap;swap.setAttribute("aria-label",w.swap);
+     swap.onclick=()=>{swapped=!swapped;syncPreview();};
+     overlay.append(swap);
+     controls.append(action("switch",w.flip,(_button,event)=>{if(event.isTrusted)void switchCamera();}));
+     updateCameras();
+    }
+    const sound=make("button","ak-call-sound",w.sound);
+    sound.type="button";sound.hidden=true;sound.onclick=playRemote;controls.append(sound);
+   }
+   const hangup=action("end",incoming?w.decline:w.end,()=>end());
+   if(incoming)hangup.append(make("span","ak-call-caption",w.decline));
+   controls.append(hangup);
+  }
+  syncPreview();syncRinger();
+ }
+ async function start(order,mode,alias,peer,helper){if(!enabled||!capable()||call||working||ending)return;stopPreview();working=true;const v=++epoch,visibility=visibilityVersion;let phase="media";try{await acquire(mode,v);phase="request";const result=await api("calls/start",{order,mode,...(helper?{helper}:{})});if(v!==epoch){api("calls/end",{id:result.id}).catch(()=>{});return;}refreshOutgoing=document.hidden||visibility!==visibilityVersion;call={id:result.id,order_id:order,peer,alias,mode,state:"ringing",incoming:false};show();}catch(error){if(v===epoch)fail(phase,error);}finally{if(v===epoch){working=false;syncRinger();}}}
  function ensurePeer(){
   if(pc)return pc;
-  pc=new RTCPeerConnection({iceServers:[]});const connection=pc,version=epoch;remoteStream=new MediaStream();
-  stream.getTracks().forEach(t=>connection.addTrack(t,stream));
-  connection.ontrack=e=>{if(version!==epoch||!remote||!remoteStream)return;const track=e.track;if(!remoteStream.getTracks().some(t=>t.id===track.id))remoteStream.addTrack(track);if(remote.srcObject!==remoteStream)remote.srcObject=remoteStream;show();remote.play().catch(()=>{});track.addEventListener("unmute",()=>{if(version===epoch&&remote){show();remote.play().catch(()=>{});}});};
-  connection.onconnectionstatechange=()=>{if(version!==epoch)return;if(connection.connectionState==="connected"){started=started||Date.now();show();}else if(["failed","closed"].includes(connection.connectionState))fail();};
+  pc=new RTCPeerConnection({iceServers:stunEnabled?[{urls:"stun:stun.cloudflare.com:3478"}]:[]});const connection=pc,version=epoch;remoteStream=new MediaStream();
+  stream.getTracks().forEach(t=>{
+   const sender=connection.addTrack(t,stream);
+   if(t.kind==="video")prepareCamera(sender);
+  });
+  connection.ontrack=e=>{if(version!==epoch||!remote||!remoteStream)return;const track=e.track;if(!remoteStream.getTracks().some(t=>t.id===track.id))remoteStream.addTrack(track);if(remote.srcObject!==remoteStream)remote.srcObject=remoteStream;show();playRemote();track.addEventListener("unmute",()=>{if(version===epoch&&remote){show();playRemote();}});};
+  connection.onconnectionstatechange=()=>{if(version!==epoch||connection!==pc)return;const state=connection.connectionState;if(state==="connected")started=started||Date.now();recovery.update(state);if(call&&state==="connected")show();};
   return connection;
  }
  async function gather(connection){if(connection.iceGatheringState==="complete")return;await new Promise(resolve=>{let timeout;const done=()=>{clearTimeout(timeout);connection.removeEventListener("icegatheringstatechange",check);resolve();};const check=()=>{if(connection.iceGatheringState==="complete")done();};connection.addEventListener("icegatheringstatechange",check);timeout=setTimeout(done,8000);});}
  async function tick(){
-  if(polling||working||ending||!timer)return;polling=true;const v=epoch;
-  try{const data=await api("calls/current");if(v!==epoch||!timer||working||ending)return;const next=!!data.enabled&&capable();if(next!==enabled){enabled=next;onEnabled?.();}
-   if(!next||!data.call){if(call){clear();onNotice?.(words().closed);}return;}
+  if(polling||working||ending||!timer||navigator.onLine===false||(document.hidden&&!call))return;polling=true;const v=epoch,visibility=visibilityVersion;let phase="poll";
+  try{const data=await api("calls/current");if(v!==epoch||!timer||working||ending)return;pollRecovery.reset();const next=!!data.enabled&&capable();stunEnabled=next&&data.stun===true;if(next!==enabled){enabled=next;if(!enabled)stopPreview();if(volumePanel)volumePanel.hidden=!enabled;onEnabled?.();}
+   if(!next||!data.call){ignoredCallId=null;if(call){clear();onNotice?.(words().closed);}return;}
    if(call&&call.id!==data.call.id){clear();return;}
+   // Another tab may share this login. Never terminate its accepted call merely because this tab has no media.
+   if(ignoredCallId===data.call.id)return;
+   if(!stream&&(data.call.state==="accepted"||!data.call.incoming)){ignoredCallId=data.call.id;if(call)clear();return;}
+   if(call?.state==="accepted"&&data.call.state==="ringing")return;
+   if(refreshOutgoing&&!document.hidden&&visibility===visibilityVersion)refreshOutgoing=false;
+   if(!call&&data.call.incoming&&data.call.state==="ringing"){
+    lastRing=Number.isFinite(data.call.expires)&&data.call.expires<=Date.now()?"expired":"received";
+    paintRingState();
+   }
    call=data.call;show();
-   if(call.state!=="accepted")return;
+   if(call?.state!=="accepted")return;
    if(!stream||!started&&call.accepted&&Date.now()-call.accepted>40000){fail();return;}
-   const connection=ensurePeer(),id=call.id;
+   phase="signal";const connection=ensurePeer(),id=call.id;
    if(!call.incoming&&!negotiated){negotiated=true;await connection.setLocalDescription(await connection.createOffer());await gather(connection);if(v!==epoch)return;await api("calls/signal",{id,kind:"offer",sdp:connection.localDescription.sdp});}
    if(call.incoming&&call.offer&&!negotiated){negotiated=true;await connection.setRemoteDescription({type:"offer",sdp:call.offer});await connection.setLocalDescription(await connection.createAnswer());await gather(connection);if(v!==epoch)return;await api("calls/signal",{id,kind:"answer",sdp:connection.localDescription.sdp});}
    if(!call.incoming&&call.answer&&!remoteApplied){remoteApplied=true;await connection.setRemoteDescription({type:"answer",sdp:call.answer});}failures=0;
-  }catch{if(v===epoch&&call){if(negotiated&&!started||++failures>=2)fail();}}finally{polling=false;}
+  }catch(error){if(v===epoch&&call){if(phase==="poll"&&started&&call.state==="accepted"){if(isTransientCallPollError(error))pollRecovery.update("disconnected");else fail(phase,error);}else if(negotiated&&!started||++failures>=2)fail(phase,error);}}finally{
+   polling=false;
+   if(refreshOutgoing&&!document.hidden&&visibility!==visibilityVersion)void tick();
+  }
  }
- window.addEventListener("pagehide",()=>end());
- return {get enabled(){return enabled;},buttons(info){const row=make("span","ak-call-actions");for(const mode of ["audio","video"])row.append(action(mode,words()[mode],()=>start(info.order,mode,info.alias,info.peer,info.helper)));return row;},begin(){if(!timer&&capable()){timer=setInterval(tick,1800);tick();}},stop(){if(timer)clearInterval(timer);timer=null;enabled=false;end();},end};
+ function unlockRinger(event){if(event.isTrusted&&timer&&enabled&&!working&&!document.hidden&&!call&&!ringer.ready)void ringer.arm().then(updateSoundButton);}
+ document.addEventListener("click",event=>{
+  if(event.target?.closest?.(".ak-call-actions, .ak-call-controls, .ak-call-identity"))return;
+  if(call?.incoming)enableIncomingSound(event);
+  else unlockRinger(event);
+ },true);document.addEventListener("touchend",unlockRinger,{passive:true});document.addEventListener("pointerdown",unlockRinger,{passive:true});document.addEventListener("keydown",unlockRinger);
+ window.addEventListener("pagehide",()=>{if(stream||pc)end();else clear();ringer.dispose();});
+ document.addEventListener("visibilitychange",()=>{
+  stopPreview();visibilityVersion++;
+  trackIncomingExpiry();
+  if(call?.state==="ringing"&&!call.incoming)refreshOutgoing=true;
+  syncRinger();
+  if(!document.hidden)void tick();
+ });
+ window.addEventListener("offline",()=>{stopPreview();ringer.stop();updateSoundButton();});window.addEventListener("online",()=>tick());
+ return {volumeControl,get enabled(){return enabled;},buttons(info){const row=make("span","ak-call-actions");for(const mode of ["audio","video"])row.append(action(mode,words()[mode],(_button,event)=>{
+  // Touch Safari may deliver only a click. Resume before requesting media.
+  if(!event.isTrusted)return;
+  unlockRinger(event);
+  return start(info.order,mode,info.alias,info.peer,info.helper);
+ }));return row;},begin(){if(!timer&&capable()){timer=setInterval(tick,1800);tick();}},stop(){lastRing="none";volumePanel=null;if(timer)clearInterval(timer);timer=null;enabled=false;stunEnabled=false;ignoredCallId=null;if(stream||pc)end();else clear();ringer.dispose();},end};
 }
 
 export function createOrderChat({api,getLocale,getUser,getOwnAvatar,getCategories,onViewHelper,resolveHelsinki,helsinkiDate,onChanged,onUnread,onList,onNotice}){
@@ -298,17 +874,18 @@ export function createOrderChat({api,getLocale,getUser,getOwnAvatar,getCategorie
   const discardDrafts=()=>{editDrafts.clear();composerDrafts.clear();host?.querySelector(".chat-proposal-form")?.replaceChildren();};
   const voicePlayers=new Map();let playingVoice=null;
   const clearVoicePlayers=()=>{for(const p of voicePlayers.values())p.dispose();voicePlayers.clear();playingVoice=null;};
-  let stopRecording=null;const calls=createCallController({api,lang,peerAvatar:id=>list.find(item=>peer(item)===id&&hasAvatar(item.avatar))?.avatar,onEnabled:()=>{if(thread&&visible)renderThread();},onNotice,beforeMedia:()=>{stopRecording?.();clearVoicePlayers();}});const reset=()=>{calls.end();stopRecording?.();clearVoicePlayers();generation++;active=null;thread=null;older=[];snapshot="";lastVisible=0;busy=false;};
+  let stopRecording=null;const calls=createCallController({api,lang,peerAvatar:id=>list.find(item=>peer(item)===id&&hasAvatar(item.avatar))?.avatar,onEnabled:()=>{if(thread&&visible)renderThread();},onNotice,beforeMedia:()=>{stopRecording?.();clearVoicePlayers();}});const reset=()=>{stopRecording?.();clearVoicePlayers();generation++;active=null;thread=null;older=[];snapshot="";lastVisible=0;busy=false;};
   function mount(element){
-    const account=getUser()?.id??null;if(account!==draftAccount){editDrafts.clear();composerDrafts.clear();chatFilter="all";chatQuery="";draftAccount=account;}
-    calls.stop();reset();list=[];host=element;visible=false;
-    if(!host)return;
+    const account=getUser()?.id??null;if(account!==draftAccount){calls.stop();editDrafts.clear();composerDrafts.clear();chatFilter="all";chatQuery="";draftAccount=account;}
+    reset();list=[];host=element;visible=false;
+    if(!host||account===null){calls.stop();return;}
+    calls.begin();
     host.replaceChildren();
     const header=node("div","chat-center-heading");
     const open=btn("💬 "+t("title"),()=>{if(active){reset();renderList();refresh();}},"chat-center-button");
     const count=node("span","chat-badge","0");count.hidden=true;open.append(count);header.append(open);
     const panel=node("div","chat-panel");panel.hidden=true;
-    panel.append(node("div","chat-content"),node("p","chat-notice"));host.append(header,panel);
+    panel.append(node("div","chat-content"),node("p","chat-notice"));host.append(header,calls.volumeControl(),panel);
   }
   function renderList(){
     if(!host||active)return;
@@ -377,7 +954,7 @@ export function createOrderChat({api,getLocale,getUser,getOwnAvatar,getCategorie
     if(panel.hidden){panel.hidden=false;if(!active)renderList();}
     refresh();
   }
-  function hideScreen(){calls.stop();stopRecording?.();clearVoicePlayers();snapshot="";visible=false;generation++;}
+  function hideScreen(){stopRecording?.();clearVoicePlayers();snapshot="";visible=false;generation++;}
   async function openCenter({all=false}={}){
     if(!host||busy)return;
     if(all){chatFilter="all";chatQuery="";}
@@ -664,7 +1241,7 @@ export function createOrderChat({api,getLocale,getUser,getOwnAvatar,getCategorie
     }),btn(t("close"),()=>root.replaceChildren(),"secondary-action"));
     form.append(actions);root.append(form);
   }
-  return {mount,refresh,openOrder,openCenter,showScreen,hideScreen,hasDraft,discardDrafts,labels:()=>copy[lang()]||copy.fi};
+  return {mount,refresh,openOrder,openCenter,showScreen,hideScreen,stopCalls:()=>calls.stop(),resumeCalls:()=>{if(getUser()?.id!=null&&host)calls.begin();},hasDraft,discardDrafts,labels:()=>copy[lang()]||copy.fi};
 }
 
 

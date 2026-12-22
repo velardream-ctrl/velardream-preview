@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {database} from "../server/local.mjs";
-import worker from "../server/worker.mjs";
+import worker,{password} from "../server/worker.mjs";
 import {termsVersion,privacyVersion} from "../registration-terms.mjs";
 
 test("personal team accounts, isolated test-role shortcuts, legal drafts and messages",async()=>{
@@ -125,4 +125,35 @@ test("personal team accounts, isolated test-role shortcuts, legal drafts and mes
  assert.equal((await call("me",undefined,buyer)).status,401);
  assert.equal((await call("me",undefined,helper)).status,401);
  assert.equal((await call("me",undefined,returned)).status,401);
+});
+
+test("ordinary login survives legacy schema and partial migration cannot grant admin",async()=>{
+ const db=database(),origin="https://pilot.example.invalid";
+ const env={MODE:"synthetic",DB:db,invitationPilot:true,PILOT_ADMIN_PASSWORD:"qa-owner-secret-for-migration-test-only"};
+ const email="demo-d1test@example.invalid",pass="qa-synthetic-password";
+ db.prepare("INSERT INTO accounts(email,password,verified,pilot_role) VALUES(?,?,1,'customer')").bind(email,await password(pass,"qa-migration")).run();
+ const request=(path,body,cookie)=>worker.fetch(new Request(origin+"/api/"+path,{
+  method:body?"POST":"GET",headers:{Origin:origin,"Content-Type":"application/json",Cookie:cookie||""},
+  ...(body?{body:JSON.stringify(body)}:{})
+ }),env);
+ async function login(){
+  const response=await request("login",{email,password:pass});
+  assert.equal(response.status,200);
+  const cookie=response.headers.get("Set-Cookie").split(";")[0];
+  assert.equal((await request("me",null,cookie)).status,200);
+  assert.notEqual((await request("admin/access",null,cookie)).status,200);
+  return cookie;
+ }
+ const cookie=await login();
+ const rename=(from,to)=>db.prepare("ALTER TABLE "+from+" RENAME TO "+to).bind().run();
+ rename("admin_team_credentials","old_credentials");
+ assert.equal((await request("me",null,cookie)).status,200);
+ assert.equal((await request("admin/login",{password:env.PILOT_ADMIN_PASSWORD})).status,503);
+ rename("admin_test_pairs","old_pairs");
+ rename("admin_test_sessions","old_sessions");
+ await login();
+ rename("old_credentials","admin_team_credentials");
+ rename("old_pairs","admin_test_pairs");
+ rename("old_sessions","admin_test_sessions");
+ await login();
 });
