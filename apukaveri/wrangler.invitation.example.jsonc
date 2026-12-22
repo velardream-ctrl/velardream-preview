@@ -1,0 +1,34 @@
+{
+  // Production branch for this invitation-only Worker: apukaveri-test-card.
+  "name": "apukaveri-closed-pilot",
+  "main": "server/cloud.mjs",
+  "compatibility_date": "2026-05-01",
+  "workers_dev": true,
+  "triggers": {"crons":["15 2 * * *"]},
+  "preview_urls": false,
+  // Retain dashboard variables and reject a new deploy without the owner secret.
+  "keep_vars": true,
+  "secrets": {"required": ["PILOT_ADMIN_PASSWORD"]},
+  "assets": {
+    "directory": "./server-build",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "html_handling": "none"
+  },
+  "vars": {
+    "MODE": "invitation-pilot",
+    "PILOT_HOST": "apukaveri-closed-pilot.velardream.workers.dev"
+  },
+  // Set TRANSLATION_FREE_CONFIRMED=true in the dashboard only after verifying Workers Free.
+  "ai": {"binding":"AI"},
+  "durable_objects": {"bindings":[{"name":"LIVE_UPDATES","class_name":"LiveUpdates"}]},
+  "migrations":[{"tag":"live-v1","new_sqlite_classes":["LiveUpdates"]}],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "apukaveri-closed-pilot",
+      "database_id": "cfab71af-ce8b-4434-ad61-19406bfe96a5",
+      "migrations_dir": "server/migrations"
+    }
+  ]
+}

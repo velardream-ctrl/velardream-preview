@@ -1,0 +1,5 @@
+INSERT INTO accounts(email,password,verified,owner,pilot_role) VALUES('demo-customer@example.invalid','2aea3525-ce46-4048-95a4-537ba109716e.96b2890e961c50b84f5af26f81290190116366203ae5f0173376d1481b5fc109',1,0,'customer');
+INSERT INTO profiles(user,alias) SELECT id,'Demo 1' FROM accounts WHERE email='demo-customer@example.invalid';
+INSERT INTO accounts(email,password,verified,owner,pilot_role) VALUES('demo-helper@example.invalid','8d4596ef-8574-4d0f-b202-e1028bb998f9.9f976667b851155a72969ce5ded7e8e65fa8202c68def07d6ec64245bb82c857',1,0,'helper');
+INSERT INTO profiles(user,alias) SELECT id,'Demo 2' FROM accounts WHERE email='demo-helper@example.invalid';
+UPDATE profiles SET category=3, city='Kitee', schedule='{"weekly":{"0":[{"start":"00:00","end":"24:00"}],"1":[{"start":"00:00","end":"24:00"}],"2":[{"start":"00:00","end":"24:00"}],"3":[{"start":"00:00","end":"24:00"}],"4":[{"start":"00:00","end":"24:00"}],"5":[{"start":"00:00","end":"24:00"}],"6":[{"start":"00:00","end":"24:00"}]}}', available=1 WHERE user=(SELECT id FROM accounts WHERE email='demo-helper@example.invalid');

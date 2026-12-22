@@ -1,0 +1,13 @@
+{
+ "name":"apukaveri-backup-private",
+ "main":"server/backup-cloud.mjs",
+ "compatibility_date":"2026-11-01",
+ "workers_dev":false,
+ "preview_urls":false,
+ "vars":{"CF_ACCOUNT_ID":"REPLACE_WITH_ACCOUNT_ID","CF_DATABASE_ID":"REPLACE_WITH_DATABASE_ID","APP_SOURCE_REVISION":"REPLACE_WITH_EXACT_DEPLOYED_COMMIT"},
+ "r2_buckets":[{"binding":"BACKUP_BUCKET","bucket_name":"apukaveri-backups-private"}],
+ "workflows":[{"name":"apukaveri-backup-workflow","binding":"BACKUP_WORKFLOW","class_name":"ApukaveriBackupWorkflow"}]
+ // Set D1_EXPORT_TOKEN as Worker secret, not source code.
+ // Add service binding BACKUP_SERVICE to the application configuration after verification.
+ // Enable a cron trigger only after maintenance window, retention and cost are approved.
+}
