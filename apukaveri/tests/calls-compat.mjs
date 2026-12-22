@@ -26,6 +26,12 @@ assert.equal((shell.match(/<script[^>]+sandbox\.mjs/g)||[]).length,1);
 assert.ok(shell.includes('<script defer src="sandbox.mjs?v='+version+'"></script>'));
 assert.ok(shell.includes('name="apukaveri-release" content="'+version+'"'));
 assert.ok(bundle.includes("calls/current")&&bundle.includes("pilot-role"));
-assert.ok(!bundle.includes("Switch camera"));
+// Both actions must survive the classic Safari build, with separate labels and handlers.
+for(const token of ["Switch camera","Swap videos","ak-call-switch","ak-call-swap","ak-call-swapped","replaceTrack","facingMode"]){
+ assert.ok(bundle.includes(token),"missing video call feature in cabinet bundle: "+token);
+}
+for(const selector of [".ak-call-swapped .ak-call-local",".ak-call-swapped .ak-call-remote",".ak-call-screen .ak-call-swap",".ak-call-controls .ak-call-switch:disabled"]){
+ assert.ok(shell.includes(selector),"missing video control layout: "+selector);
+}
 new Function(bundle);
 console.log("PASS single cabinet entry and legacy helpers",version);

@@ -722,6 +722,7 @@ function createCallController({api,lang,peerAvatar,onEnabled,onNotice,beforeMedi
   status.textContent=call.state==="ringing"?(call.incoming?w.incoming:w.ring):recovery.reconnecting?w.reconnecting:started?Math.floor((Date.now()-started)/60000)+":"+String(Math.floor((Date.now()-started)/1000)%60).padStart(2,"0"):w.connecting;
   const stateKey=call.state+":"+call.incoming;
   if(controls.dataset.state!==stateKey){controls.dataset.state=stateKey;controls.replaceChildren();
+   swap?.remove();swap=null;
    if(call.state==="ringing"&&call.incoming){const accept=action("audio",w.accept,async (b,event)=>{
     if(!event.isTrusted||working||stream||call?.state!=="ringing"||!call.incoming||controls?.querySelector(".ak-call-audio")!==b)return;
     working=true;b.disabled=true;ringer.stop();clearDiagnostic();const v=epoch,id=call.id;let phase="media";try{await acquire(call.mode,v);phase="request";await api("calls/accept",{id});if(v!==epoch){return;}call.state="accepted";show();}catch(error){if(v===epoch){if(phase==="media"){b.disabled=false;reportFailure(phase,error);}else{ignoredCallId=id;clear();reportFailure(phase,error);}}}finally{if(v===epoch){working=false;syncRinger();}}});accept.append(make("span","ak-call-caption",w.accept));controls.append(accept);}
@@ -750,7 +751,8 @@ function createCallController({api,lang,peerAvatar,onEnabled,onNotice,beforeMedi
       tracks.forEach(t=>t.enabled=enabled);button.setAttribute("aria-pressed",String(!enabled));
       if(type==="video"){local.hidden=!enabled;sendCamera(enabled);updateCameras();}
      });
-     b.setAttribute("aria-pressed","false");controls.append(b);
+     const track=type==="mic"?stream?.getAudioTracks()[0]:stream?.getVideoTracks()[0];
+     b.setAttribute("aria-pressed",String(!track?.enabled));controls.append(b);
     }
     if(call.mode==="video"){
      swap=make("button","ak-call-swap");

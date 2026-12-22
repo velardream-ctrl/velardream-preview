@@ -8,7 +8,7 @@ let current=null,attempts=0,resolveEarly,broken=false;
 const schedule=(fn,ms)=>{timers.set(fn,ms);return fn;};
 const cancel=fn=>timers.delete(fn);
 function element(tag){
- return {tag,className:"",style:{},children:[],dataset:{},classList:{toggle(name,on){this[name]=on;}},setAttribute(){},append(...els){this.children.push(...els);},
+ return {tag,className:"",style:{},children:[],dataset:{},classList:{toggle(name,on){this[name]=on;}},attrs:{},setAttribute(name,value){this.attrs[name]=value;},append(...els){this.children.push(...els);},
  replaceChildren(){this.children=[];},remove(){this.children=[];this.className="";},
  querySelector(sel){return this.children.find(e=>e.className.split(" ").includes(sel.slice(1)))||
  this.children.map(e=>e.querySelector(sel)).find(Boolean);}};
@@ -428,7 +428,7 @@ for(const [role,receiverId,callerId] of [["customer",11,22],["helper",22,11]]){
 }
 console.log("PASS both recipient roles: cold, preview, interruption, refusal, clock stall and manual WAV while running");
 // Drive the actual outgoing video controls and the remote track callback.
-for(const mode of ["both","single","denied","busy","rollback","lost","replace","lateCapture","lateReplace","unknownFace"]){
+for(const mode of ["both","single","denied","busy","rollback","rollbackReplace","lost","replace","lateCapture","lateReplace","unknownFace"]){
  const created=[],requests=[],signals=[];
  let peer,release,failedOnce=false;
  function trackFor(kind,id){
@@ -455,7 +455,7 @@ for(const mode of ["both","single","denied","busy","rollback","lost","replace","
    const face=opts.video.facingMode?.exact||opts.video.deviceId?.exact;
    if(mode==="lateCapture")await new Promise(r=>release=r);
    if(mode==="denied")throw Object.assign(Error("private permission details"),{name:"NotAllowedError"});
-   if(["busy","rollback","lost"].includes(mode)&&front.readyState==="live")throw Object.assign(Error("busy"),{name:"NotReadableError"});
+   if(["busy","rollback","rollbackReplace","lost"].includes(mode)&&front.readyState==="live")throw Object.assign(Error("busy"),{name:"NotReadableError"});
    if(mode==="rollback"&&face==="environment"||mode==="lost"&&requests.length<5)throw Error("unavailable");
    return new Stream(trackFor("video",face));
   }
@@ -465,7 +465,7 @@ for(const mode of ["both","single","denied","busy","rollback","lost","replace","
   addTrack(track){
    const sender={track,async replaceTrack(next){
     if(mode==="lateReplace")await new Promise(r=>release=r);
-    if(mode==="replace"&&!failedOnce){failedOnce=true;throw Error("private sender failure");}
+    if(["replace","rollbackReplace"].includes(mode)&&!failedOnce){failedOnce=true;throw Error("private sender failure");}
     this.track=next;
    }};
    this[track.kind]=sender;return sender;
@@ -517,11 +517,17 @@ for(const mode of ["both","single","denied","busy","rollback","lost","replace","
   await click(find("end"));release();await flush();
   check(created.filter(t=>t.id!=="remoteVideo").every(t=>t.readyState==="ended")&&!find("screen"),"late capture cleanup "+mode);
  }else{
+  if(mode==="single"){
+   find("controls").dataset.state="stale";
+   peer.ontrack({track:received.getVideoTracks()[0]});await flush();
+   check(screen.children.filter(e=>e.className==="ak-call-swap").length===1&&find("swap")!==swap,"one swap after controls rebuild");
+   check(find("mic").attrs["aria-pressed"]==="true"&&!mic.enabled,"mute preserved on rebuild");
+  }
   if(mode==="single")check(flip.disabled&&requests.length===1,"one camera");
-  else if(["denied","replace","rollback"].includes(mode)){
+  else if(["denied","replace","rollback","rollbackReplace"].includes(mode)){
    check(peer.video.track.id==="user"&&peer.video.track.readyState==="live"&&!find("diagnostic").hidden,"old video retained "+mode);
    check(!find("diagnostic").textContent.includes("private"),"safe message");
-   if(mode==="rollback")check(peer.video.track!==front,"reopened previous camera");
+   if(mode.startsWith("rollback"))check(front.readyState==="ended"&&peer.video.track!==front&&localStream.getVideoTracks()[0]===peer.video.track,"reopened previous camera");
   }else if(mode==="lost"){
    check(find("local").hidden&&signals.join()==="false"&&!toggle.disabled,"video-only failure");
    await click(toggle);await flush();
