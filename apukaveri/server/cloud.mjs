@@ -115,6 +115,7 @@ export default {
 };
 
 const publicPaths = new Set([
+  "/qa-apukaveri-chime.mp3",
   "/release.json", "/", "/index.html", "/account.html", "/account.webmanifest", "/account-worker.js", "/dispatch.html", "/sandbox.html",
   "/location-select.mjs", "/finnish-cities.mjs", "/legal-countries.mjs", "/business-review-reasons.mjs", "/availability-calendar.mjs", "/availability.mjs", "/helper-profile.js", "/sandbox.mjs", "/order-chat-ui.mjs", "/translation-policy.mjs", "/theme.mjs", "/registration-terms.mjs", "/owner.mjs",
   "/service-categories.mjs", "/profile-languages.mjs", "/profile-tools.mjs", "/helsinki.mjs", "/manifest.webmanifest", "/sw.js",
@@ -122,6 +123,7 @@ const publicPaths = new Set([
 ]);
 
 const pilotPaths = new Set([
+  "/qa-apukaveri-chime.mp3",
   "/manifest.webmanifest", "/release.json",
   "/", "/sandbox.html", "/sandbox.mjs", "/order-chat-ui.mjs", "/translation-policy.mjs", "/theme.mjs", "/registration-terms.mjs", "/owner.mjs",
   "/legal-countries.mjs", "/business-review-reasons.mjs", "/availability-calendar.mjs", "/availability.mjs", "/location-select.mjs", "/profile-languages.mjs", "/profile-tools.mjs", "/service-categories.mjs",

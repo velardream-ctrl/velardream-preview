@@ -9,6 +9,13 @@
   // Retain dashboard variables and reject a new deploy without the owner secret.
   "keep_vars": true,
   "secrets": {"required": ["PILOT_ADMIN_PASSWORD"]},
+  // From apukaveri/ after node build-static.mjs --server --calls-rc, before upload:
+  // Copy the privately supplied MP3 from outside Git into the ignored output only.
+  // set -eu
+  // test "$(wc -c < "$CHIME_FILE")" -eq 92492
+  // cp "$CHIME_FILE" server-build/qa-apukaveri-chime.mp3
+  // echo 'eda2403679b2a56ce2f3a54b7e374a38b420d47e4fc7eb66ea9f92c1fbe64e2a  server-build/qa-apukaveri-chime.mp3' | sha256sum -c -
+  // Require successful verification before uploading. Never commit the MP3.
   "assets": {
     "directory": "./server-build",
     "binding": "ASSETS",
