@@ -956,6 +956,17 @@ html[data-theme=dark] .chat-voice-play-wave i.played{color:#94edb2;opacity:1}
 .ak-call-incoming .ak-call-controls .ak-call-end{background:#ae3333!important}
 .ak-call-incoming .ak-call-action svg{width:18px;height:18px;margin-right:5px}
 .ak-call-incoming .ak-call-action:focus,.ak-call-incoming .ak-call-ringtone:focus{outline:3px solid #ffdc84;outline-offset:2px}
+.ak-call-controls[data-state^="accepted"]{width:calc(100% - 24px);max-width:360px;gap:0}
+.ak-call-controls[data-state^="accepted"] .ak-call-action{margin:4px}
+.ak-call-controls .ak-call-switch:disabled{opacity:.5;cursor:default}
+.ak-call-controls[data-state^="accepted"] .ak-call-sound{order:-1;flex:0 0 100%;min-height:44px;margin-bottom:8px;white-space:normal}
+.ak-call-controls[data-state^="accepted"] button:focus{outline:3px solid #ffdf85;outline-offset:1px}
+.ak-call-local.ak-call-rear{transform:none}
+.ak-call-swapped .ak-call-local{top:0;left:0;right:0;bottom:0;width:100%;max-width:none;height:100%;object-fit:contain;background:#111b17;border:0;border-radius:0;z-index:0}
+.ak-call-screen:not(.ak-call-swapped) .ak-call-local,.ak-call-swapped .ak-call-remote,.ak-call-screen .ak-call-swap{position:absolute;left:auto;bottom:auto;right:16px;top:16px;top:calc(16px + env(safe-area-inset-top));width:28vw;max-width:150px;height:37.333vw;max-height:200px;box-sizing:border-box;object-fit:cover;border:1px solid #a9cab5;border-radius:14px;z-index:3}
+.ak-call-screen .ak-call-swap{background:transparent;padding:0;margin:0;cursor:pointer;z-index:4;box-shadow:none}
+.ak-call-screen .ak-call-swap:focus{outline:3px solid #ffdf85;outline-offset:2px}
+.ak-call-screen .ak-call-swap[hidden]{display:none}
 .ak-call-sound{background:#365d48!important;color:#fff!important;border-radius:99px!important;font-size:.8rem}
 
 </style>
