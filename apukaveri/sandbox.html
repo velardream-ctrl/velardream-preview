@@ -935,10 +935,14 @@ html[data-theme=dark] .chat-voice-play-wave i.played{color:#94edb2;opacity:1}
 .ak-call-avatar canvas{width:100%;height:100%;border-radius:50%}
 .ak-call-remote{position:absolute;top:0;right:0;bottom:0;left:0;inset:0;width:100%;height:100%;object-fit:contain;background:#111b17;z-index:0}
 .ak-call-local{position:absolute;right:16px;top:calc(16px + env(safe-area-inset-top));width:28vw;max-width:150px;width:min(28vw,150px);aspect-ratio:3/4;object-fit:cover;border:1px solid #a9cab5;border-radius:14px;z-index:3;transform:scaleX(-1)}
-.ak-call-video-active .ak-call-identity{position:absolute;top:calc(14px + env(safe-area-inset-top));left:16px;right:32%;text-shadow:0 1px 6px #000}
+.ak-call-video-active .ak-call-identity{display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:0;bottom:auto;height:auto;position:absolute;top:14px;top:calc(14px + env(safe-area-inset-top));left:16px;right:32%;text-shadow:0 1px 6px #000}
+.ak-call-video-active .ak-call-identity>*{flex:none;max-width:100%;margin:0;line-height:1.2;word-wrap:break-word}
+.ak-call-video-active .ak-call-name{margin:6px 0;font-size:20px;font-size:clamp(20px,5vw,32px)}
+@media(max-width:599px){.ak-call-video-active .ak-call-identity{right:calc(28vw + 24px)}}
 .ak-call-video-active .ak-call-avatar{display:none}
-.ak-call-controls{position:absolute;bottom:calc(26px + env(safe-area-inset-bottom));display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;max-width:calc(100% - 24px);z-index:4}
-.ak-call-controls .ak-call-action{width:56px;height:56px;flex-basis:56px}
+.ak-call-controls{position:absolute;bottom:26px;bottom:calc(26px + env(safe-area-inset-bottom));display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;max-width:calc(100% - 24px);z-index:4}
+.ak-call-controls .ak-call-action svg{display:block;margin:0;flex:none}
+.ak-call-controls .ak-call-action{-webkit-appearance:none;appearance:none;display:flex;align-items:center;justify-content:center;width:56px;height:56px;flex-basis:56px}
 .ak-call-controls .ak-call-end{background:#b83e39!important;border-color:#df7772!important;color:white!important}
 .ak-call-controls .ak-call-action[aria-pressed=true]{background:#e5e9e6!important;color:#244333!important}
 /* The same body-level call dialog stays mounted across cabinet routes. */

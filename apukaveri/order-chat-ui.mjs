@@ -248,12 +248,20 @@ export function createCallRinger({makeContext=()=>{const C=globalThis.AudioConte
  let audioIssue="",pulseAt=null;
  // Same peak and envelope for the incoming oscillator and 8-bit PCM fallback.
  // 80% = 0.50 peak. Even 100% leaves 1.16 dB of digital headroom.
- const attack=.02,holdEnd=.16,noteEnd=.19,secondAt=.24;
- function incomingPeak(){
+ // Increase energy above 80% without summing voices or raising the peak.
+ // The extra pairs fade in with the slider. Leave silence before the next cycle.
+ function incomingPattern(){
   const level=volume();
   const percent=Number.isFinite(level)?Math.min(100,Math.max(10,level)):80;
-  // Keep existing low levels and the default unchanged. 100% = 112/128 in PCM.
-  return percent<=80?percent/160:.5+(percent-80)*.01875;
+  const boost=Math.max(0,(percent-80)/20);
+  const peak=percent<=80?percent/160:.5+.375*boost;
+  const attack=.02-.01*boost,holdEnd=.16+.055*boost,noteEnd=.19+.04*boost;
+  const notes=[];
+  for(const offset of boost?[0,.68,1.36]:[0]){
+   const gain=offset?peak*boost:peak;
+   notes.push([offset,520,gain],[offset+.24,660,gain]);
+  }
+  return {attack,holdEnd,noteEnd,notes,duration:boost?1.85:.45};
  }
  // Local mono PCM wave, including the gap between rings. No fetch or microphone.
  function ringWave(){
@@ -263,12 +271,15 @@ export function createCallRinger({makeContext=()=>{const C=globalThis.AudioConte
   view.setUint32(16,16,true);view.setUint16(20,1,true);view.setUint16(22,1,true);
   view.setUint32(24,rate,true);view.setUint32(28,rate,true);
   view.setUint16(32,1,true);view.setUint16(34,8,true);tag(36,"data");view.setUint32(40,size,true);
-  const peak=128*incomingPeak();
+  const {attack,holdEnd,noteEnd,notes}=incomingPattern();
   bytes.fill(128,44);
-  for(let i=0;i<rate*(secondAt+noteEnd);i++){
-   const second=i>=rate*secondAt,t=i/rate-(second ? secondAt : 0);
-   const envelope=Math.max(0,Math.min(1,t/attack,(noteEnd-t)/(noteEnd-holdEnd)));
-   bytes[44+i]=128+Math.round(peak*envelope*Math.sin(2*Math.PI*(second?660:520)*t));
+  for(const [offset,hz,peak] of notes){
+   const start=Math.round(offset*rate);
+   for(let i=0;i<rate*noteEnd;i++){
+    const t=i/rate;
+    const envelope=Math.max(0,Math.min(1,t/attack,(noteEnd-t)/(noteEnd-holdEnd)));
+    bytes[44+start+i]=128+Math.round(128*peak*envelope*Math.sin(2*Math.PI*hz*t));
+   }
   }
   return new globalThis.Blob([bytes],{type:"audio/wav"});
  }
@@ -324,21 +335,22 @@ export function createCallRinger({makeContext=()=>{const C=globalThis.AudioConte
    const t=context.currentTime,osc=context.createOscillator(),gain=context.createGain();
    node={osc,gain};nodes.add(node);osc.onended=()=>release(node);
    osc.type="sine";
-   const duration=Math.min(outgoing?1:.45,(until-clock())/1000);
+   const pattern=outgoing?null:incomingPattern();
+   const duration=Math.min(outgoing?1:pattern.duration,(until-clock())/1000);
    if(outgoing){
     osc.frequency.setValueAtTime(425,t);
     gain.gain.setValueAtTime(0,t);gain.gain.linearRampToValueAtTime(.12,t+.03);
     gain.gain.setValueAtTime(.12,t+.92);gain.gain.linearRampToValueAtTime(0,t+.99);
    }else{
-    const peak=incomingPeak();
-    function note(hz,at){
+    const {attack,holdEnd,noteEnd,notes}=pattern;
+    for(const [offset,hz,peak] of notes){
+     const at=t+offset;
      osc.frequency.setValueAtTime(hz,at);
      gain.gain.setValueAtTime(0,at);
      gain.gain.linearRampToValueAtTime(peak,at+attack);
      gain.gain.setValueAtTime(peak,at+holdEnd);
      gain.gain.linearRampToValueAtTime(0,at+noteEnd);
     }
-    note(520,t);note(660,t+secondAt);
    }
    osc.connect(gain);gain.connect(context.destination);osc.start(t);osc.stop(t+Math.max(.001,duration));
    if(!outgoing)pulseAt={wall:clock(),audio:t};
@@ -534,6 +546,7 @@ function createCallController({api,lang,peerAvatar,onEnabled,onNotice,beforeMedi
    const fail=()=>{stopPreview();retryLocal=!local;status.textContent=labels[3];};
    const token=setTimeout(fail,2000);
    previewTimer=token;
+   const sampleMs=volume>80?1900:500;
    // Only start one short sample. Never overlap a live call or await microphone access.
    if(local)ringer.setRinging(true,Date.now()+2500);
    const sample=local?ringer.playLocal():ringer.arm();
@@ -541,10 +554,10 @@ function createCallController({api,lang,peerAvatar,onEnabled,onNotice,beforeMedi
     if(previewTimer!==token)return;
     if(!ok||call||working||!enabled||document.hidden){fail();return;}
     clearTimeout(token);
-    if(!local)ringer.setRinging(true,Date.now()+600);
+    if(!local)ringer.setRinging(true,Date.now()+sampleMs+100);
     if(!ringer.ready){fail();return;}
     status.textContent=(ringMessages[lang()]||ringMessages.en)[ringer.signalState()];
-    retryLocal=local;previewTimer=setTimeout(stopPreview,500);
+    retryLocal=local;previewTimer=setTimeout(stopPreview,sampleMs);
    });
   };
   panel.append(summary,slider,value,preview,note,status,make("p","ak-ring-last"));

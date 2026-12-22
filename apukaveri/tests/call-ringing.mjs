@@ -268,6 +268,7 @@ for(const mode of ["save","restore","blocked"]){
  await click(preview);
  const peak=mode==="blocked" ? .875:.375;
  check(live.size===1&&gains.at(-1)[1][0]===peak,"preview level");
+ if(mode==="blocked")check(gains.at(-1).length===24&&[...timers.values()].includes(1900),"full boosted preview without storage");
  await click(preview);check(live.size===1,"no overlapping previews");
  if(mode==="restore"){
   const finish=[...timers].find(([,delay])=>delay===500)[0];finish();
@@ -552,11 +553,11 @@ for(const mode of ["both","single","denied","busy","rollback","rollbackReplace",
 }
 // Sample the actual gain commands and generated WAV, independent of speaker routing.
 const measure=async (source,level=80)=>{
- let bytes,points=[],frequencies=[],period;
+ let bytes,points=[],frequencies=[],period,stopAt;
  const globals={Blob:class {constructor([data]){bytes=data;}},URL:{createObjectURL:()=>"blob:test",revokeObjectURL(){}},Audio:class{play(){} pause(){} removeAttribute(){} load(){}}};
  const build=Function("globalThis","setTimeout","clearTimeout",source.slice(source.indexOf("export function createCallRinger"),source.indexOf("// A transient WebRTC")).replace("export ","")+"\nreturn createCallRinger;")(globals,()=>1,()=>{});
  const param={setValueAtTime:(v,t)=>points.push([t,v]),linearRampToValueAtTime:(v,t)=>points.push([t,v])};
- const context={state:"running",currentTime:0,createGain:()=>({gain:param,connect(){},disconnect(){}}),createOscillator:()=>({frequency:{setValueAtTime:f=>frequencies.push(f)},connect(){},disconnect(){},start(){},stop(){}})};
+ const context={state:"running",currentTime:0,createGain:()=>({gain:param,connect(){},disconnect(){}}),createOscillator:()=>({frequency:{setValueAtTime:(f,t)=>frequencies.push([t,f])},connect(){},disconnect(){},start(){},stop(t){stopAt=t;}})};
  const r=build({makeContext:()=>context,volume:()=>level,schedule:(fn,ms)=>{period=ms;return 1;},cancel(){},clock:()=>0});
  function stats(samples,n){
   const rms=a=>Math.sqrt(a.reduce((s,x)=>s+x*x,0)/a.length);
@@ -566,25 +567,36 @@ const measure=async (source,level=80)=>{
  }
  function render(outgoing){
   points=[];frequencies=[];r.setRinging(true,45000,outgoing);
-  const data=[];let phase=0;
+  const data=[];let phase=0,index=0;
   for(let i=0;i<period*8;i++){
    const t=i/8000,k=points.findIndex(([at])=>at>t);
    let amp=0;
    if(k>0){const [a,x]=points[k-1],[b,y]=points[k];amp=x+(y-x)*(t-a)/(b-a);}
-   data.push(amp*Math.sin(phase));phase+=2*Math.PI*frequencies[!outgoing&&t>=.24?1:0]/8000;
+   while(index+1<frequencies.length&&frequencies[index+1][0]<=t)index++;
+   data.push(amp*Math.sin(phase));phase+=2*Math.PI*frequencies[index][1]/8000;
   }
+  check(stopAt>=points.at(-1)[0]&&stopAt<period/1000,"complete pulse within one cycle");
+  check(points.every(([at,gain],i)=>gain>=0&&gain<=.875&&(!i||at>=points[i-1][0])),"non-overlapping gains");
   return stats(data,outgoing?7920:3440);
  }
  await r.arm();const outgoing=render(true),incoming=render(false);
  await r.playLocal();const wav=stats([...bytes.slice(44)].map(x=>(x-128)/128),3440);r.dispose();
  return {outgoing,incoming,wav};
 };
-for(const level of [10,80,90,100]){
+let previous=-Infinity;
+for(const level of [10,20,30,40,50,60,70,80,90,100]){
  const {outgoing,incoming,wav}=await measure(source,level);
  check(outgoing.peak===.12&&outgoing.cycleDB===-27.79,"unchanged ringback");
  const peak=level>80 ? .5+(level-80)*.01875:level/160;
  check(incoming.peak===peak&&wav.peak===peak&&wav.peak<=.875,"headroom and volume scaling");
  check(Math.abs(incoming.cycleDB-wav.cycleDB)<.05,"consistent levels");
- if(level===80)check(incoming.cycleDB===-18.05,"default incoming RMS");
+ check(outgoing.peakDB===-18.42&&incoming.cycleDB>previous,"fixed outgoing peak and increasing incoming RMS");
+ previous=incoming.cycleDB;
+ if(level<=80)check(Math.abs(incoming.cycleDB-(-18.05+20*Math.log10(level/80)))<.02,"original low and default RMS");
+ if(level===90)check(incoming.cycleDB===-12.8,"intermediate boost");
+ if(level===100)for(const signal of [incoming,wav]){
+  check(signal.peakDB===-1.16&&signal.cycleDB===-7.08&&signal.burstDB>-5.54,"stronger first pair and full cycle");
+  check(signal.cycleDB-(-13.19)>6&&signal.peakDB-signal.cycleDB<6,"lower crest factor at maximum");
+ }
 }
 console.log("PASS video swap, reset, camera replacement, synthetic call controls, capture permissions, ringing and signal levels");

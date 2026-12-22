@@ -420,8 +420,8 @@ try{
      await flip.waitFor();
      await a.evaluate(()=>{window.__callMic=document.querySelector(".ak-call-local").srcObject.getAudioTracks()[0];});
      const initialSize=a.viewportSize();
-     for(const width of [320,375,390,768]){
-      await a.setViewportSize({width,height:844});
+     for(const width of [320,375,390,768,1024]){
+      await a.setViewportSize({width,height:width===768?1024:width===1024?768:844});
       const swap=a.locator(".ak-call-swap");
       for(const changed of [false,true,false]){
        if(await swap.getAttribute("aria-pressed")!==String(changed))await swap.click();
@@ -429,11 +429,20 @@ try{
        assert.ok(await swap.evaluate((button,changed)=>{
         const rect=name=>document.querySelector(".ak-call-"+name).getBoundingClientRect();
         const small=rect(changed?"remote":"local"),large=rect(changed?"local":"remote"),hit=button.getBoundingClientRect();
+        const title=rect("title"),name=rect("name"),timer=rect("status"),group=rect("identity");
+        if(group.top>80||group.right>small.left||timer.bottom>innerHeight/3||
+           name.top<title.bottom-1||name.top-title.bottom>12||timer.top<name.bottom-1||timer.top-name.bottom>12)return false;
         return large.width>=innerWidth-2&&small.width<=150&&small.left>innerWidth/2&&Math.abs(hit.left-small.left)<1&&Math.abs(hit.height-small.height)<1;
        },changed),"preview geometry "+width);
       }
       assert.ok(await a.locator(".ak-call-controls").evaluate(row=>{
-       const boxes=Array.from(row.querySelectorAll(".ak-call-action"),button=>button.getBoundingClientRect());
+       const buttons=Array.from(row.querySelectorAll(".ak-call-action"));
+       const boxes=buttons.map(button=>button.getBoundingClientRect());
+       if(!buttons.every((button,i)=>{
+        const svg=button.querySelector("svg").getBoundingClientRect(),box=boxes[i];
+        return svg.width>0&&svg.height>0&&Math.abs(svg.left+svg.width/2-box.left-box.width/2)<1&&
+         Math.abs(svg.top+svg.height/2-box.top-box.height/2)<1;
+       }))return false;
        return boxes.length===4&&boxes.every((r,i)=>r.width>=44&&r.height>=44&&r.left>=0&&r.right<=innerWidth+1&&
         r.bottom<=innerHeight+1&&Math.abs(r.top-boxes[0].top)<1&&(!i||r.left>=boxes[i-1].right));
       }),"in-call buttons fit "+width);
