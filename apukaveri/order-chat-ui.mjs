@@ -246,44 +246,44 @@ export function callFailureText(locale,phase,error){
 export function createCallRinger({makeContext=()=>{const C=globalThis.AudioContext||globalThis.webkitAudioContext;return C?new C():null;},schedule=setInterval,cancel=clearInterval,clock=()=>Date.now(),onChange=()=>{},onStop=()=>{},volume=()=>80}={}){
  let context=null,outgoing=false,failed=false,active=false,interval=null,until=0;
  let audioIssue="",pulseAt=null;
- // Same peak and envelope for the incoming oscillator and 8-bit PCM fallback.
- // 80% = 0.50 peak. Even 100% leaves 1.16 dB of digital headroom.
- // Increase energy above 80% without summing voices or raising the peak.
- // The extra pairs fade in with the slider. Leave silence before the next cycle.
- function incomingPattern(){
-  const level=volume();
-  const percent=Number.isFinite(level)?Math.min(100,Math.max(10,level)):80;
-  const boost=Math.max(0,(percent-80)/20);
-  const peak=percent<=80?percent/160:.5+.375*boost;
-  const attack=.02-.01*boost,holdEnd=.16+.055*boost,noteEnd=.19+.04*boost;
-  const notes=[];
-  for(const offset of boost?[0,.68,1.36]:[0]){
-   const gain=offset?peak*boost:peak;
-   notes.push([offset,520,gain],[offset+.24,660,gain]);
-  }
-  return {attack,holdEnd,noteEnd,notes,duration:boost?1.85:.45};
+ const chime="/qa-apukaveri-chime.mp3";
+ let buffer=null,loading=null,loadTimer=null,cancelLoad=null,preview=false;
+ function level(){
+  const v=volume();
+  return Number.isFinite(v)?Math.min(100,Math.max(10,v))/100:.8;
  }
- // Local mono PCM wave, including the gap between rings. No fetch or microphone.
- function ringWave(){
-  const rate=8000,size=rate*2.5,bytes=new Uint8Array(44+size),view=new DataView(bytes.buffer);
-  function tag(at,value){for(let i=0;i<value.length;i++)bytes[at+i]=value.charCodeAt(i);}
-  tag(0,"RIFF");view.setUint32(4,size+36,true);tag(8,"WAVEfmt ");
-  view.setUint32(16,16,true);view.setUint16(20,1,true);view.setUint16(22,1,true);
-  view.setUint32(24,rate,true);view.setUint32(28,rate,true);
-  view.setUint16(32,1,true);view.setUint16(34,8,true);tag(36,"data");view.setUint32(40,size,true);
-  const {attack,holdEnd,noteEnd,notes}=incomingPattern();
-  bytes.fill(128,44);
-  for(const [offset,hz,peak] of notes){
-   const start=Math.round(offset*rate);
-   for(let i=0;i<rate*noteEnd;i++){
-    const t=i/rate;
-    const envelope=Math.max(0,Math.min(1,t/attack,(noteEnd-t)/(noteEnd-holdEnd)));
-    bytes[44+start+i]=128+Math.round(128*peak*envelope*Math.sin(2*Math.PI*hz*t));
-   }
-  }
-  return new globalThis.Blob([bytes],{type:"audio/wav"});
+ function forgetLoad(){
+  if(loadTimer!==null)clearTimeout(loadTimer);
+  loadTimer=null;loading=null;
+  if(cancelLoad)cancelLoad();cancelLoad=null;
  }
- let media=null,mediaUrl=null,expiry=null,playing=false;
+ function loadChime(){
+  if(loading)return loading;
+  const owner=context;
+  const job=new Promise((resolve,reject)=>{
+   cancelLoad=reject;loadTimer=setTimeout(reject,6000);
+   globalThis.fetch(chime,{mode:"same-origin",credentials:"same-origin",redirect:"error"})
+    .then(response=>{
+     if(!response.ok)throw Error("Unavailable");
+     return response.arrayBuffer();
+    }).then(data=>{
+     // Safari 12 supports callback-based decodeAudioData.
+     return owner.decodeAudioData(data,resolve,reject);
+    }).catch(reject);
+  });
+  const result=job.then(decoded=>{
+   if(loading!==result||owner!==context)return false;
+   forgetLoad();
+   if(!decoded||!(decoded.duration>0)){failed=true;onChange();return false;}
+   buffer=decoded;sync();onChange();return !failed;
+  },()=>{
+   if(loading===result){forgetLoad();failed=true;onChange();}
+   return false;
+  });
+  loading=result;
+  return result;
+ }
+ let media=null,expiry=null,playing=false;
  function releaseMedia(){
   const audio=media;media=null;playing=false;
   if(expiry!==null){clearTimeout(expiry);expiry=null;}
@@ -291,7 +291,6 @@ export function createCallRinger({makeContext=()=>{const C=globalThis.AudioConte
    audio.onpause=audio.onerror=null;
    try{audio.pause();audio.removeAttribute("src");audio.load();}catch{}
   }
-  if(mediaUrl){globalThis.URL.revokeObjectURL(mediaUrl);mediaUrl=null;}
  }
  function limitMedia(){
   if(expiry!==null)clearTimeout(expiry);
@@ -299,20 +298,20 @@ export function createCallRinger({makeContext=()=>{const C=globalThis.AudioConte
  }
  async function playLocal(){
   if(!active||outgoing||clock()>=until||media)return false;
-  silence();
+  forgetLoad();silence();
   let audio;
   try{
    audio=new globalThis.Audio();
-   media=audio;audio.loop=true;audioIssue="";
-   mediaUrl=globalThis.URL.createObjectURL(ringWave());
-   audio.onerror=()=>{if(media===audio){audioIssue="failed";releaseMedia();sync();onChange();}};
-   // A browser can pause a looping WAV without hiding the page or rejecting play().
+   media=audio;audio.loop=!preview;audioIssue="";
+   try{audio.volume=level();}catch{} // Some iOS versions reserve media volume for hardware controls.
+   audio.onerror=()=>{if(media===audio){audioIssue="failed";releaseMedia();if(!preview)sync();onChange();}};
+   // A browser can pause a looping MP3 without hiding the page or rejecting play().
    // Release that element; only a new trusted tap can call play() again.
    audio.onpause=()=>{
     if(media!==audio||!playing||!audio.paused)return;
-    audioIssue="wavPaused";releaseMedia();onChange();
+    audioIssue="mediaPaused";releaseMedia();onChange();
    };
-   audio.src=mediaUrl;
+   audio.src=chime;
    limitMedia();
    await audio.play();
    if(media!==audio)return false;
@@ -323,59 +322,65 @@ export function createCallRinger({makeContext=()=>{const C=globalThis.AudioConte
  }
  const nodes=new Set();
  function release(node){if(!nodes.delete(node))return;try{node.osc.disconnect();}catch{}try{node.gain.disconnect();}catch{}}
- function stop(){active=false;until=0;if(audioIssue==="wavPaused")audioIssue="";releaseMedia();silence();onStop();}
- function silence(){pulseAt=null;if(interval!==null){cancel(interval);interval=null;}for(const node of [...nodes]){node.osc.onended=null;try{node.osc.stop();}catch{}release(node);}}
+ function stop(){failed=false;preview=false;forgetLoad();active=false;until=0;if(audioIssue==="mediaPaused")audioIssue="";releaseMedia();silence();onStop();}
+ function silence(){
+  if(!media&&expiry!==null){clearTimeout(expiry);expiry=null;}
+  pulseAt=null;if(interval!==null){cancel(interval);interval=null;}for(const node of [...nodes]){node.osc.onended=null;try{node.osc.stop();}catch{}release(node);}}
  function pulse(){
   if(!active)return;
   if(clock()>=until){stop();return;}
   if(context?.state!=="running")return;
-  if(!outgoing&&pulseAt&&clock()-pulseAt.wall>800&&context.currentTime<=pulseAt.audio){onChange();return;}
   let node;
   try{
-   const t=context.currentTime,osc=context.createOscillator(),gain=context.createGain();
+   const t=context.currentTime,osc=outgoing?context.createOscillator():context.createBufferSource(),gain=context.createGain();
    node={osc,gain};nodes.add(node);osc.onended=()=>release(node);
-   osc.type="sine";
-   const pattern=outgoing?null:incomingPattern();
-   const duration=Math.min(outgoing?1:pattern.duration,(until-clock())/1000);
    if(outgoing){
+    osc.type="sine";
     osc.frequency.setValueAtTime(425,t);
     gain.gain.setValueAtTime(0,t);gain.gain.linearRampToValueAtTime(.12,t+.03);
     gain.gain.setValueAtTime(.12,t+.92);gain.gain.linearRampToValueAtTime(0,t+.99);
    }else{
-    const {attack,holdEnd,noteEnd,notes}=pattern;
-    for(const [offset,hz,peak] of notes){
-     const at=t+offset;
-     osc.frequency.setValueAtTime(hz,at);
-     gain.gain.setValueAtTime(0,at);
-     gain.gain.linearRampToValueAtTime(peak,at+attack);
-     gain.gain.setValueAtTime(peak,at+holdEnd);
-     gain.gain.linearRampToValueAtTime(0,at+noteEnd);
-    }
+    osc.buffer=buffer;osc.loop=!preview;
+    gain.gain.setValueAtTime(level(),t);
    }
-   osc.connect(gain);gain.connect(context.destination);osc.start(t);osc.stop(t+Math.max(.001,duration));
-   if(!outgoing)pulseAt={wall:clock(),audio:t};
+   osc.connect(gain);gain.connect(context.destination);osc.start(t);
+   if(outgoing)osc.stop(t+Math.max(.001,Math.min(1,(until-clock())/1000)));
+   else{
+    pulseAt={wall:clock(),audio:t};
+    osc.stop(t+(until-clock())/1000);
+    limitMedia();
+   }
   }catch{failed=true;silence();onChange();}
  }
  function sync(){
   if(!active)return;
   if(clock()>=until){stop();return;}
   if(media||failed||context?.state!=="running"||interval!==null)return;
-  pulse();if(active&&!failed)interval=schedule(pulse,outgoing?4000:2500);
+  if(!outgoing){
+   if(!buffer){void loadChime();return;}
+   if(!pulseAt)pulse();
+   return;
+  }
+  pulse();if(active&&!failed)interval=schedule(pulse,4000);
  }
- function setRinging(value,expires,caller=false){
-  if(outgoing!==caller){releaseMedia();silence();outgoing=caller;}
+ function setRinging(value,expires,caller=false,sample=false,manual=false){
+  preview=sample;
+  if(outgoing!==caller){forgetLoad();failed=false;releaseMedia();silence();outgoing=caller;}
   if(!value){stop();return;}
   const deadline=Number.isFinite(expires)?expires:Infinity;
+  const prior=until;
   until=active?Math.min(until,deadline):Math.min(clock()+45000,deadline);
-  active=true;sync();if(media)limitMedia();
+  active=true;
+  if(!manual)sync();
+  if(prior!==until&&(media||pulseAt))limitMedia();
  }
- async function arm(){
+ async function arm(sample=false){
   try{
    failed=false;audioIssue="";
    if(!context||context.state==="closed"){
     const created=makeContext();
     if(!created)return false;
-    context=created;
+    forgetLoad();buffer=null;context=created;
     created.onstatechange=()=>{
      if(context!==created)return;
      if(created.state==="running")sync();else silence();
@@ -386,15 +391,17 @@ export function createCallRinger({makeContext=()=>{const C=globalThis.AudioConte
    // Each trusted gesture gets its own synchronous resume, even if an earlier promise hangs.
    if(c.state!=="running")await c.resume();
    if(context!==c||c.state!=="running")return false;
+   if((sample||active&&!outgoing)&&!buffer)return loadChime();
    sync();return !failed;
   }catch(error){
    audioIssue=error?.name==="NotAllowedError"?"blocked":"failed";return false;
   }
  }
  function signalState(){
-  if(playing)return "wav";
+  if(playing)return "mp3";
   if(media)return "pending";
-  if(interval!==null&&context?.state==="running"){
+  if(loading)return "pending";
+  if((pulseAt||interval!==null)&&context?.state==="running"){
    if(pulseAt&&clock()-pulseAt.wall>800&&context.currentTime<=pulseAt.audio)return "stalled";
    return "scheduled";
   }
@@ -403,8 +410,8 @@ export function createCallRinger({makeContext=()=>{const C=globalThis.AudioConte
   if(!context)return "cold";
   return context.state==="interrupted"?"interrupted":"suspended";
  }
- function dispose(){stop();const c=context;context=null;if(c)c.onstatechange=null;try{Promise.resolve(c?.close()).catch(()=>{});}catch{}}
- return {signalState,get ready(){return media?playing:!failed&&context?.state==="running";},playLocal,releaseMedia,arm,setRinging,stop,dispose};
+ function dispose(){stop();buffer=null;const c=context;context=null;if(c)c.onstatechange=null;try{Promise.resolve(c?.close()).catch(()=>{});}catch{}}
+ return {signalState,get ready(){return media?playing:!failed&&!loading&&context?.state==="running";},playLocal,releaseMedia,arm,setRinging,stop,dispose};
 
 }
 // A transient WebRTC disconnect is not a terminal failure. One bounded grace period per outage.
@@ -459,9 +466,9 @@ function createCallController({api,lang,peerAvatar,onEnabled,onNotice,beforeMedi
  }
  // Session-only diagnostics. No call IDs, names, media, storage or telemetry.
  const ringMessages={
-  ru:{none:"Входящих за сеанс нет",received:"Вызов получен",expired:"Срок вызова истёк",hidden:"Страница скрыта",offline:"Нет сети",cold:"Нужно касание",suspended:"Звук приостановлен",interrupted:"Звук прерван",pending:"Запуск звука…",blocked:"Браузер запретил звук",failed:"Ошибка запуска",timeout:"Запуск не завершён",stalled:"Аудиочасы не идут",scheduled:"Сигнал Web Audio запланирован",wav:"Запущен WAV",dialog:"Окно создано",hint:"Если не слышно, коснитесь имени"},
-  fi:{none:"Ei saapuvia puheluja tässä istunnossa",received:"Puhelu saapui",expired:"Puhelu vanheni",hidden:"Sivu piilossa",offline:"Ei verkkoyhteyttä",cold:"Kosketus tarvitaan",suspended:"Ääni keskeytetty",interrupted:"Ääni katkesi",pending:"Käynnistetään…",blocked:"Selain esti äänen",failed:"Käynnistys epäonnistui",timeout:"Käynnistys viipyy",stalled:"Äänikello pysähtyi",scheduled:"Web Audio ajastettu",wav:"WAV käynnistyi",dialog:"Puheluikkuna luotu",hint:"Jos et kuule ääntä, kosketa nimeä"},
-  en:{none:"No incoming calls this session",received:"Incoming event received",expired:"Call expired",hidden:"Page hidden",offline:"Offline",cold:"Tap needed",suspended:"Audio suspended",interrupted:"Audio interrupted",pending:"Starting audio…",blocked:"Browser blocked playback",failed:"Playback failed",timeout:"Playback timed out",stalled:"Audio clock stalled",scheduled:"Web Audio tone scheduled",wav:"WAV playback started",dialog:"Dialog created",hint:"If silent, tap the name"}
+  ru:{none:"Входящих за сеанс нет",received:"Вызов получен",expired:"Срок вызова истёк",hidden:"Страница скрыта",offline:"Нет сети",cold:"Нужно касание",suspended:"Звук приостановлен",interrupted:"Звук прерван",pending:"Запуск звука…",blocked:"Браузер запретил звук",failed:"Ошибка запуска",timeout:"Запуск не завершён",stalled:"Аудиочасы не идут",scheduled:"Сигнал Web Audio запланирован",mp3:"Запущен MP3. На iOS громкость может зависеть от кнопок устройства.",dialog:"Окно создано",hint:"Если не слышно, коснитесь имени"},
+  fi:{none:"Ei saapuvia puheluja tässä istunnossa",received:"Puhelu saapui",expired:"Puhelu vanheni",hidden:"Sivu piilossa",offline:"Ei verkkoyhteyttä",cold:"Kosketus tarvitaan",suspended:"Ääni keskeytetty",interrupted:"Ääni katkesi",pending:"Käynnistetään…",blocked:"Selain esti äänen",failed:"Käynnistys epäonnistui",timeout:"Käynnistys viipyy",stalled:"Äänikello pysähtyi",scheduled:"Web Audio ajastettu",mp3:"MP3 käynnistyi. iOS voi säätää ääntä laitteen painikkeilla.",dialog:"Puheluikkuna luotu",hint:"Jos et kuule ääntä, kosketa nimeä"},
+  en:{none:"No incoming calls this session",received:"Incoming event received",expired:"Call expired",hidden:"Page hidden",offline:"Offline",cold:"Tap needed",suspended:"Audio suspended",interrupted:"Audio interrupted",pending:"Starting audio…",blocked:"Browser blocked playback",failed:"Playback failed",timeout:"Playback timed out",stalled:"Audio clock stalled",scheduled:"Web Audio tone scheduled",mp3:"MP3 playback started. iOS may use the device volume buttons.",dialog:"Dialog created",hint:"If silent, tap the name"}
  };
  let lastRing="none",ringHint=null,timedOut=false;
  function paintRingState(){
@@ -470,18 +477,18 @@ function createCallController({api,lang,peerAvatar,onEnabled,onNotice,beforeMedi
   if(info){
    info.dataset.state=lastRing;
    const prefix=["none","received","expired"].includes(lastRing)?"":labels.dialog+" · ";
-   info.textContent=prefix+(lastRing==="wavPaused"?labels.interrupted:labels[lastRing]);
+   info.textContent=prefix+(lastRing==="mediaPaused"?labels.interrupted:labels[lastRing]);
   }
   if(ringHint){
-   ringHint.hidden=working||!call?.incoming||call.state!=="ringing"||["wav","pending","hidden","offline"].includes(lastRing)||(lastRing==="scheduled"&&!globalThis.Audio);
-   ringHint.textContent=labels.hint;
+   ringHint.hidden=working||!call?.incoming||call.state!=="ringing"||["mp3","pending","hidden","offline"].includes(lastRing)||(lastRing==="scheduled"&&!globalThis.Audio);
+   ringHint.textContent=(["failed","blocked","timeout"].includes(lastRing)?labels[lastRing]+" · ":"")+labels.hint;
   }
  }
  function observeIncoming(){
   if(!working&&call?.incoming&&call.state==="ringing"&&overlay){
    const state=ringer.signalState();
    lastRing=document.hidden?"hidden":navigator.onLine===false?"offline":
-    state==="scheduled"||state==="wav"?state:soundAttempt!==null?"pending":timedOut?"timeout":state;
+    state==="scheduled"||state==="mp3"?state:soundAttempt!==null?"pending":timedOut?"timeout":state;
   }
   paintRingState();
  }
@@ -489,10 +496,10 @@ function createCallController({api,lang,peerAvatar,onEnabled,onNotice,beforeMedi
   if(!event.isTrusted||soundAttempt!==null||!timer||!enabled||working||document.hidden||navigator.onLine===false)return;
   if(!call?.incoming||call.state!=="ringing"||Number.isFinite(call.expires)&&call.expires<=Date.now())return;
   const state=ringer.signalState();
-  // An advancing Web Audio clock cannot prove audibility. A deliberate tap can try WAV.
+  // An advancing Web Audio clock cannot prove audibility. A deliberate tap can try MP3.
   const alternate=explicit&&(state==="scheduled"||state==="stalled");
   if(ringer.ready&&(!alternate||!globalThis.Audio))return;
-  const local=!!globalThis.Audio&&(alternate||state==="wavPaused"||useLocal||!(globalThis.AudioContext||globalThis.webkitAudioContext));
+  const local=!!globalThis.Audio&&(alternate||state==="mediaPaused"||useLocal||!(globalThis.AudioContext||globalThis.webkitAudioContext));
   function finish(ok){
    if(soundAttempt!==token)return;
    cancelAttempt();
@@ -534,7 +541,7 @@ function createCallController({api,lang,peerAvatar,onEnabled,onNotice,beforeMedi
   slider.oninput=()=>{
    const next=Number(slider.value);
    if(!Number.isInteger(next)||next<10||next>100)return;
-   volume=next;value.textContent=volume+"%";slider.setAttribute("aria-valuetext",value.textContent);
+   stopPreview();status.textContent="";volume=next;value.textContent=volume+"%";slider.setAttribute("aria-valuetext",value.textContent);
    try{globalThis.localStorage.setItem(volumeKey,String(volume));note.textContent="";}
    catch{note.textContent=labels[2];}
   };
@@ -544,17 +551,17 @@ function createCallController({api,lang,peerAvatar,onEnabled,onNotice,beforeMedi
    stopPreview();status.textContent="";
    const local=!!globalThis.Audio&&(retryLocal||!(globalThis.AudioContext||globalThis.webkitAudioContext));
    const fail=()=>{stopPreview();retryLocal=!local;status.textContent=labels[3];};
-   const token=setTimeout(fail,2000);
+   const token=setTimeout(fail,6500);
    previewTimer=token;
-   const sampleMs=volume>80?1900:500;
-   // Only start one short sample. Never overlap a live call or await microphone access.
-   if(local)ringer.setRinging(true,Date.now()+2500);
-   const sample=local?ringer.playLocal():ringer.arm();
+   const sampleMs=7632; // One Apukaveri chime, also bounded on legacy media elements.
+   // Only start one sample. Never overlap a live call or await microphone access.
+   if(local)ringer.setRinging(true,Date.now()+sampleMs+2000,false,true,true);
+   const sample=local?ringer.playLocal():ringer.arm(true);
    void sample.then(ok=>{
     if(previewTimer!==token)return;
     if(!ok||call||working||!enabled||document.hidden){fail();return;}
     clearTimeout(token);
-    if(!local)ringer.setRinging(true,Date.now()+sampleMs+100);
+    if(!local)ringer.setRinging(true,Date.now()+sampleMs+100,false,true);
     if(!ringer.ready){fail();return;}
     status.textContent=(ringMessages[lang()]||ringMessages.en)[ringer.signalState()];
     retryLocal=local;previewTimer=setTimeout(stopPreview,sampleMs);
@@ -565,6 +572,10 @@ function createCallController({api,lang,peerAvatar,onEnabled,onNotice,beforeMedi
  }
  function updateSoundButton(){
   observeIncoming();
+  if(previewTimer!==null&&ringer.signalState()==="failed"){
+   const result=volumePanel?.querySelector(".ak-ring-result");
+   if(result)result.textContent=(ringMessages[lang()]||ringMessages.en).failed;
+  }
   const button=controls?.querySelector(".ak-call-ringtone");
   if(!button)return;
   button.hidden=ringer.ready;

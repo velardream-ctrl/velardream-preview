@@ -277,19 +277,23 @@ try{
      const diagnoses=await a.evaluate(async()=>{const {callFailureText}=await import("/order-chat-ui.mjs");const result={};for(const lang of ["ru","fi","en"]){result[lang]=[callFailureText(lang,"media",{name:"NotAllowedError",message:"PRIVATE_FIXTURE"}),callFailureText(lang,"media",{name:"NotReadableError"}),callFailureText(lang,"request",{status:409}),callFailureText(lang,"request",{status:503}),callFailureText(lang,"connection"),callFailureText(lang,"request",{status:403}),callFailureText(lang,"unexpected",{message:"PRIVATE_FIXTURE"})];}return result;});
      for(const labels of Object.values(diagnoses)){assert.equal(new Set(labels).size,7);assert.ok(labels.every(t=>typeof t==="string"&&t.length>10&&!t.includes("PRIVATE_FIXTURE")));}
      console.log("PASS Chromium: localized, allowlisted call diagnostics without raw errors");
+     // Local fixture only: silent MPEG-1 Layer III frames. No private recording or live requests.
+     const frames=Buffer.alloc(417*292);
+     for(let i=0;i<frames.length;i+=417)frames.set([0xff,0xfb,0x90,0x64],i);
+     for(const page of [a,b])await page.route("**/qa-apukaveri-chime.mp3",route=>route.fulfill({contentType:"audio/mpeg",body:frames}));
      const ringtone=await a.evaluate(async()=>{
       const {createCallRinger}=await import("/order-chat-ui.mjs");let now=100,next=0,created=0,starts=0,stops=0,closed=0;const timers=new Map();
       const param=()=>({setValueAtTime(){},linearRampToValueAtTime(){}});
-      const context={state:"suspended",currentTime:0,destination:{},resume(){this.state="running";return Promise.resolve();},close(){this.state="closed";closed++;return Promise.resolve();},createOscillator(){return {frequency:param(),connect(){},disconnect(){},start(){starts++;},stop(){stops++;}};},createGain(){return {gain:param(),connect(){},disconnect(){}};}};
+      const context={state:"suspended",currentTime:0,destination:{},resume(){this.state="running";return Promise.resolve();},close(){this.state="closed";closed++;return Promise.resolve();},decodeAudioData(data,ok){ok({duration:7.632});},createBufferSource(){return {connect(){},disconnect(){},start(){if(this.loop)starts++;},stop(){stops++;}};},createGain(){return {gain:param(),connect(){},disconnect(){}};}};
       const ringer=createCallRinger({makeContext:()=>{created++;return context;},schedule:fn=>{timers.set(++next,fn);return next;},cancel:id=>timers.delete(id),clock:()=>now});
       const checks=[];ringer.setRinging(true,200);checks.push(created===0&&starts===0&&timers.size===0);
-      await ringer.arm();checks.push(ringer.ready&&created===1&&starts===1&&timers.size===1);
-      ringer.setRinging(true,200);checks.push(starts===1&&timers.size===1);
+      await ringer.arm();checks.push(ringer.ready&&created===1&&starts===1&&ringer.signalState()==="scheduled"&&timers.size===0);
+      ringer.setRinging(true,200);checks.push(starts===1&&ringer.signalState()==="scheduled"&&timers.size===0);
       ringer.stop();checks.push(timers.size===0&&stops>=2);
-      ringer.setRinging(true,200);checks.push(starts===2&&timers.size===1);
-      now=200;for(const tick of [...timers.values()])tick();checks.push(timers.size===0&&starts===2);
+      ringer.setRinging(true,200);checks.push(starts===2&&ringer.signalState()==="scheduled"&&timers.size===0);
+      now=200;ringer.setRinging(true,200);checks.push(ringer.signalState()!=="scheduled"&&timers.size===0&&starts===2);
       ringer.setRinging(true,200);checks.push(starts===2&&timers.size===0);
-      ringer.setRinging(true,300);checks.push(starts===3&&timers.size===1);
+      ringer.setRinging(true,300);checks.push(starts===3&&ringer.signalState()==="scheduled"&&timers.size===0);
       ringer.dispose();checks.push(!ringer.ready&&closed===1&&timers.size===0);
       return checks;
      });
@@ -329,8 +333,8 @@ try{
      // Observe real oscillator starts without resuming audio or creating a gesture.
      const observeRing=async page=>page.evaluate(()=>{
       window.__ringStarts=0;
-      const start=OscillatorNode.prototype.start;
-      OscillatorNode.prototype.start=function(...args){
+      const start=AudioBufferSourceNode.prototype.start;
+      AudioBufferSourceNode.prototype.start=function(...args){
        const result=start.apply(this,args);
        if(document.querySelector(".ak-call-incoming"))window.__ringStarts++;
        return result;
@@ -342,6 +346,7 @@ try{
      await volume.press("End");assert.equal(await volume.inputValue(),"100");
      await volume.press("ArrowLeft");assert.equal(await volume.inputValue(),"99");
      await settings.getByRole("button",{name:"Прослушать"}).press("Enter");
+     await b.waitForFunction(()=>document.querySelector(".ak-ring-result")?.textContent.includes("Web Audio"));
      await settings.locator("summary").click();
      await b.goto(base+"/#home");await b.waitForFunction(()=>location.hash==="#home"&&!document.querySelector('[data-app-screen="home"]')?.hidden);
      await observeRing(b);
@@ -361,7 +366,7 @@ try{
      }
      assert.equal(await b.evaluate(()=>location.hash),"#home");
      await b.waitForFunction(()=>window.__ringStarts>0);
-     assert.equal(await b.locator(".ak-ring-last").getAttribute("data-state"),"scheduled");
+     await b.waitForFunction(()=>document.querySelector(".ak-ring-last")?.dataset.state==="scheduled");
      assert.equal(callEvents.filter(e=>e.label==="helper"&&e.path==="/api/calls/accept").length,0);
      await b.evaluate(()=>Object.defineProperty(navigator.mediaDevices,"getUserMedia",{configurable:true,value:async()=>{throw new DOMException("PRIVATE_FIXTURE","NotAllowedError");}}));
      await b.locator('.ak-call-controls button[aria-label="Ответить"]').click();
