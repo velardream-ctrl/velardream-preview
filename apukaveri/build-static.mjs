@@ -1,6 +1,11 @@
 import { createHash } from "node:crypto";
 import { copyFile, mkdir, rm, writeFile, readFile } from "node:fs/promises";
 
+// Workers Builds runs its deploy command (including remote migrations) after a successful build.
+if (process.env.WORKERS_CI === "1" || process.env.WORKERS_CI_BUILD_UUID) {
+  throw Error("Automatic Workers Builds releases disabled. See MANUAL_RELEASE.md.");
+}
+
 const root = new URL("./", import.meta.url);
 const server = process.argv.includes("--server");
 const callsRC=process.argv.includes("--calls-rc");
