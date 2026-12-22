@@ -101,7 +101,7 @@ export default {
     if (url.pathname === "/qa-apukaveri-chime.mp3") {
       if (request.method !== "GET" && request.method !== "HEAD")
         return new Response(null, {status:405, headers:{Allow:"GET, HEAD"}});
-      return serveChime(request, env.ASSETS, url.origin);
+      return serveChime(request, env.ASSETS, url.origin, env.CALLS_CHIME_BYTES);
     }
 
     // Workers Assets can resolve encoded paths and extensionless HTML aliases.
@@ -121,13 +121,14 @@ export default {
 };
 
 // Workers Assets may ignore Range. Read the fixed small asset without client headers.
-async function serveChime(request, assets, origin) {
+async function serveChime(request, assets, origin, bytes) {
   const size = 92492;
   const headers = new Headers({
     "Accept-Ranges":"bytes", "Content-Type":"audio/mpeg", "Cache-Control":"private, no-store"
   });
-  let data;
-  try {
+  let data = bytes;
+  // Production supplies a Data module. Only unwrapped local builds need Assets.
+  if (bytes === undefined) try {
     const asset = await assets.fetch(new Request(new URL("/qa-apukaveri-chime.mp3", origin), {
       method:"GET", redirect:"error"
     }));
@@ -135,7 +136,8 @@ async function serveChime(request, assets, origin) {
   } catch {
     // Do not return an upstream error page as audio.
   }
-  if (data?.byteLength !== size) {
+  if (ArrayBuffer.isView(data)) data = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
+  if (!(data instanceof ArrayBuffer) || data.byteLength !== size) {
     headers.set("Content-Length","0");
     return new Response(null,{status:502,headers});
   }
