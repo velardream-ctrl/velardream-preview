@@ -40,7 +40,7 @@ public struct IncomingCallDeliveryGate {
         recentlyEnded[id] = now.addingTimeInterval(retentionInterval)
         if recentlyEnded.count > maximumRecentEntries {
             let overflow = recentlyEnded.count - maximumRecentEntries
-            for key in recentlyEnded.sorted(by: { $0.value < $1.value }).prefix(overflow).map(\\.key) {
+            for key in recentlyEnded.sorted(by: { $0.value < $1.value }).prefix(overflow).map(\.key) {
                 recentlyEnded.removeValue(forKey: key)
             }
         }
