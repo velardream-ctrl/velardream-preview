@@ -111,17 +111,13 @@ extension SystemCallCoordinator: @preconcurrency PKPushRegistryDelegate {
             return
         }
 
-        // Reserve before calling CallKit: duplicate PushKit deliveries must not
-        // submit the same UUID to reportNewIncomingCall a second time.
-        guard deliveryGate.reserve(call.id) else { completion(); return }
-        calls[call.id] = call
-        answerGates[call.id] = IncomingCallAnswerGate()
         let update = CXCallUpdate()
         update.remoteHandle = CXHandle(type: .generic, value: "Apukaveri")
         update.hasVideo = call.isVideo
 
-        // Report synchronously on receipt; fetching state or WebRTC must not delay CallKit.
-        provider.reportNewIncomingCall(with: call.id, update: update) { [weak self] error in
+        // The shared gate reserves synchronously before this reporter is invoked.
+        guard deliveryGate.reserveAndReport(call.id, report: { [provider] reservedID in
+            provider.reportNewIncomingCall(with: reservedID, update: update) { [weak self] error in
             completion()
             Task { @MainActor in
                 guard let self, self.calls[call.id] != nil else { return }
@@ -151,6 +147,9 @@ extension SystemCallCoordinator: @preconcurrency PKPushRegistryDelegate {
                 }
             }
         }
+        }) else { completion(); return }
+        calls[call.id] = call
+        answerGates[call.id] = IncomingCallAnswerGate()
     }
 }
 
