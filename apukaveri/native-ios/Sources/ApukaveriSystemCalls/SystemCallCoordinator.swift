@@ -117,6 +117,8 @@ extension SystemCallCoordinator: @preconcurrency PKPushRegistryDelegate {
 
         // The shared gate reserves synchronously before this reporter is invoked.
         guard deliveryGate.reserveAndReport(call.id, report: { [provider] reservedID in
+            self.calls[reservedID] = call
+            self.answerGates[reservedID] = IncomingCallAnswerGate()
             provider.reportNewIncomingCall(with: reservedID, update: update) { [weak self] error in
             completion()
             Task { @MainActor in
@@ -148,8 +150,6 @@ extension SystemCallCoordinator: @preconcurrency PKPushRegistryDelegate {
             }
         }
         }) else { completion(); return }
-        calls[call.id] = call
-        answerGates[call.id] = IncomingCallAnswerGate()
     }
 }
 
