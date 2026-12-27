@@ -39,13 +39,15 @@ final class IncomingCallDeliveryGateTests: XCTestCase {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let ids = [UUID(), UUID(), UUID()]
 
-        for id in ids {
-            XCTAssertTrue(gate.reserve(id, now: now))
-            gate.finish(id, now: now)
+        for (index, id) in ids.enumerated() {
+            let finishedAt = now.addingTimeInterval(TimeInterval(index))
+            XCTAssertTrue(gate.reserve(id, now: finishedAt))
+            gate.finish(id, now: finishedAt)
         }
 
-        XCTAssertTrue(gate.reserve(ids[0], now: now.addingTimeInterval(1)))
-        XCTAssertFalse(gate.reserve(ids[1], now: now.addingTimeInterval(1)))
-        XCTAssertFalse(gate.reserve(ids[2], now: now.addingTimeInterval(1)))
+        let checkTime = now.addingTimeInterval(3)
+        XCTAssertTrue(gate.reserve(ids[0], now: checkTime)) // earliest tombstone was evicted
+        XCTAssertFalse(gate.reserve(ids[1], now: checkTime))
+        XCTAssertFalse(gate.reserve(ids[2], now: checkTime))
     }
 }
