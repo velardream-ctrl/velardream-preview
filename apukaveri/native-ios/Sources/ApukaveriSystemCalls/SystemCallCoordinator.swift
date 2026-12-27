@@ -28,6 +28,7 @@ import Foundation
     private var expired: [UUID: Task<Void, Never>] = [:]
     private var connected: Set<UUID> = []
     private var deliveryGate = IncomingCallDeliveryGate()
+    private var answerGates: [UUID: IncomingCallAnswerGate] = [:]
     private var enabled = false
 
     public init(host: SystemCallHost) {
@@ -70,6 +71,8 @@ import Foundation
 
     private func forget(_ id: UUID) {
         calls.removeValue(forKey: id)
+        if var gate = answerGates[id] { gate.cancel() }
+        answerGates.removeValue(forKey: id)
         deliveryGate.finish(id)
         connected.remove(id)
         checking.removeValue(forKey: id)?.cancel()
@@ -112,6 +115,7 @@ extension SystemCallCoordinator: @preconcurrency PKPushRegistryDelegate {
         // submit the same UUID to reportNewIncomingCall a second time.
         guard deliveryGate.reserve(call.id) else { completion(); return }
         calls[call.id] = call
+        answerGates[call.id] = IncomingCallAnswerGate()
         let update = CXCallUpdate()
         update.remoteHandle = CXHandle(type: .generic, value: "Apukaveri")
         update.hasVideo = call.isVideo
@@ -159,15 +163,19 @@ extension SystemCallCoordinator: @preconcurrency CXProviderDelegate {
     public func provider(_ provider: CXProvider, perform action: CXAnswerCallAction) {
         let id = action.callUUID
         guard enabled, let call = calls[id], call.canAnswer(at: Date()),
-              answering[id] == nil, !connected.contains(id), let host else { action.fail(); return }
+              answering[id] == nil, !connected.contains(id), let host,
+              var answerGate = answerGates[id], answerGate.beginAnswer() else { action.fail(); return }
+        answerGates[id] = answerGate
         answering[id] = Task { [weak self] in
             do {
                 try await host.prepareAnswer(id)
-                guard !action.isComplete, !Task.isCancelled, let self, self.calls[id] != nil else {
+                guard !action.isComplete, !Task.isCancelled, let self, self.calls[id] != nil,
+                      var answerGate = self.answerGates[id], answerGate.completeAnswer() else {
                     host.finishCall(id)
                     if !action.isComplete { action.fail() }
                     return
                 }
+                self.answerGates[id] = answerGate
                 self.checking.removeValue(forKey: id)?.cancel()
                 self.connected.insert(id)
                 self.expired.removeValue(forKey: id)?.cancel()
