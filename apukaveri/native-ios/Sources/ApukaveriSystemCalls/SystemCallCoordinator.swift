@@ -27,6 +27,7 @@ import Foundation
     private var answering: [UUID: Task<Void, Never>] = [:]
     private var expired: [UUID: Task<Void, Never>] = [:]
     private var connected: Set<UUID> = []
+    private var deliveryGate = IncomingCallDeliveryGate()
     private var enabled = false
 
     public init(host: SystemCallHost) {
@@ -69,6 +70,7 @@ import Foundation
 
     private func forget(_ id: UUID) {
         calls.removeValue(forKey: id)
+        deliveryGate.finish(id)
         connected.remove(id)
         checking.removeValue(forKey: id)?.cancel()
         answering.removeValue(forKey: id)?.cancel()
@@ -106,8 +108,10 @@ extension SystemCallCoordinator: @preconcurrency PKPushRegistryDelegate {
             return
         }
 
-        let duplicate = calls[call.id] != nil
-        if !duplicate { calls[call.id] = call }
+        // Reserve before calling CallKit: duplicate PushKit deliveries must not
+        // submit the same UUID to reportNewIncomingCall a second time.
+        guard deliveryGate.reserve(call.id) else { completion(); return }
+        calls[call.id] = call
         let update = CXCallUpdate()
         update.remoteHandle = CXHandle(type: .generic, value: "Apukaveri")
         update.hasVideo = call.isVideo
@@ -115,7 +119,6 @@ extension SystemCallCoordinator: @preconcurrency PKPushRegistryDelegate {
         // Report synchronously on receipt; fetching state or WebRTC must not delay CallKit.
         provider.reportNewIncomingCall(with: call.id, update: update) { [weak self] error in
             completion()
-            guard !duplicate else { return }
             Task { @MainActor in
                 guard let self, self.calls[call.id] != nil else { return }
                 if error != nil { self.forget(call.id); return }
