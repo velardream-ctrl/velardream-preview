@@ -50,4 +50,29 @@ final class IncomingCallDeliveryGateTests: XCTestCase {
         XCTAssertFalse(gate.reserve(ids[1], now: checkTime))
         XCTAssertFalse(gate.reserve(ids[2], now: checkTime))
     }
+    func testDuplicateDeliveryInvokesFakeReporterExactlyOnce() {
+        let id = UUID()
+        var gate = IncomingCallDeliveryGate()
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        var reported: [UUID] = []
+
+        XCTAssertTrue(gate.reserveAndReport(id, now: now) { reported.append($0) })
+        XCTAssertFalse(gate.reserveAndReport(id, now: now.addingTimeInterval(0.1)) { reported.append($0) })
+
+        XCTAssertEqual(reported, [id])
+    }
+
+    func testReplayAfterFinishDoesNotInvokeFakeReporterAgain() {
+        let id = UUID()
+        var gate = IncomingCallDeliveryGate(retentionInterval: 120)
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        var reportCount = 0
+
+        XCTAssertTrue(gate.reserveAndReport(id, now: now) { _ in reportCount += 1 })
+        gate.finish(id, now: now.addingTimeInterval(1))
+        XCTAssertFalse(gate.reserveAndReport(id, now: now.addingTimeInterval(30)) { _ in reportCount += 1 })
+
+        XCTAssertEqual(reportCount, 1)
+    }
+
 }
