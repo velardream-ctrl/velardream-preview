@@ -171,7 +171,9 @@ extension SystemCallCoordinator: @preconcurrency CXProviderDelegate {
                 try await host.prepareAnswer(id)
                 guard !action.isComplete, !Task.isCancelled, let self, self.calls[id] != nil,
                       var answerGate = self.answerGates[id], answerGate.completeAnswer() else {
-                    host.finishCall(id)
+                    // End/reset paths already notified the host before cancelling this task.
+                    // Do not emit a second finishCall when prepareAnswer returns late.
+                    if !Task.isCancelled && !action.isComplete { host.finishCall(id) }
                     if !action.isComplete { action.fail() }
                     return
                 }
