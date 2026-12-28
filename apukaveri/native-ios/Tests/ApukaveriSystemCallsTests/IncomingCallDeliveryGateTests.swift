@@ -163,9 +163,10 @@ final class IncomingCallDeliveryGateTests: XCTestCase {
         XCTAssertTrue(gate.reserve(oldest, now: now))
         gate.finish(oldest, now: now)
         XCTAssertTrue(gate.reserve(newest, now: now))
-        gate.finish(newest, now: now)
+        gate.finish(newest, now: now.addingTimeInterval(1))
 
-        XCTAssertTrue(gate.reserve(oldest, now: now.addingTimeInterval(1)))
-        XCTAssertFalse(gate.reserve(newest, now: now.addingTimeInterval(1)))
+        let check = now.addingTimeInterval(2)
+        XCTAssertTrue(gate.reserve(oldest, now: check))
+        XCTAssertFalse(gate.reserve(newest, now: check)
     }
 }
