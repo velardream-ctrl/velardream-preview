@@ -31,5 +31,6 @@ public struct IncomingCallAnswerGate {
         return true
     }
 
+    public var isPreparingAnswer: Bool { phase == .preparing }
     public var isConnected: Bool { phase == .connected }
 }
