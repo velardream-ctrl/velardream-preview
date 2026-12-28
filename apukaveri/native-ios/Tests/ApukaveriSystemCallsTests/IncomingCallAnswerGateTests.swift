@@ -17,6 +17,8 @@ final class IncomingCallAnswerGateTests: XCTestCase {
         gate.cancel()
 
         XCTAssertFalse(gate.completeAnswer())
+        // A duplicate/late async callback must remain terminal as well.
+        XCTAssertFalse(gate.completeAnswer())
         XCTAssertFalse(gate.isConnected)
         XCTAssertFalse(gate.beginAnswer())
     }
