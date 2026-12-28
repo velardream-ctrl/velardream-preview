@@ -181,4 +181,33 @@ final class IncomingCallDeliveryGateTests: XCTestCase {
         XCTAssertEqual(events, ["prepare", "report"])
         XCTAssertTrue(gate.isActive(id))
     }
+
+    func testExpiredTombstoneIsPrunedBeforeCapacityEviction() {
+        let gate = IncomingCallDeliveryGate(retentionInterval: 120, maximumRecentEntries: 2)
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let expired = UUID()
+        let oldestLive = UUID()
+        let newerLive = UUID()
+        let next = UUID()
+
+        XCTAssertTrue(gate.reserve(expired, now: now))
+        gate.finish(expired, now: now)
+        XCTAssertTrue(gate.reserve(oldestLive, now: now.addingTimeInterval(10)))
+        gate.finish(oldestLive, now: now.addingTimeInterval(10))
+
+        // At the exact expiry boundary, reserve() must prune the first tombstone
+        // before the next terminal entry is inserted and capacity is evaluated.
+        let boundary = now.addingTimeInterval(120)
+        XCTAssertTrue(gate.reserve(newerLive, now: boundary))
+        gate.finish(newerLive, now: boundary)
+
+        XCTAssertTrue(gate.reserve(next, now: boundary.addingTimeInterval(1)))
+        gate.finish(next, now: boundary.addingTimeInterval(1))
+
+        let check = boundary.addingTimeInterval(2)
+        XCTAssertTrue(gate.reserve(expired, now: check))
+        XCTAssertTrue(gate.reserve(oldestLive, now: check))
+        XCTAssertFalse(gate.reserve(newerLive, now: check))
+        XCTAssertFalse(gate.reserve(next, now: check))
+    }
 }
