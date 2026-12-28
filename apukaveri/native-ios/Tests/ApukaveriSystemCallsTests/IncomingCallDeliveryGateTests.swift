@@ -51,6 +51,45 @@ final class IncomingCallDeliveryGateTests: XCTestCase {
         XCTAssertFalse(gate.reserve(ids[2], now: checkTime))
     }
 
+    func testEqualTimestampEvictsOldestTerminalEntryDeterministically() {
+        let gate = IncomingCallDeliveryGate(retentionInterval: 120, maximumRecentEntries: 2)
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let ids = [UUID(), UUID(), UUID()]
+
+        for id in ids {
+            XCTAssertTrue(gate.reserve(id, now: now))
+            gate.finish(id, now: now)
+        }
+
+        // All expirations are equal; insertion order, not dictionary iteration order,
+        // determines which tombstone is evicted when the bounded set overflows.
+        XCTAssertTrue(gate.reserve(ids[0], now: now.addingTimeInterval(1)))
+        XCTAssertFalse(gate.reserve(ids[1], now: now.addingTimeInterval(1)))
+        XCTAssertFalse(gate.reserve(ids[2], now: now.addingTimeInterval(1)))
+    }
+
+    func testRepeatedFinishDoesNotRefreshOrReorderTerminalEntry() {
+        let gate = IncomingCallDeliveryGate(retentionInterval: 120, maximumRecentEntries: 2)
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let first = UUID()
+        let second = UUID()
+        let third = UUID()
+
+        for id in [first, second] {
+            XCTAssertTrue(gate.reserve(id, now: now))
+            gate.finish(id, now: now)
+        }
+        // A duplicate terminal callback must not create a new insertion order.
+        gate.finish(first, now: now.addingTimeInterval(10))
+        XCTAssertTrue(gate.reserve(third, now: now))
+        gate.finish(third, now: now)
+
+        let checkTime = now.addingTimeInterval(11)
+        XCTAssertTrue(gate.reserve(first, now: checkTime))
+        XCTAssertFalse(gate.reserve(second, now: checkTime))
+        XCTAssertFalse(gate.reserve(third, now: checkTime))
+    }
+
     func testDuplicateDeliveryInvokesFakeReporterExactlyOnce() {
         let id = UUID()
         let gate = IncomingCallDeliveryGate()
