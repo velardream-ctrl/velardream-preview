@@ -118,4 +118,28 @@ final class IncomingCallDeliveryGateTests: XCTestCase {
         XCTAssertFalse(gate.reservePrepareAndReport(id, now: now.addingTimeInterval(30), prepare: { _ in callbackCount += 1 }, report: { _ in callbackCount += 1 }))
         XCTAssertEqual(callbackCount, 2)
     }
+
+    func testReentrantDuplicateDuringPrepareIsRejectedBeforeNestedCallbacks() {
+        let id = UUID()
+        let gate = IncomingCallDeliveryGate()
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        var events: [String] = []
+        var nestedAccepted = true
+
+        XCTAssertTrue(gate.reservePrepareAndReport(id, now: now, prepare: { _ in
+            events.append("prepare")
+            nestedAccepted = gate.reservePrepareAndReport(
+                id,
+                now: now,
+                prepare: { _ in events.append("nested-prepare") },
+                report: { _ in events.append("nested-report") }
+            )
+        }, report: { _ in
+            events.append("report")
+        }))
+
+        XCTAssertFalse(nestedAccepted)
+        XCTAssertEqual(events, ["prepare", "report"])
+        XCTAssertTrue(gate.isActive(id))
+    }
 }
