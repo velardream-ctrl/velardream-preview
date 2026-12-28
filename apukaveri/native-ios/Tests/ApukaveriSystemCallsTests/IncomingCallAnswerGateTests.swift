@@ -21,6 +21,16 @@ final class IncomingCallAnswerGateTests: XCTestCase {
         XCTAssertFalse(gate.beginAnswer())
     }
 
+    func testPreparingAnswerIsObservableOnlyWhilePreparationIsPending() {
+        var gate = IncomingCallAnswerGate()
+        XCTAssertTrue(gate.beginAnswer())
+        XCTAssertTrue(gate.isPreparingAnswer)
+
+        gate.cancel()
+        XCTAssertFalse(gate.isPreparingAnswer)
+        XCTAssertFalse(gate.isConnected)
+    }
+
     func testSuccessfulPreparationTransitionsToConnectedExactlyOnce() {
         var gate = IncomingCallAnswerGate()
         XCTAssertTrue(gate.beginAnswer())
