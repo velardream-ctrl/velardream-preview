@@ -115,40 +115,42 @@ extension SystemCallCoordinator: @preconcurrency PKPushRegistryDelegate {
         update.remoteHandle = CXHandle(type: .generic, value: "Apukaveri")
         update.hasVideo = call.isVideo
 
-        // The shared gate reserves synchronously before this reporter is invoked.
-        guard deliveryGate.reserveAndReport(call.id, report: { [provider] reservedID in
+        // One synchronous seam enforces reserve → local state → CallKit report.
+        // This keeps CallKit's report callback from observing an uninitialized call.
+        guard deliveryGate.reservePrepareAndReport(call.id, prepare: { reservedID in
             self.calls[reservedID] = call
             self.answerGates[reservedID] = IncomingCallAnswerGate()
+        }, report: { reservedID in
             provider.reportNewIncomingCall(with: reservedID, update: update) { [weak self] error in
-            completion()
-            Task { @MainActor in
-                guard let self, self.calls[call.id] != nil else { return }
-                if error != nil { self.forget(call.id); return }
-                guard self.enabled, call.canAnswer(at: Date()), let host = self.host else {
-                    self.remoteEnded(call.id, reason: .unanswered)
-                    return
-                }
-                let seconds = min(45, max(0, call.expiresAt.timeIntervalSinceNow))
-                self.expired[call.id] = Task { [weak self] in
-                    do { try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)) }
-                    catch { return }
-                    self?.remoteEnded(call.id, reason: .unanswered)
-                }
-                self.checking[call.id] = Task { [weak self] in
-                    while !Task.isCancelled {
-                        let ready = await host.verifyRingingCall(call.id)
-                        guard !Task.isCancelled, let self,
-                              self.answering[call.id] == nil, !self.connected.contains(call.id) else { return }
-                        if !ready {
-                            self.remoteEnded(call.id, reason: .unanswered)
-                            return
-                        }
-                        do { try await Task.sleep(nanoseconds: 1_500_000_000) }
+                completion()
+                Task { @MainActor in
+                    guard let self, self.calls[call.id] != nil else { return }
+                    if error != nil { self.forget(call.id); return }
+                    guard self.enabled, call.canAnswer(at: Date()), let host = self.host else {
+                        self.remoteEnded(call.id, reason: .unanswered)
+                        return
+                    }
+                    let seconds = min(45, max(0, call.expiresAt.timeIntervalSinceNow))
+                    self.expired[call.id] = Task { [weak self] in
+                        do { try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)) }
                         catch { return }
+                        self?.remoteEnded(call.id, reason: .unanswered)
+                    }
+                    self.checking[call.id] = Task { [weak self] in
+                        while !Task.isCancelled {
+                            let ready = await host.verifyRingingCall(call.id)
+                            guard !Task.isCancelled, let self,
+                                  self.answering[call.id] == nil, !self.connected.contains(call.id) else { return }
+                            if !ready {
+                                self.remoteEnded(call.id, reason: .unanswered)
+                                return
+                            }
+                            do { try await Task.sleep(nanoseconds: 1_500_000_000) }
+                            catch { return }
+                        }
                     }
                 }
             }
-        }
         }) else { completion(); return }
     }
 }
