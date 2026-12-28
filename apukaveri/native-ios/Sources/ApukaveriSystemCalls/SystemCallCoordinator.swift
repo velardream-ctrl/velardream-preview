@@ -62,10 +62,16 @@ import Foundation
         guard calls[id] != nil else { return }
         provider.reportCall(with: id, endedAt: Date(), reason: reason)
         let wasConnected = connected.contains(id)
+        let wasPreparingAnswer = answerGates[id]?.isPreparingAnswer == true
         forget(id)
         if wasConnected {
             if reason == .failed { host?.finishCall(id) }
             else { host?.resetCalls() }
+        } else if wasPreparingAnswer {
+            // prepareAnswer may already have reserved the server-side call. If a
+            // remote terminal event wins before CallKit connection, release that
+            // one call explicitly; cancellation alone only stops the local Task.
+            host?.finishCall(id)
         }
     }
 
