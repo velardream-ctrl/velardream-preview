@@ -2,7 +2,7 @@ import Foundation
 
 /// Main-actor-owned idempotency gate for PushKit delivery.
 /// Active UUIDs are reserved once; terminal UUIDs remain suppressed for a bounded window.
-public struct IncomingCallDeliveryGate {
+public final class IncomingCallDeliveryGate {
     private let retentionInterval: TimeInterval
     private let maximumRecentEntries: Int
     private var active = Set<UUID>()
@@ -14,28 +14,30 @@ public struct IncomingCallDeliveryGate {
     }
 
     /// Returns true only for the first eligible delivery of an unseen call UUID.
-    public mutating func reserve(_ id: UUID, now: Date = Date()) -> Bool {
+    public func reserve(_ id: UUID, now: Date = Date()) -> Bool {
         recentlyEnded = recentlyEnded.filter { $0.value > now }
         guard !active.contains(id), recentlyEnded[id] == nil else { return false }
         active.insert(id)
         return true
     }
 
-    /// Reserve before invoking the platform reporter. The closure is deliberately
-    /// synchronous so a duplicate delivery cannot race a second report submission.
+    /// Reserves first, initializes app state second, and reports to the platform last.
+    /// Both closures are synchronous so duplicate PushKit callbacks cannot interleave.
     @discardableResult
-    public mutating func reserveAndReport(
+    public func reservePrepareAndReport(
         _ id: UUID,
         now: Date = Date(),
+        prepare: (UUID) -> Void,
         report: (UUID) -> Void
     ) -> Bool {
         guard reserve(id, now: now) else { return false }
+        prepare(id)
         report(id)
         return true
     }
 
     /// Suppress replay after any terminal path, including cancellation and provider reset.
-    public mutating func finish(_ id: UUID, now: Date = Date()) {
+    public func finish(_ id: UUID, now: Date = Date()) {
         guard active.remove(id) != nil else { return }
         recentlyEnded[id] = now.addingTimeInterval(retentionInterval)
         if recentlyEnded.count > maximumRecentEntries {
