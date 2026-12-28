@@ -40,4 +40,16 @@ final class IncomingCallAnswerGateTests: XCTestCase {
         XCTAssertFalse(gate.isConnected)
         XCTAssertFalse(gate.completeAnswer())
     }
+
+    func testCancellationWhileRingingPreventsLaterAnswer() {
+        var gate = IncomingCallAnswerGate()
+
+        // Simulates a remote end, timeout or provider reset before the user answers.
+        gate.cancel()
+        gate.cancel() // Repeated terminal callbacks must remain harmless.
+
+        XCTAssertFalse(gate.beginAnswer())
+        XCTAssertFalse(gate.completeAnswer())
+        XCTAssertFalse(gate.isConnected)
+    }
 }
