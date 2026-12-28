@@ -142,4 +142,31 @@ final class IncomingCallDeliveryGateTests: XCTestCase {
         XCTAssertEqual(events, ["prepare", "report"])
         XCTAssertTrue(gate.isActive(id))
     }
+
+    func testNonPositiveRetentionIsClampedToOneSecond() {
+        let id = UUID()
+        let gate = IncomingCallDeliveryGate(retentionInterval: 0)
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+        XCTAssertTrue(gate.reserve(id, now: now))
+        gate.finish(id, now: now)
+        XCTAssertFalse(gate.reserve(id, now: now.addingTimeInterval(0.999)))
+        XCTAssertTrue(gate.reserve(id, now: now.addingTimeInterval(1)))
+    }
+
+    func testNonPositiveCapacityIsClampedToOneTerminalEntry() {
+        let gate = IncomingCallDeliveryGate(retentionInterval: 120, maximumRecentEntries: 0)
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let oldest = UUID()
+        let newest = UUID()
+
+        XCTAssertTrue(gate.reserve(oldest, now: now))
+        gate.finish(oldest, now: now)
+        XCTAssertTrue(gate.reserve(newest, now: now))
+        gate.finish(newest, now: now.addingTimeInterval(1))
+
+        let check = now.addingTimeInterval(2)
+        XCTAssertTrue(gate.reserve(oldest, now: check))
+        XCTAssertFalse(gate.reserve(newest, now: check))
+    }
 }
