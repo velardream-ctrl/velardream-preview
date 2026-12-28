@@ -167,6 +167,6 @@ final class IncomingCallDeliveryGateTests: XCTestCase {
 
         let check = now.addingTimeInterval(2)
         XCTAssertTrue(gate.reserve(oldest, now: check))
-        XCTAssertFalse(gate.reserve(newest, now: check)
+        XCTAssertFalse(gate.reserve(newest, now: check))
     }
 }
