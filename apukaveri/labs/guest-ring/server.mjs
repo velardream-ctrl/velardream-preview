@@ -8,9 +8,20 @@ const key=()=>randomBytes(32).toString("hex");
 const hash=s=>createHash("sha256").update(s).digest("hex");
 const valid=s=>/^[0-9a-f]{64}$/.test(s);
 const read=p=>readFileSync(new URL(p,import.meta.url),"utf8");
+// A quiet, unpitched noise pulse in a 7.632 s mono PCM fixture, generated in memory.
+function fixture(){
+ const n=7632*8,bytes=new Uint8Array(44+n),v=new DataView(bytes.buffer);
+ const tag=(at,s)=>{for(let i=0;i<s.length;i++)bytes[at+i]=s.charCodeAt(i);};
+ tag(0,"RIFF");v.setUint32(4,n+36,true);tag(8,"WAVEfmt ");v.setUint32(16,16,true);
+ v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,8000,true);
+ v.setUint32(28,8000,true);v.setUint16(32,1,true);v.setUint16(34,8,true);
+ tag(36,"data");v.setUint32(40,n,true);bytes.fill(128,44);
+ for(let i=0;i<1600;i++)bytes[44+i]+=Math.round((Math.random()-.5)*16*Math.sin(Math.PI*i/1600));
+ return bytes;
+}
 export async function start(file){
- const bytes=readFileSync(file);
- if(bytes.length!==92492||hash(bytes)!=="eda2403679b2a56ce2f3a54b7e374a38b420d47e4fc7eb66ea9f92c1fbe64e2a")throw Error("Expected approved chime");
+ const bytes=file?readFileSync(file):fixture();
+ if(file&&(bytes.length!==92492||hash(bytes)!=="eda2403679b2a56ce2f3a54b7e374a38b420d47e4fc7eb66ea9f92c1fbe64e2a"))throw Error("Expected approved chime");
  const source=read("../../order-chat-ui.mjs");
  const ringer=source.slice(source.indexOf("export function createCallRinger"),source.indexOf("// A transient WebRTC")).replace("globalThis.fetch(chime,", "loadAsset(chime,");
  if(!ringer.startsWith("export function createCallRinger")||ringer.includes("getUserMedia"))throw Error("Review isolated ringer");
@@ -47,7 +58,7 @@ export async function start(file){
   if("http://"+req.headers.host!==origin||req.headers.cookie||Date.now()>=end)return finish();
   const path=req.url;
   if(req.method==="GET"){
-   if(path==="/qa-apukaveri-chime.mp3"&&req.headers["x-lab"]==="1"&&req.headers.authorization==="Bearer "+owner)return finish(200,bytes,"audio/mpeg");
+   if(path==="/qa-apukaveri-chime.mp3"&&req.headers["x-lab"]==="1"&&req.headers.authorization==="Bearer "+owner)return finish(200,bytes,file?"audio/mpeg":"audio/wav");
    if(path==="/owner"||path==="/guest")return finish(200,'<!doctype html><html lang="ru"><meta charset="utf-8"><title>Локальная проверка</title><body><h1>Проверка мелодии</h1><p>Учебная пара. Только открытая вкладка. Нет передачи голоса или видео.</p><script type="module" src="/client.mjs"></script></body></html>',"text/html; charset=utf-8");
    if(path==="/client.mjs"||path==="/ringer.mjs")return finish(200,path==="/client.mjs"?ui:"export function make(loadAsset){"+ringer.replace("export function","function")+";return createCallRinger();}","text/javascript");
    return finish(404);

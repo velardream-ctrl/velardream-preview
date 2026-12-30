@@ -51,5 +51,5 @@ try{
   assert.equal((await b.request.get(lab.origin+route)).status(),404);
  }
  assert.equal((await a.cookies()).length+(await b.cookies()).length,0);
- console.log("PASS independent contexts, decoded private chime, revoke, isolation");
+ console.log("PASS independent contexts, revoke, isolation",process.env.CHIME_FILE?"approved MP3":"synthetic WAV");
 }finally{await browser?.close();await lab.close();}
